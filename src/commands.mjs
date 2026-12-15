@@ -11,6 +11,8 @@ export function commandItems(language) {
     { id: 'filter-running', label: t(language, 'cmdFilterRunning') },
     { id: 'filter-critical', label: t(language, 'cmdFilterCritical') },
     { id: 'filter-clear', label: t(language, 'cmdFilterClear') },
+    { id: 'view-task', label: t(language, 'cmdGraphViewTask') },
+    { id: 'view-agent', label: t(language, 'cmdGraphViewAgent') },
     { id: 'focus', label: t(language, 'cmdFocus') },
     { id: 'scope', label: t(language, 'cmdScope') },
     { id: 'completed', label: t(language, 'cmdCompleted') },

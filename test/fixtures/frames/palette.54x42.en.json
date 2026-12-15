@@ -14,7 +14,7 @@
     "│                                                    │",
     "│                                                    │",
     "╰────────────────────────────────────────────────────╯",
-    "╭─╔═ COMMANDS ═════════════════════════════════ 16 ╗─╮",
+    "╭─╔═ COMMANDS ═════════════════════════════════ 18 ╗─╮",
     "│ ║ : type a command                               ║ │",
     "│ ║ ▸ Open run summary                             ║ │",
     "│ ║   Find run, node, or task                      ║ │",
@@ -23,17 +23,17 @@
     "╰─║   Filter graph: running                        ║─╯",
     "╭─║   Highlight the critical path                  ║─╮",
     "│ ║   Show all graph nodes                         ║ │",
-    "│ ║   Focus selected node                          ║ │",
-    "│ ║   Toggle task scope                            ║ │",
-    "╰─║   Toggle completed tasks                       ║─╯",
-    "╭─║   Toggle verbose details                       ║ ╮",
-    "│ ║   Start the tour                               ║ │",
+    "│ ║   Graph view: Task                             ║ │",
+    "│ ║   Graph view: Agent                            ║ │",
+    "╰─║   Focus selected node                          ║─╯",
+    "╭─║   Toggle task scope                            ║ ╮",
+    "│ ║   Toggle completed tasks                       ║ │",
+    "│ ║   Toggle verbose details                       ║█│",
+    "│ ║   Start the tour                               ║█│",
     "│ ║   Undo clear completed                         ║█│",
     "│ ║   HELP · KEY BINDINGS                          ║█│",
     "│ ║   SETTINGS                                     ║█│",
     "│ ║   quit (close Help first)                      ║█│",
-    "│ ║                                                ║█│",
-    "│ ║                                                ║█│",
     "│ ║  ↑↓ move · Enter run · :/Esc close             ║█│",
     "│ ╚════════════════════════════════════════════════╝█│",
     "│ RUN SUMMARY ──────────────────────────────────────█│",
@@ -67,7 +67,7 @@
     "palette": {
       "completed": {
         "x": 3,
-        "y": 21,
+        "y": 23,
         "w": 48,
         "h": 1
       },
@@ -109,13 +109,13 @@
       },
       "focus": {
         "x": 3,
-        "y": 19,
+        "y": 21,
         "w": 48,
         "h": 1
       },
       "help": {
         "x": 3,
-        "y": 25,
+        "y": 27,
         "w": 48,
         "h": 1
       },
@@ -127,37 +127,49 @@
       },
       "quit": {
         "x": 3,
-        "y": 27,
+        "y": 29,
         "w": 48,
         "h": 1
       },
       "scope": {
         "x": 3,
-        "y": 20,
+        "y": 22,
         "w": 48,
         "h": 1
       },
       "settings": {
         "x": 3,
-        "y": 26,
+        "y": 28,
         "w": 48,
         "h": 1
       },
       "tour": {
         "x": 3,
-        "y": 23,
+        "y": 25,
         "w": 48,
         "h": 1
       },
       "undo": {
         "x": 3,
-        "y": 24,
+        "y": 26,
         "w": 48,
         "h": 1
       },
       "verbose": {
         "x": 3,
-        "y": 22,
+        "y": 24,
+        "w": 48,
+        "h": 1
+      },
+      "view-agent": {
+        "x": 3,
+        "y": 20,
+        "w": 48,
+        "h": 1
+      },
+      "view-task": {
+        "x": 3,
+        "y": 19,
         "w": 48,
         "h": 1
       }

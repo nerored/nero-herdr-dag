@@ -13,6 +13,8 @@ const COMMAND_IDS = [
   'filter-running',
   'filter-critical',
   'filter-clear',
+  'view-task',
+  'view-agent',
   'focus',
   'scope',
   'completed',
@@ -24,10 +26,10 @@ const COMMAND_IDS = [
   'quit',
 ];
 
-test('the command palette exposes the exact sixteen command ids in order', () => {
+test('the command palette exposes the exact eighteen command ids in order', () => {
   const en = commandItems('en');
   const zh = commandItems('zh');
-  assert.equal(en.length, 16);
+  assert.equal(en.length, 18);
   assert.deepEqual(en.map(item => item.id), COMMAND_IDS);
   assert.deepEqual(zh.map(item => item.id), COMMAND_IDS);
   assert.equal(new Set(en.map(item => item.id)).size, en.length);

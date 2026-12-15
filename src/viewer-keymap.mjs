@@ -100,7 +100,7 @@ export function settingsHotkey(key) {
 // the last documented row (q) is reachable and never publishes a scroll offset
 // the frame cannot show.
 
-export const HELP_ROWS = 32;
+export const HELP_ROWS = 33;
 
 export const HELP_MAX_ROWS = 36;
 
@@ -292,6 +292,7 @@ export const GLOBAL_KEYMAP = Object.freeze([
   { id: 'restoreHidden', match: key => (key === 'X' ? true : undefined) },
   { id: 'sidebar', match: key => (key === 'S' ? true : undefined) },
   { id: 'follow', match: key => (key === 'f' ? true : undefined) },
+  { id: 'graphView', match: key => (key === 'w' ? true : undefined) },
   {
     id: 'demoReset',
     when: (_ui, context) => Boolean(context.demoMode),

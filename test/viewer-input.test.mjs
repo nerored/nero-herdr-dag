@@ -4,9 +4,14 @@ import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { commandItems } from '../src/commands.mjs';
+import { normalizeSnapshot } from '../src/model.mjs';
+import { renderApp } from '../src/render.mjs';
+import { createViewerSession } from '../src/viewer-session.mjs';
 import {
   INPUT_MODAL_UI_FIELDS, createViewerInput, runFooterAction,
 } from '../src/viewer-input.mjs';
+import { GLOBAL_KEYMAP, matchingKeys, resolveKey } from '../src/viewer-keymap.mjs';
+import { baseUi, themeFor } from './helpers.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -43,24 +48,27 @@ test('input writes only the documented modal ui fields and never session state',
   assert.doesNotMatch(text, /from\s+['"]\.\/viewer\.mjs['"]/);
 });
 
-function harness() {
+function harness({ snapshot: initialSnapshot = { runs: [], tasks: [] }, frame: initialFrame, ui: uiOverrides = {} } = {}) {
   const calls = [];
   const ui = {
     language: 'en', help: false, helpScroll: 0, palette: false, paletteFilter: '', paletteIndex: 0,
     settingsMenu: false, settingsIndex: 0, switcher: null, tour: 0, mouseCapture: true,
-    expanded: false, focus: 'graph',
+    expanded: false, focus: 'graph', graphPerspective: 'task',
+    ...uiOverrides,
   };
-  const snapshot = { runs: [], tasks: [] };
+  let snapshot = initialSnapshot;
   const vm = {
     ui,
     snapshot: null,
-    frame: {
+    frame: initialFrame ?? {
       hitboxes: {
         palette: new Map(),
         palettePanel: { x: 0, y: 0, w: 100, h: 100 },
         switcher: new Map(),
         settingsOptions: new Map(),
         nodes: new Map(),
+        graphTabs: new Map(),
+        stations: new Map(),
         runs: new Map(),
       },
       run: { id: 'run', nodes: [] },
@@ -90,6 +98,10 @@ function harness() {
       calls.push(['toggleHelp']);
     },
     invalidateHelpFrame: () => calls.push(['invalidateHelp']),
+    toggleGraphPerspective: () => calls.push(['togglePerspective']),
+    setGraphPerspective: perspective => calls.push(['setPerspective', perspective]),
+    selectNodeFromPointer: nodeId => calls.push(['node', nodeId]),
+    selectStationFromPointer: nodeId => calls.push(['station', nodeId]),
   };
   const state = {
     pagerActive: false, closing: false, ignoreKeysUntil: 0, mousePendingUntil: 0, rawInput: Buffer.alloc(0),
@@ -190,4 +202,165 @@ test('footer chrome dispatch stays with the input module', () => {
   assert.equal(runFooterAction('clear', { clear: () => calls.push('clear') }), true);
   assert.equal(runFooterAction('legend', { toggleMouse: () => calls.push('wrong') }), false);
   assert.deepEqual(calls, ['mouse', 'clear']);
+});
+
+function graphSnapshot() {
+  return normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'input-graph',
+    runs: [{
+      id: 'run_main', name: 'run main', status: 'running',
+      nodes: [
+        { id: 'n1', label: 'alpha', state: 'running', agent: 'forge', task_id: 't1', percent: 50 },
+        { id: 'n2', label: 'beta', state: 'failed', agent: 'reviewer', task_id: 't2', percent: 100 },
+      ],
+      edges: [{ from: 'n1', to: 'n2' }],
+    }],
+    tasks: [
+      { id: 't1', description: 'First task', status: 'running', agent: 'forge' },
+      { id: 't2', description: 'Second task', status: 'failed', agent: 'reviewer' },
+    ],
+  });
+}
+
+function sessionInput(session, { width = 140, height = 42 } = {}) {
+  const state = {
+    pagerActive: false, closing: false, ignoreKeysUntil: 0, mousePendingUntil: 0, rawInput: Buffer.alloc(0),
+  };
+  return createViewerInput({
+    session,
+    state,
+    requestFrame: () => {},
+    draw: () => {},
+    close: () => {},
+    openRecordInPager: () => {},
+    setMouseCapture: () => {},
+    engine: { reset: () => {} },
+    interactive: false,
+    demoMode: false,
+    diagnosisForKey: () => null,
+    diagnosisForSelection: () => null,
+    recordForSelection: () => null,
+    terminalWidth: () => width,
+    terminalHeight: () => height,
+  });
+}
+
+test('w resolves to graphView before the keyboardScroll catch-all', () => {
+  const ui = { focus: 'graph', runOverview: false, help: false };
+  const options = { ui, context: { demoMode: false } };
+  assert.deepEqual(
+    [...matchingKeys(GLOBAL_KEYMAP, 'w', undefined, options)].slice(0, 2).map(hit => hit.id),
+    ['graphView', 'keyboardScroll'],
+  );
+  assert.deepEqual(resolveKey(GLOBAL_KEYMAP, 'w', undefined, options), { id: 'graphView', value: true });
+  const ids = GLOBAL_KEYMAP.map(entry => entry.id);
+  assert.ok(ids.indexOf('graphView') < ids.indexOf('keyboardScroll'));
+
+  const { input, calls } = harness();
+  input.handleKey('w');
+  assert.ok(calls.some(([kind]) => kind === 'togglePerspective'), 'global w dispatches toggleGraphPerspective');
+});
+
+test('w never leaks through help, palette, or switcher; palette still types w', () => {
+  {
+    const { input, ui, calls } = harness();
+    ui.help = true;
+    input.handleKey('w');
+    assert.equal(ui.help, true, 'Help stays open');
+    assert.equal(calls.some(([kind]) => kind === 'togglePerspective'), false, 'Help blocks w');
+  }
+  {
+    const { input, ui, calls } = harness();
+    ui.palette = true;
+    input.handleKey('w');
+    assert.equal(ui.paletteFilter, 'w', 'typing w in the palette filter still works');
+    assert.equal(calls.some(([kind]) => kind === 'togglePerspective'), false, 'the palette blocks w');
+  }
+  {
+    const { input, ui, calls } = harness();
+    ui.switcher = { query: '' };
+    input.handleKey('w');
+    assert.equal(ui.switcher.query, 'w', 'typing w in the switcher still works');
+    assert.equal(calls.some(([kind]) => kind === 'togglePerspective'), false, 'the switcher blocks w');
+  }
+});
+
+test('w in investigation toggles perspective and preserves selection, filter, focus, and follow', () => {
+  const session = createViewerSession({ terminalWidth: () => 140, terminalHeight: () => 42 });
+  session.acceptSnapshot(graphSnapshot(), { silent: true });
+  session.ui.selectedNodeId = 'n1';
+  session.ui.selectedTaskId = 't1';
+  session.ui.graphFilter = 'failed';
+  session.ui.graphFocus = 'n1';
+  session.ui.focus = 'graph';
+  session.ui.follow = true;
+  const input = sessionInput(session);
+  input.handleKey('w');
+  assert.equal(session.ui.graphPerspective, 'agent');
+  assert.equal(session.ui.selectedNodeId, 'n1');
+  assert.equal(session.ui.selectedTaskId, 't1');
+  assert.equal(session.ui.graphFilter, 'failed');
+  assert.equal(session.ui.graphFocus, 'n1');
+  assert.equal(session.ui.focus, 'graph');
+  assert.equal(session.ui.follow, true);
+  assert.equal(session.ui.toasts.length, 0, 'investigation does not show the wide-only toast');
+  input.handleKey('w');
+  assert.equal(session.ui.graphPerspective, 'task');
+  assert.equal(session.ui.selectedNodeId, 'n1');
+  assert.equal(session.ui.selectedTaskId, 't1');
+  assert.equal(session.ui.graphFilter, 'failed');
+  assert.equal(session.ui.graphFocus, 'n1');
+  assert.equal(session.ui.focus, 'graph');
+  assert.equal(session.ui.follow, true);
+});
+
+test('w in duty and expanded layouts stores perspective and toasts wide-only without a graph', () => {
+  for (const [width, expanded] of [[80, false], [140, true]]) {
+    const session = createViewerSession({ terminalWidth: () => width, terminalHeight: () => 42 });
+    session.acceptSnapshot(graphSnapshot(), { silent: true });
+    if (expanded) session.ui.expanded = true;
+    const input = sessionInput(session, { width, height: 42 });
+    input.handleKey('w');
+    assert.equal(session.ui.graphPerspective, 'agent', `${width}/${expanded} stores the perspective`);
+    const toast = session.ui.toasts.at(-1);
+    assert.ok(toast, `${width}/${expanded} shows the wide-only toast`);
+    assert.equal(toast.kind, 'warning');
+    assert.match(toast.text, /graph view is stored/);
+  }
+});
+
+test('border-row TASK/AGENT tabs and station boxes dispatch through pointer hit resolution', () => {
+  const snapshot = graphSnapshot();
+  const { palette, theme } = themeFor(0);
+  const options = { width: 120, height: 40, time: 0, now: Date.UTC(2026, 10, 16, 12, 0, 0), palette, theme };
+  const taskUi = baseUi({ graphPerspective: 'task', selectedNodeId: 'n1', selectedTaskId: 't1' });
+  const taskFrame = renderApp(snapshot, taskUi, options);
+  for (const perspective of ['task', 'agent']) {
+    const rect = taskFrame.hitboxes.graphTabs.get(perspective);
+    assert.ok(rect, `${perspective} tab is painted`);
+    const clicked = harness({ snapshot, frame: taskFrame, ui: taskUi });
+    clicked.input.selectAt(rect.x, rect.y);
+    assert.deepEqual(clicked.calls.find(([kind]) => kind === 'setPerspective'), ['setPerspective', perspective]);
+  }
+
+  const agentUi = baseUi({ graphPerspective: 'agent', selectedNodeId: 'n1', selectedTaskId: 't1' });
+  const agentFrame = renderApp(snapshot, agentUi, options);
+  const stationRect = [...agentFrame.hitboxes.stations.values()].find(rect => rect.nodeId);
+  assert.ok(stationRect, 'an agent station hitbox is painted');
+  const clicked = harness({ snapshot, frame: agentFrame, ui: agentUi });
+  clicked.input.selectAt(stationRect.x, stationRect.y);
+  assert.deepEqual(clicked.calls.find(([kind]) => kind === 'station'), ['station', stationRect.nodeId]);
+});
+
+test('view-task and view-agent palette commands switch perspective and close the palette', () => {
+  const session = createViewerSession({ terminalWidth: () => 140, terminalHeight: () => 42 });
+  session.acceptSnapshot(graphSnapshot(), { silent: true });
+  session.openPalette();
+  session.applyPaletteCommand('view-agent');
+  assert.equal(session.ui.graphPerspective, 'agent');
+  assert.equal(session.ui.palette, false);
+  session.openPalette();
+  session.applyPaletteCommand('view-task');
+  assert.equal(session.ui.graphPerspective, 'task');
+  assert.equal(session.ui.palette, false);
 });

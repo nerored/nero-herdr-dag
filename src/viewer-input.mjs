@@ -186,6 +186,14 @@ export function createViewerInput(ctx) {
       }
       return;
     }
+    if (target.kind === 'graph-view') {
+      session.setGraphPerspective(target.perspective);
+      return;
+    }
+    if (target.kind === 'station') {
+      session.selectStationFromPointer(target.nodeId);
+      return;
+    }
     if (target.kind === 'node') {
       session.selectNodeFromPointer(target.id);
       return;
@@ -400,6 +408,9 @@ export function createViewerInput(ctx) {
         return true;
       case 'follow':
         session.toggleFollow();
+        return true;
+      case 'graphView':
+        session.toggleGraphPerspective();
         return true;
       case 'demoReset':
         ctx.engine.reset();

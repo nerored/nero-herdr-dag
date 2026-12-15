@@ -35,8 +35,8 @@ function renderHelp(canvas, width, height, {
 }, hitboxes) {
   canvas.fadeRect(0, 0, width, height, 0.58, palette.bg);
   const w = Math.min(68, width - 4);
-  // 32 documented rows plus the pinned data line. A 36-row box keeps the full
-  // grouped list visible on a 42-row terminal and scrolls on shorter ones.
+  // 33 documented rows plus the pinned data line. A 36-row box holds 32 list
+  // rows, so 42-row terminals scroll by one row and shorter ones scroll more.
   const h = Math.min(36, height - 3);
   const x = Math.floor((width - w) / 2);
   const y = Math.floor((height - h) / 2);
@@ -63,6 +63,7 @@ function renderHelp(canvas, width, height, {
     ['Space / Enter', t(language, 'helpFold')],
     ['d', t(language, 'helpVerbose')],
     ['e / Esc', t(language, 'helpDetails')],
+    ['w', t(language, 'helpGraphView')],
     ['v / /', t(language, 'helpSwitcher')],
     ['f', t(language, 'helpFollow')],
     ['S', t(language, 'helpSidebar')],

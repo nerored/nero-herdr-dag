@@ -594,6 +594,10 @@ export function createViewerSession({
         ui.graphFilter = 'all';
         ui.graphFocus = undefined;
         break;
+      case 'view-task':
+      case 'view-agent':
+        setGraphPerspective(id === 'view-task' ? 'task' : 'agent');
+        break;
       case 'focus': {
         if (!run?.nodes?.length) break;
         const nodeId = ui.selectedNodeId ?? run.nodes[0].id;

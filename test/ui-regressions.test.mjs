@@ -633,15 +633,15 @@ test('duty scroll intents move the painted body and lists', () => {
 
 test('Help scroll keys move ui.helpScroll and clamp to the visible list', () => {
   assert.equal(helpViewportRows(20), 13);
-  assert.deepEqual(helpScrollMetrics(20), { rows: 32, viewport: 13, maxScroll: 19 });
-  assert.deepEqual(helpScrollMetrics(24), { rows: 32, viewport: 17, maxScroll: 15 });
-  assert.deepEqual(helpScrollMetrics(42), { rows: 32, viewport: 32, maxScroll: 0 });
+  assert.deepEqual(helpScrollMetrics(20), { rows: 33, viewport: 13, maxScroll: 20 });
+  assert.deepEqual(helpScrollMetrics(24), { rows: 33, viewport: 17, maxScroll: 16 });
+  assert.deepEqual(helpScrollMetrics(42), { rows: 33, viewport: 32, maxScroll: 1 });
   assert.equal(helpScrollForKey('j'), 1);
   assert.equal(helpScrollForKey('k'), -1);
   assert.equal(helpScrollForKey('PageDown', undefined, { viewport: 13 }), 12);
   assert.equal(helpScrollForKey('PageUp', undefined, { viewport: 13 }), -12);
-  assert.equal(helpScrollForKey('g', undefined, { viewport: 13 }), -19);
-  assert.equal(helpScrollForKey('G', undefined, { viewport: 13 }), 19);
+  assert.equal(helpScrollForKey('g', undefined, { viewport: 13 }), -20);
+  assert.equal(helpScrollForKey('G', undefined, { viewport: 13 }), 20);
   assert.equal(helpScrollForKey('nope', undefined, { viewport: 13 }), undefined);
 
   const ui = { helpScroll: 0 };
@@ -649,9 +649,9 @@ test('Help scroll keys move ui.helpScroll and clamp to the visible list', () => 
   assert.equal(applyHelpScroll(ui, 'j', undefined, metrics), true);
   assert.equal(ui.helpScroll, 1);
   assert.equal(applyHelpScroll(ui, 'End', undefined, metrics), true);
-  assert.equal(ui.helpScroll, 19);
+  assert.equal(ui.helpScroll, 20);
   assert.equal(applyHelpScroll(ui, 'j', undefined, metrics), true);
-  assert.equal(ui.helpScroll, 19, 'stays clamped at the last row');
+  assert.equal(ui.helpScroll, 20, 'stays clamped at the last row');
   assert.equal(applyHelpScroll(ui, 'g', undefined, metrics), true);
   assert.equal(ui.helpScroll, 0);
   assert.equal(applyHelpScroll(ui, 'nope', undefined, metrics), false);
@@ -676,7 +676,7 @@ test('Help scroll updates the painted rows at 54x20', () => {
   const snapshot = oneNode('running', 42);
   const options = { width: 54, height: 20, time: 0, now, palette, theme };
   const top = renderApp(snapshot, { ...baseUi, help: true, helpScroll: 0 }, options);
-  assert.equal(top.help.maxScroll, 19);
+  assert.equal(top.help.maxScroll, 20);
 
   const ui = { helpScroll: 0 };
   assert.equal(applyHelpScroll(ui, 'j', undefined, helpScrollMetrics(20)), true);
@@ -686,16 +686,16 @@ test('Help scroll updates the painted rows at 54x20', () => {
   assert.notEqual(scrolled.text, top.text, 'a Help scroll repaints the list');
 
   assert.equal(applyHelpScroll(ui, 'G', undefined, helpScrollMetrics(20)), true);
-  assert.equal(ui.helpScroll, 19);
+  assert.equal(ui.helpScroll, 20);
   const bottom = renderApp(snapshot, { ...baseUi, help: true, helpScroll: ui.helpScroll }, options);
-  assert.equal(bottom.help.scroll, 19);
+  assert.equal(bottom.help.scroll, 20);
   assert.match(bottom.text, /quit/);
 });
 
 test('Help is modal: only close and scroll keys reach the pane', () => {
   const metrics = helpScrollMetrics(20);
   for (const key of [
-    'q', 's', 'm', 'x', 'X', 'S', 'f', 'r', 'd', 'c', 'p', 'o', 'e', 't',
+    'q', 's', 'm', 'x', 'X', 'S', 'f', 'r', 'd', 'c', 'p', 'o', 'e', 't', 'w',
     'Tab', '\t', '\x1b[C', '\x1b[D', '\r', ' ',
   ]) {
     assert.equal(helpKeyAction(key, undefined, metrics), 'blocked', `Help must consume ${JSON.stringify(key)}`);

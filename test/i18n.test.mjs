@@ -134,6 +134,22 @@ test('translations interpolate values and fall back to English', () => {
   assert.equal(t('zh', 'missing.key'), 'missing.key');
 });
 
+test('graph view command, help, footer, and toast copy stays localized', () => {
+  for (const key of [
+    'cmdGraphViewTask', 'cmdGraphViewAgent', 'helpGraphView',
+    'graphViewTask', 'graphViewAgent', 'toastGraphViewWideOnly',
+  ]) {
+    assert.equal(typeof messages.en[key], 'string', `en.${key} is a string`);
+    assert.equal(typeof messages.zh[key], 'string', `zh.${key} is a string`);
+  }
+  assert.match(t('en', 'footerGraphHint'), /w view/);
+  assert.match(t('zh', 'footerGraphHint'), /w 视图/);
+  assert.match(t('en', 'helpGraphView'), /graph view/);
+  assert.match(t('zh', 'helpGraphView'), /图视图/);
+  assert.notEqual(t('en', 'cmdGraphViewTask'), t('zh', 'cmdGraphViewTask'));
+  assert.notEqual(t('en', 'cmdGraphViewAgent'), t('zh', 'cmdGraphViewAgent'));
+});
+
 test('virtual run labels are localized', () => {
   assert.equal(t('en', 'virtualRunLabel'), 'UNATTACHED TASKS');
   assert.equal(t('zh', 'virtualRunLabel'), '未归属任务');

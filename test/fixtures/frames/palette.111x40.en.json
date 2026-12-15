@@ -13,7 +13,7 @@
     "│                                                                                                             │",
     "│                                                                                                             │",
     "╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────╯",
-    "╭─ CELLS · build pipeli╔═ COMMANDS ═══════════════════════════════════════════════ 16 ╗───────────────────────╮",
+    "╭─ CELLS · build pipeli╔═ COMMANDS ═══════════════════════════════════════════════ 18 ╗───────────────────────╮",
     "│   ✓ intake 100%      ║ : type a command                                             ║                       │",
     "│   ● build-api 62%    ║ ▸ Open run summary                                           ║                       │",
     "│   ○ test-suite 0%    ║   Find run, node, or task                                    ║                       │",
@@ -22,17 +22,17 @@
     "╭─ TASKS ──────────────║   Filter graph: running                                      ║───────────────────────╮",
     "│   ● Execute plan todo║   Highlight the critical path                                ║                       │",
     "│                      ║   Show all graph nodes                                       ║                       │",
-    "│                      ║   Focus selected node                                        ║                       │",
-    "╰──────────────────────║   Toggle task scope                                          ║───────────────────────╯",
-    "╭─ RUN · build pipeline║   Toggle completed tasks                                     ║────────────── Running ╮",
-    "│                      ║   Toggle verbose details                                     ║                       │",
-    "│  ● RUNNING   —  attem║   Start the tour                                             ║                      █│",
-    "│ build pipeline · run_║   Undo clear completed                                       ║                      █│",
-    "│ build pipeline · 1/3 ║   HELP · KEY BINDINGS                                        ║                      █│",
-    "│ █████████████████████║   SETTINGS                                                   ║───────────────── 54% █│",
-    "│                      ║   quit (close Help first)                                    ║                      █│",
-    "│ error none recorded  ║                                                              ║                      █│",
-    "│ agent not recorded · ║                                                              ║                      █│",
+    "│                      ║   Graph view: Task                                           ║                       │",
+    "╰──────────────────────║   Graph view: Agent                                          ║───────────────────────╯",
+    "╭─ RUN · build pipeline║   Focus selected node                                        ║────────────── Running ╮",
+    "│                      ║   Toggle task scope                                          ║                       │",
+    "│  ● RUNNING   —  attem║   Toggle completed tasks                                     ║                      █│",
+    "│ build pipeline · run_║   Toggle verbose details                                     ║                      █│",
+    "│ build pipeline · 1/3 ║   Start the tour                                             ║                      █│",
+    "│ █████████████████████║   Undo clear completed                                       ║───────────────── 54% █│",
+    "│                      ║   HELP · KEY BINDINGS                                        ║                      █│",
+    "│ error none recorded  ║   SETTINGS                                                   ║                      █│",
+    "│ agent not recorded · ║   quit (close Help first)                                    ║                      █│",
     "│ e details · v switch ║  ↑↓ move · Enter run · :/Esc close                           ║                      █│",
     "│ RUN SUMMARY ─────────╚══════════════════════════════════════════════════════════════╝──────────────────────█│",
     "│ × 0 failed · ◌ 0 blocked                                                                                   ░│",
@@ -65,7 +65,7 @@
     "palette": {
       "completed": {
         "x": 24,
-        "y": 20,
+        "y": 22,
         "w": 62,
         "h": 1
       },
@@ -107,13 +107,13 @@
       },
       "focus": {
         "x": 24,
-        "y": 18,
+        "y": 20,
         "w": 62,
         "h": 1
       },
       "help": {
         "x": 24,
-        "y": 24,
+        "y": 26,
         "w": 62,
         "h": 1
       },
@@ -125,37 +125,49 @@
       },
       "quit": {
         "x": 24,
-        "y": 26,
+        "y": 28,
         "w": 62,
         "h": 1
       },
       "scope": {
         "x": 24,
-        "y": 19,
+        "y": 21,
         "w": 62,
         "h": 1
       },
       "settings": {
         "x": 24,
-        "y": 25,
+        "y": 27,
         "w": 62,
         "h": 1
       },
       "tour": {
         "x": 24,
-        "y": 22,
+        "y": 24,
         "w": 62,
         "h": 1
       },
       "undo": {
         "x": 24,
-        "y": 23,
+        "y": 25,
         "w": 62,
         "h": 1
       },
       "verbose": {
         "x": 24,
-        "y": 21,
+        "y": 23,
+        "w": 62,
+        "h": 1
+      },
+      "view-agent": {
+        "x": 24,
+        "y": 19,
+        "w": 62,
+        "h": 1
+      },
+      "view-task": {
+        "x": 24,
+        "y": 18,
         "w": 62,
         "h": 1
       }

@@ -880,7 +880,7 @@ test('help scrolls to every documented key at 54x20 with the data line pinned', 
   }, { width, height, time: 0, now, palette, theme });
   const top = help(0);
   const end = help(999);
-  assert.equal(top.help.total, 32);
+  assert.equal(top.help.total, 33);
   assert.equal(top.help.scroll, 0);
   assert.ok(top.help.maxScroll > 0);
   assert.equal(end.help.scroll, end.help.maxScroll);
@@ -901,15 +901,22 @@ test('help scrolls to every documented key at 54x20 with the data line pinned', 
   const endData = frameLines(end).find(line => line.includes('Demo data:'));
   assert.ok(topData);
   assert.equal(endData, topData);
-  assert.match(top.text, /\d+-\d+\/32/);
-  assert.match(end.text, /20-32\/32/);
+  assert.match(top.text, /\d+-\d+\/33/);
+  assert.match(end.text, /21-33\/33/);
+  let sawGraphView = false;
+  for (let offset = 0; offset <= end.help.maxScroll; offset++) {
+    const row = help(offset);
+    assert.equal(row.help.scroll, offset, `Help reaches scroll offset ${offset} at 54x20`);
+    if (/\bw\s+switch graph view/.test(row.text)) sawGraphView = true;
+  }
+  assert.ok(sawGraphView, 'Help scrolls to the w graph-view row at 54x20');
 
   const roomy = help(0, 54, 42);
-  assert.equal(roomy.help.maxScroll, 0);
+  assert.equal(roomy.help.maxScroll, 1);
   assert.equal(roomy.help.visibleRows, 32);
   assert.doesNotMatch(roomy.text, /\d+-\d+\/22/);
   const wide = help(0, 120, 40);
-  assert.equal(wide.help.maxScroll, 0);
+  assert.equal(wide.help.maxScroll, 1);
 });
 
 test('footer names actions in both languages and keeps m/x hitboxes inside 54 columns', () => {
@@ -950,6 +957,26 @@ test('footer names actions in both languages and keeps m/x hitboxes inside 54 co
   assert.match(wideFooter, /m select x clear/);
   assert.equal(wide.hitboxes.settings.x + wide.hitboxes.settings.w, 119);
   assert.ok(wide.hitboxes.selectHint && wide.hitboxes.clearHint);
+
+  for (const language of ['en', 'zh']) {
+    const at160 = renderApp(snapshot, { ...ui, language }, {
+      width: 160, height: 40, time: 0, now, palette, theme,
+    });
+    const footerLine = frameLines(at160).at(-1);
+    assert.match(footerLine, language === 'en' ? /w view/ : /w 视图/);
+    for (const columns of [54, 112, 120]) {
+      const result = renderApp(snapshot, { ...ui, language }, {
+        width: columns, height: 40, time: 0, now, palette, theme,
+      });
+      const settings = result.hitboxes.settings;
+      assert.equal(settings.x + settings.w, columns - 1, `${language} settings right at ${columns}`);
+      assert.ok(settings.x >= 0 && settings.w > 0, `${language} settings inside ${columns}`);
+      assert.ok(result.hitboxes.selectHint, `${language} select hint at ${columns}`);
+      assert.ok(result.hitboxes.clearHint, `${language} clear hint at ${columns}`);
+      assert.ok(result.hitboxes.selectHint.x + result.hitboxes.selectHint.w <= columns);
+      assert.ok(result.hitboxes.clearHint.x + result.hitboxes.clearHint.w <= columns);
+    }
+  }
 
   for (const columns of [40, 51, 54, 60, 64, 71, 84, 120]) {
     const result = renderApp(snapshot, ui, {
