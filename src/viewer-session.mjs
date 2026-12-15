@@ -45,6 +45,9 @@ export function createViewerState({
     // Triage state: graph filter/focus, task scope, and collapsed sections.
     graphFilter: 'all',
     graphFocus: undefined,
+    graphPerspective: 'task',
+    graphPerspectiveTouched: false,
+    foldedStationsByRun: new Map(),
     taskScope: 'run',
     completedCollapsed: true,
     detailsSection: 0,
@@ -640,10 +643,15 @@ export function createViewerSession({
     syncFoldedRun(ui, run.id);
     const metrics = graphMetrics();
     if (!metrics) return null;
-    const key = graphLayoutKey(run, metrics.width, { folded: ui.folded });
+    const foldedStations = ui.foldedStationsByRun.get(run.id) ?? new Set();
+    const key = graphLayoutKey(run, metrics.width, {
+      folded: ui.folded, perspective: ui.graphPerspective, foldedStations,
+    });
     const layout = graphLayoutCache.get(key, () => {
       try {
-        return computeLayout(run, metrics.width, { folded: ui.folded });
+        return computeLayout(run, metrics.width, {
+          folded: ui.folded, perspective: ui.graphPerspective, foldedStations,
+        });
       } catch {
         // Let renderApp handle and report a cyclic layout.
         return null;
@@ -827,6 +835,7 @@ export function createViewerSession({
       if (!isCurrent()) return;
       viewState = loaded;
       viewStateSessionId = sessionKey;
+      if (!ui.graphPerspectiveTouched) ui.graphPerspective = loaded.graphPerspective ?? 'task';
       // Saved fold keys are per (run,node). Load a set for every visible
       // producer run so switching runs never borrows another run's same-id
       // folds. A virtual run is never foldable, so a stale sidecar key for its
@@ -967,6 +976,31 @@ export function createViewerSession({
   function setGraphFilter(value) {
     ui.graphFilter = ['all', 'failed', 'blocked', 'running', 'critical'][value];
     ui.graphFocus = undefined;
+  }
+
+  function setGraphPerspective(perspective, { persist = true } = {}) {
+    if (!['task', 'agent'].includes(perspective)) return false;
+    const changed = ui.graphPerspective !== perspective;
+    ui.graphPerspectiveTouched = true;
+    ui.graphPerspective = perspective;
+    if (changed) requestRepaint();
+    const structural = vm.frame?.layout?.layout ?? structuralFor(terminalWidth(), {
+      expanded: ui.expanded, sidebar: sidebarEnabled(),
+    });
+    if (structural !== 'investigation') addToast(t(ui.language, 'toastGraphViewWideOnly'), 'warning');
+    if (persist) {
+      const sessionKey = viewSessionKey(snapshot);
+      if (statePath && viewState && sessionKey && viewState.sessionId === sessionKey && snapshot?.mode !== 'demo') {
+        viewState.graphPerspective = perspective;
+        trackWrite(saveViewStateFn(statePath, viewState))
+          .catch(error => addToast(t(ui.language, 'toastViewPreferences', { error: error.message }), 'failed'));
+      }
+    }
+    return changed;
+  }
+
+  function toggleGraphPerspective() {
+    return setGraphPerspective(ui.graphPerspective === 'task' ? 'agent' : 'task');
   }
 
   function focusGraphNode() {
@@ -1142,6 +1176,8 @@ export function createViewerSession({
     invalidateHelpFrame,
     escape,
     setGraphFilter,
+    setGraphPerspective,
+    toggleGraphPerspective,
     focusGraphNode,
     showRunOverview,
     toggleSidebar,

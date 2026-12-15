@@ -9,6 +9,8 @@ import {
   collapseTransition, completedItems, expandTransition, foldedFromView, hiddenSnapshot,
   loadViewState, saveViewState, setExpanded, switcherItems, syncFoldedRun,
 } from '../src/view-state.mjs';
+import { createViewerSession } from '../src/viewer-session.mjs';
+import { graphLayoutKey } from '../src/graph.mjs';
 
 const expandedKey = (runId, nodeId) => JSON.stringify([runId, nodeId]);
 
@@ -48,6 +50,155 @@ test('a missing view state starts empty for the requested session', async t => {
   assert.deepEqual(await loadViewState(join(directory, 'missing.json'), 's1'), {
     version: 1, sessionId: 's1', expanded: {},
   });
+});
+
+test('graph perspective defaults to task, round-trips, and rejects invalid sidecars', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'dag-view-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const stateFile = join(directory, 'session.json');
+  await saveViewState(stateFile, { version: 1, sessionId: 's1', expanded: {}, graphPerspective: 'agent' });
+  assert.equal((await loadViewState(stateFile, 's1')).graphPerspective, 'agent');
+  await saveViewState(stateFile, { version: 1, sessionId: 's1', expanded: {}, graphPerspective: 'wide' });
+  await assert.rejects(() => loadViewState(stateFile, 's1'), /Invalid DAG view preferences\./);
+});
+
+test('different sessions return an empty task perspective', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'dag-view-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const stateFile = join(directory, 'session.json');
+  await saveViewState(stateFile, { version: 1, sessionId: 's1', expanded: {}, graphPerspective: 'agent' });
+  const loaded = await loadViewState(stateFile, 's2');
+  assert.equal(loaded.graphPerspective, undefined);
+  assert.deepEqual(loaded, { version: 1, sessionId: 's2', expanded: {} });
+});
+
+test('empty sidecars keep the exact legacy shape', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'dag-view-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  assert.deepEqual(await loadViewState(join(directory, 'missing.json'), 's1'), {
+    version: 1, sessionId: 's1', expanded: {},
+  });
+});
+
+test('session perspective commands preserve navigation state and persist once', async () => {
+  const saves = [];
+  const session = createViewerSession({
+    statePath: '/tmp/preferences', terminalWidth: () => 120,
+    saveViewStateFn: async (_path, view) => { saves.push(view); },
+  });
+  session.acceptSnapshot({ version: 3, sessionId: 'perspective-session', mode: 'live', connected: true,
+    runs: [{ id: 'run', name: 'run', status: 'running', nodes: [{ id: 'node', label: 'node', state: 'running' }], edges: [] }], tasks: [] }, { silent: true });
+  await session.syncViewState();
+  session.ui.selectedNodeId = 'node';
+  session.ui.selectedTaskId = 'task';
+  session.ui.graphFilter = 'running';
+  session.ui.graphFocus = 'node';
+  session.ui.follow = false;
+  session.ui.manualScroll = true;
+  session.setGraphPerspective('agent');
+  await session.flushPendingWrites();
+  assert.equal(session.ui.graphPerspective, 'agent');
+  assert.equal(session.ui.selectedNodeId, 'node');
+  assert.equal(session.ui.selectedTaskId, 'task');
+  assert.equal(session.ui.graphFilter, 'running');
+  assert.equal(session.ui.graphFocus, 'node');
+  assert.equal(session.ui.follow, false);
+  assert.equal(session.ui.manualScroll, true);
+  assert.equal(saves.length, 1);
+  assert.equal(saves[0].graphPerspective, 'agent');
+});
+
+test('hydration cannot overwrite a user toggle made before load completes', async () => {
+  let release;
+  const loaded = new Promise(resolve => { release = resolve; });
+  const session = createViewerSession({
+    statePath: '/tmp/preferences',
+    loadViewStateFn: async () => loaded,
+  });
+  session.acceptSnapshot({ version: 3, sessionId: 'async-session', mode: 'live', connected: true,
+    runs: [{ id: 'run', name: 'run', status: 'running', nodes: [], edges: [] }], tasks: [] }, { silent: true });
+  const hydration = session.syncViewState();
+  session.setGraphPerspective('agent', { persist: false });
+  release({ version: 1, sessionId: 'async-session', expanded: {}, graphPerspective: 'task' });
+  await hydration;
+  assert.equal(session.ui.graphPerspective, 'agent');
+});
+
+test('graph layout cache identity changes with perspective', () => {
+  const run = { id: 'run', nodes: [{ id: 'a' }], edges: [] };
+  assert.notEqual(
+    graphLayoutKey(run, 80, { perspective: 'task' }),
+    graphLayoutKey(run, 80, { perspective: 'agent' }),
+  );
+});
+
+test('session layout cache rebuilds when perspective switches', () => {
+  const session = createViewerSession({ terminalWidth: () => 120, terminalHeight: () => 40 });
+  session.acceptSnapshot({ version: 3, sessionId: 'layout-session', mode: 'live', connected: true,
+    runs: [{ id: 'run', name: 'run', status: 'running', nodes: [{ id: 'node', label: 'node', state: 'running' }], edges: [] }], tasks: [] }, { silent: true });
+  const before = session.graphLayoutInfo();
+  session.setGraphPerspective('agent', { persist: false });
+  const after = session.graphLayoutInfo();
+  assert.notEqual(after.layout.key, before.layout.key);
+  assert.match(after.layout.key, /\"agent\"/);
+});
+
+test('demo sessions and sessions without a state path never write preferences', async () => {
+  const writes = [];
+  const snapshot = { version: 3, sessionId: 'demo-session', mode: 'demo', connected: true,
+    runs: [{ id: 'run', name: 'run', status: 'running', nodes: [], edges: [] }], tasks: [] };
+  const demo = createViewerSession({
+    statePath: '/tmp/demo-preferences',
+    loadViewStateFn: async (_path, sessionId) => ({ version: 1, sessionId, expanded: {} }),
+    saveViewStateFn: async () => writes.push('demo'),
+  });
+  demo.acceptSnapshot(snapshot, { silent: true });
+  await demo.syncViewState();
+  demo.setGraphPerspective('agent');
+  const noPath = createViewerSession({ saveViewStateFn: async () => writes.push('no-path') });
+  noPath.acceptSnapshot({ ...snapshot, mode: 'live', sessionId: 'live-session' }, { silent: true });
+  noPath.setGraphPerspective('agent');
+  await demo.flushPendingWrites();
+  await noPath.flushPendingWrites();
+  assert.deepEqual(writes, []);
+});
+
+test('write failures toast and close flushes the pending preference write', async () => {
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const session = createViewerSession({
+    statePath: '/tmp/preferences',
+    saveViewStateFn: () => pending,
+  });
+  session.acceptSnapshot({ version: 3, sessionId: 'failure-session', mode: 'live', connected: true,
+    runs: [{ id: 'run', name: 'run', status: 'running', nodes: [], edges: [] }], tasks: [] }, { silent: true });
+  await session.syncViewState();
+  session.setGraphPerspective('agent');
+  assert.equal(session.ui.toasts.length, 0);
+  release();
+  await session.flushPendingWrites();
+  assert.equal(session.ui.toasts.length, 0);
+
+  const failed = createViewerSession({
+    statePath: '/tmp/preferences',
+    saveViewStateFn: async () => { throw new Error('disk full'); },
+  });
+  failed.acceptSnapshot({ version: 3, sessionId: 'failed-session', mode: 'live', connected: true,
+    runs: [{ id: 'run', name: 'run', status: 'running', nodes: [], edges: [] }], tasks: [] }, { silent: true });
+  await failed.syncViewState();
+  failed.setGraphPerspective('agent');
+  await failed.flushPendingWrites();
+  assert.match(failed.ui.toasts.at(-1)?.text ?? '', /view preferences/);
+});
+
+test('invalid session perspective is rejected and duty mode reports wide-only storage', () => {
+  const session = createViewerSession({ terminalWidth: () => 80 });
+  assert.equal(session.ui.graphPerspective, 'task');
+  assert.equal(session.setGraphPerspective('bogus'), false);
+  assert.equal(session.ui.graphPerspective, 'task');
+  session.setGraphPerspective('agent', { persist: false });
+  assert.equal(session.ui.graphPerspective, 'agent');
+  assert.match(session.ui.toasts.at(-1)?.text ?? '', /graph view is stored/);
 });
 
 test('a different session does not inherit view preferences', async t => {

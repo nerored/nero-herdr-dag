@@ -15,11 +15,16 @@ function emptyViewState(sessionId) {
   return { version: 1, sessionId: sessionId ?? null, expanded: {} };
 }
 
+export { emptyViewState };
+
 export async function loadViewState(stateFile, sessionId) {
   const saved = await readJson(`${stateFile}.view.json`);
   if (!saved) return emptyViewState(sessionId);
   if (saved.version !== 1 || !saved.expanded || typeof saved.expanded !== 'object' ||
       Array.isArray(saved.expanded) || Object.values(saved.expanded).some(value => typeof value !== 'boolean')) {
+    throw new Error('Invalid DAG view preferences.');
+  }
+  if (Object.hasOwn(saved, 'graphPerspective') && !['task', 'agent'].includes(saved.graphPerspective)) {
     throw new Error('Invalid DAG view preferences.');
   }
   return saved.sessionId === (sessionId ?? null) ? saved : emptyViewState(sessionId);
