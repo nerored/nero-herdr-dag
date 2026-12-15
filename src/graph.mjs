@@ -1,6 +1,7 @@
 import { layers } from './model.mjs';
+import { buildAgentScene, sceneSignature } from './graph-scene.mjs';
 import { mix } from './theme.mjs';
-import { nodeIcon as paintNodeIcon, paintTaskCell, spinnerFrame as paintSpinnerFrame, taskCardHeight } from './graph-cells.mjs';
+import { nodeIcon as paintNodeIcon, paintTaskCell, spinnerFrame as paintSpinnerFrame, taskCardHeight, stationCardHeight } from './graph-cells.mjs';
 
 const WIRE_GLYPHS = {
   0: ' ', 1: '│', 2: '│', 3: '│',
@@ -189,6 +190,10 @@ class WireRaster {
 function buildWireRaster(layout, top, bottom) {
   const raster = new WireRaster(layout.width, layout.height, top, bottom - top);
   layout.edges.forEach((edge, index) => {
+    if (edge.unrouted || !Array.isArray(edge.points) || edge.points.length < 2) {
+      raster.flowCells.push([]);
+      return;
+    }
     raster.path(edge.points, index + 1);
     // The flow cells share the raster's geometry lifetime: a reused raster
     // never walks a wire again just to animate it.
@@ -604,19 +609,21 @@ export function assignSlots(count, desired, columns) {
 // Fold order is not geometry, so the folded ids are sorted. Node and edge
 // order are geometry: a reordered layer or a reordered wire changes slots and
 // routing even when the set is unchanged.
-export function graphLayoutKey(run, width, { folded = new Set(), perspective = 'task', foldedStations = new Set() } = {}) {
+export function graphLayoutKey(run, width, { folded = new Set(), perspective = 'task', foldedStations = new Set(), scene } = {}) {
+  const agentScene = perspective === 'agent' ? (scene ?? buildAgentScene(run)) : undefined;
   return JSON.stringify([
     run?.id ?? '',
     width,
     perspective,
     [...folded].sort(),
-    [...foldedStations].sort(),
+    perspective === 'agent' ? sceneSignature(agentScene, { foldedStations }) : [...foldedStations].sort(),
     (run?.nodes ?? []).map(node => node.id),
     (run?.edges ?? []).map(edge => [edge.from, edge.to]),
   ]);
 }
 
-export function computeLayout(run, width, { folded = new Set(), perspective = 'task' } = {}) {
+export function computeLayout(run, width, { folded = new Set(), perspective = 'task', foldedStations = new Set(), scene } = {}) {
+  if (perspective === 'agent') return computeAgentLayout(run, width, { foldedStations, scene });
   const logicalRows = layers(run);
   const gap = width < 60 ? 2 : 4;
   const readable = 22;
@@ -755,15 +762,89 @@ export function computeLayout(run, width, { folded = new Set(), perspective = 't
   };
 }
 
+function computeAgentLayout(run, width, { foldedStations = new Set(), scene } = {}) {
+  const agentScene = scene ?? buildAgentScene(run);
+  const gap = width < 60 ? 2 : 4;
+  const readable = 22;
+  const stationCount = agentScene.stations.length;
+  const columns = Math.max(1, Math.min(stationCount, Math.floor((width + gap) / (readable + gap))));
+  const boxWidth = Math.max(10, Math.min(34, Math.floor((width - gap * (columns - 1)) / columns)));
+  const rowWidth = columns * boxWidth + (columns - 1) * gap;
+  const baseX = Math.max(0, Math.floor((width - rowWidth) / 2));
+  const boxes = new Map();
+  const laidStations = [];
+  let y = 2;
+  let capped = false;
+  for (let offset = 0; offset < stationCount; offset += columns) {
+    const row = agentScene.stations.slice(offset, offset + columns);
+    const rowHeight = Math.max(...row.map(station => stationCardHeight(boxWidth, foldedStations.has(station.key))));
+    if (y + rowHeight > MAX_LAYOUT_ROWS) { capped = true; break; }
+    row.forEach((station, index) => {
+      const x = baseX + index * (boxWidth + gap);
+      boxes.set(station.key, { stationKey: station.key, x, y, w: boxWidth, h: stationCardHeight(boxWidth, foldedStations.has(station.key)), centerX: x + Math.floor(boxWidth / 2), kind: 'station' });
+      laidStations.push(station);
+    });
+    y += rowHeight + 4;
+  }
+  const height = Math.max(8, Math.min(MAX_LAYOUT_ROWS, y + 1));
+  const hiddenStations = agentScene.stations.length - laidStations.length;
+  const laidKeys = new Set(laidStations.map(station => station.key));
+  const nodeToStation = new Map();
+  const coveredNodes = new Set();
+  const hiddenNodes = new Set();
+  for (const station of agentScene.stations) {
+    for (const member of station.members) {
+      nodeToStation.set(member.nodeId, station.key);
+      (laidKeys.has(station.key) ? coveredNodes : hiddenNodes).add(member.nodeId);
+    }
+  }
+  const mask = new Uint8Array(Math.max(1, width) * Math.max(1, height));
+  for (const box of boxes.values()) {
+    for (let row = box.y; row < Math.min(height, box.y + box.h); row++) mask.fill(1, row * width + box.x, row * width + Math.min(width, box.x + box.w));
+  }
+  const used = new Set();
+  const edges = [];
+  let fallbackEdges = 0;
+  let unroutedEdges = 0;
+  const routeStates = Math.max(MAX_ROUTE_STATES, Math.floor(ROUTE_STATE_BUDGET / Math.max(1, agentScene.handoffs.length)));
+  for (const handoff of agentScene.handoffs) {
+    const source = boxes.get(handoff.from); const target = boxes.get(handoff.to);
+    if (!source || !target) continue;
+    const invalid = points => !points || pathHitsBox(points, mask, width, height) || !hasDownwardExit(points);
+    let points = wirePoints(source, target);
+    let fallback = false;
+    if (invalid(points)) {
+      points = routeWirePoints(source, target, { width, height, mask, used, maxStates: routeStates });
+      if (invalid(points)) {
+        points = fallbackWirePoints(source, target, { width, height, mask });
+        if (!points) { unroutedEdges += 1; edges.push({ from: handoff.from, to: handoff.to, count: handoff.count, edges: handoff.edges, points: [], length: 0, fallback: false, unrouted: true }); continue; }
+        fallback = true; fallbackEdges += 1;
+      }
+    }
+    edges.push({ from: handoff.from, to: handoff.to, count: handoff.count, edges: handoff.edges, points, length: pathLength(points), fallback });
+    markCells(used, points, width);
+  }
+  return { width, height, perspective: 'agent', key: graphLayoutKey(run, width, { perspective: 'agent', foldedStations, scene: agentScene }), boxes, edges, capped, hiddenStations, hiddenNodes: hiddenNodes.size, coveredNodes: coveredNodes.size, nodeToStation, fallbackEdges, unroutedEdges, stationOrder: agentScene.stations.map(station => station.key) };
+}
+
+function markCells(used, points, width) {
+  for (const cell of cellsAlong(points)) used.add(cell.y * width + cell.x);
+}
+
 // Reuse a supplied layout only when it describes exactly this frame's graph.
 // The width check is explicit as well as covered by the key: a layout built
 // for another pane is not the same geometry even if a caller forged a key.
 // A capped layout legitimately has fewer boxes than nodes, so its hidden
 // count must account for every missing box; an uncapped layout must cover the
 // whole run. Hidden nodes have no box and therefore no hitbox.
-export function graphLayoutMatches(layout, run, width, folded = new Set(), { perspective = 'task' } = {}) {
+export function graphLayoutMatches(layout, run, width, folded = new Set(), { perspective = 'task', foldedStations = new Set(), scene } = {}) {
   if (!layout?.boxes || layout.width !== width) return false;
   const nodes = run?.nodes ?? [];
+  if (perspective === 'agent') {
+    const agentScene = scene ?? buildAgentScene(run);
+    if (layout.perspective !== 'agent' || layout.coveredNodes + layout.hiddenNodes !== nodes.length || layout.boxes.size + layout.hiddenStations !== agentScene.stations.length) return false;
+    return layout.key === graphLayoutKey(run, width, { perspective, foldedStations, scene: agentScene });
+  }
   if (layout.capped) {
     if (layout.boxes.size + (layout.hiddenNodes ?? 0) !== nodes.length) return false;
   } else if (layout.boxes.size !== nodes.length) {
@@ -857,7 +938,7 @@ export function drawGraph(canvas, layout, options) {
 export { WIRE_GLYPHS, WireRaster, wirePoints, routeWirePoints, cellsAlong, pathHitsBox, MAX_LAYOUT_ROWS };
 
 export function nodeScrollTarget(layout, nodeId, viewportHeight) {
-  const box = layout.boxes.get(nodeId);
+  const box = layout.perspective === 'agent' ? layout.boxes.get(layout.nodeToStation?.get(nodeId)) : layout.boxes.get(nodeId);
   if (!box) return 0;
   const center = box.y + Math.floor(box.h / 2);
   return Math.max(0, Math.min(Math.max(0, layout.height - viewportHeight), center - Math.floor(viewportHeight / 2)));

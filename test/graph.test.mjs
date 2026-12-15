@@ -5,9 +5,10 @@ import { DemoEngine } from '../src/demo.mjs';
 import {
   assignSlots, computeLayout, drawGraph, graphLayoutKey, graphLayoutMatches, MAX_LAYOUT_ROWS,
   resetWireRaster, wirePoints, wireRasterStats, wireShimmerBand, wireShimmerIntensity,
-  pathHitsBox, WIRE_GLYPHS,
+  pathHitsBox, WIRE_GLYPHS, nodeScrollTarget,
 } from '../src/graph.mjs';
 import { normalizeSnapshot } from '../src/model.mjs';
+import { buildAgentScene } from '../src/graph-scene.mjs';
 import { paletteAt } from '../src/theme.mjs';
 import { makeSnapshot } from './helpers.mjs';
 
@@ -15,6 +16,153 @@ const palette = paletteAt(0);
 const cornerGlyphs = new Set(['└', '┘', '┌', '┐']);
 const junctionGlyphs = new Set(['├', '┤', '┬', '┴']);
 const verticalGlyphs = new Set(['│', '┤', '├', '┼', '┐', '┌', '┘', '└', '┬', '┴']);
+
+test('agent layouts use stable station grids and preserve directed handoffs', () => {
+  const run = { id: 'agents', nodes: [
+    { id: 'a1', label: 'a1', agent: 'alice', state: 'running' },
+    { id: 'a2', label: 'a2', agent: 'alice', state: 'pending' },
+    { id: 'b1', label: 'b1', agent: 'bob', state: 'pending' },
+    { id: 'c1', label: 'c1', agent: 'carol', state: 'completed' },
+  ], edges: [
+    { from: 'a1', to: 'b1' }, { from: 'b1', to: 'a1' }, { from: 'a1', to: 'a2' },
+  ] };
+  for (const [width, expectedWidth] of [[46, 22], [52, 25], [61, 28], [76, 22]]) {
+    const layout = computeLayout(run, width, { perspective: 'agent' });
+    assert.equal(layout.perspective, 'agent');
+    assert.equal(layout.boxes.values().next().value.w, expectedWidth);
+    assert.deepEqual(layout.stationOrder, buildAgentScene(run).stations.map(station => station.key));
+    assert.equal(layout.boxes.size, 3);
+    assert.equal(layout.coveredNodes + layout.hiddenNodes, run.nodes.length);
+    assert.equal(layout.edges.length, 2);
+    assert.deepEqual(layout.edges.map(edge => [edge.from, edge.to, edge.count]), [
+      [JSON.stringify(['agent', 'alice']), JSON.stringify(['agent', 'bob']), 1],
+      [JSON.stringify(['agent', 'bob']), JSON.stringify(['agent', 'alice']), 1],
+    ]);
+  }
+});
+
+test('agent station geometry uses exact centered grid positions and shape', () => {
+  for (const [width, stationCount, expectedWidth, expectedGap] of [[46, 2, 22, 2], [52, 2, 25, 2], [61, 2, 28, 4], [76, 1, 34, 4]]) {
+    const nodes = Array.from({ length: stationCount }, (_, index) => ({ id: `g${index}`, agent: `g${index}`, state: 'pending' }));
+    const layout = computeLayout({ id: `geometry-${width}`, nodes, edges: [] }, width, { perspective: 'agent' });
+    const boxes = [...layout.boxes.values()];
+    const rowWidth = stationCount * expectedWidth + (stationCount - 1) * expectedGap;
+    const baseX = Math.floor((width - rowWidth) / 2);
+    assert.equal(boxes[0].x, baseX);
+    assert.equal(boxes[0].y, 2);
+    assert.equal(boxes[0].w, expectedWidth);
+    assert.equal(boxes[0].h, 8);
+    assert.deepEqual(Object.keys(boxes[0]).sort(), ['centerX', 'h', 'kind', 'stationKey', 'w', 'x', 'y']);
+    if (boxes[1]) assert.equal(boxes[1].x - boxes[0].x - expectedWidth, expectedGap);
+  }
+  const folded = new Set(['["agent","g0"]']);
+  const foldedLayout = computeLayout({ id: 'fold-geometry', nodes: [{ id: 'g0', agent: 'g0', state: 'pending' }], edges: [] }, 46, { perspective: 'agent', foldedStations: folded });
+  assert.equal([...foldedLayout.boxes.values()][0].h, 3);
+});
+
+test('agent layouts are cycle-safe, fold-aware, and scroll by station', () => {
+  const run = { id: 'cycle', nodes: [
+    { id: 'a', agent: 'a', state: 'pending' }, { id: 'b', agent: 'b', state: 'pending' },
+  ], edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'a' }] };
+  const folded = new Set([JSON.stringify(['agent', 'a'])]);
+  const layout = computeLayout(run, 61, { perspective: 'agent', foldedStations: folded });
+  assert.equal(layout.boxes.get([...folded][0]).h, 3);
+  assert.equal(nodeScrollTarget(layout, 'a', 10), nodeScrollTarget(layout, layout.nodeToStation.get('a'), 10));
+  assert.notEqual(graphLayoutKey(run, 61, { perspective: 'agent' }), graphLayoutKey(run, 61, { perspective: 'agent', foldedStations: folded }));
+  assert.ok(graphLayoutMatches(layout, run, 61, new Set(), { perspective: 'agent', foldedStations: folded }));
+  assert.equal(graphLayoutMatches({ ...layout, hiddenStations: 1 }, run, 61, new Set(), { perspective: 'agent', foldedStations: folded }), false);
+});
+
+test('Goldbach cyclic agent graph uses the agent scene without topological layers', () => {
+  const snapshot = normalizeSnapshot(new DemoEngine({ now: 1_000_000, startOffset: 32_000 }).snapshot(1_000_000));
+  const run = snapshot.runs.find(candidate => candidate.id === 'run_goldbach');
+  assert.doesNotThrow(() => computeLayout(run, 61, { perspective: 'agent' }));
+});
+
+test('agent cap accounts for every node and station', () => {
+  const nodes = Array.from({ length: 500 }, (_, index) => ({ id: `n${index}`, agent: `agent-${index}`, state: 'pending' }));
+  const layout = computeLayout({ id: 'cap-agents', nodes, edges: [] }, 52, { perspective: 'agent' });
+  const scene = buildAgentScene({ nodes, edges: [] });
+  assert.equal(layout.capped, false);
+  assert.equal(layout.coveredNodes + layout.hiddenNodes, nodes.length);
+  assert.equal(layout.boxes.size + layout.hiddenStations, scene.stations.length);
+});
+
+test('agent station cap hides complete stations and their handoffs', () => {
+  const nodes = Array.from({ length: 500 }, (_, index) => ({ id: `cap${index}`, agent: `cap-agent-${index}`, state: 'pending' }));
+  const run = { id: 'station-cap', nodes, edges: [{ from: 'cap499', to: 'cap0' }] };
+  const scene = buildAgentScene(run);
+  const layout = computeLayout(run, 34, { perspective: 'agent', scene });
+  assert.equal(layout.capped, true);
+  assert.ok(layout.hiddenStations > 0);
+  assert.ok(layout.hiddenNodes > 0);
+  assert.equal(layout.coveredNodes + layout.hiddenNodes, 500);
+  assert.equal(layout.boxes.size + layout.hiddenStations, 500);
+  assert.equal(layout.edges.length, 0);
+});
+
+test('dense directed station graph records exact fallback and unrouted counters', () => {
+  const nodes = Array.from({ length: 50 }, (_, index) => ({ id: `dense${index}`, agent: `dense-agent-${index}`, state: 'pending' }));
+  const stations = nodes.map((node, index) => ({ key: JSON.stringify(['agent', `dense-agent-${index}`]), agent: `dense-agent-${index}`, members: [{ node, nodeId: node.id }], aggregateState: 'pending', primaryNode: { node, nodeId: node.id }, inCount: 49, outCount: 49, internalEdgeCount: 0 }));
+  const handoffs = [];
+  for (let from = 0; from < 50; from++) for (let to = 0; to < 50; to++) if (from !== to) handoffs.push({ from: stations[from].key, to: stations[to].key, count: 1, edges: [{ fromNode: nodes[from].id, toNode: nodes[to].id }] });
+  const layout = computeLayout({ id: 'dense', nodes, edges: [] }, 34, { perspective: 'agent', scene: { perspective: 'agent', stations, handoffs } });
+  assert.equal(layout.edges.length, 2450);
+  assert.equal(layout.fallbackEdges, 2401);
+  assert.equal(layout.unroutedEdges, 0);
+});
+
+test('agent layout key and matching cover grouping, order, handoffs, folds, width and perspective', () => {
+  const run = { id: 'key', nodes: [{ id: 'a', agent: 'a', state: 'pending' }, { id: 'b', agent: 'b', state: 'pending' }], edges: [{ from: 'a', to: 'b' }] };
+  const base = graphLayoutKey(run, 46, { perspective: 'agent' });
+  assert.notEqual(base, graphLayoutKey({ ...run, nodes: [{ ...run.nodes[0], agent: 'x' }, run.nodes[1]] }, 46, { perspective: 'agent' }));
+  assert.notEqual(base, graphLayoutKey({ ...run, nodes: [...run.nodes].reverse() }, 46, { perspective: 'agent' }));
+  assert.notEqual(base, graphLayoutKey({ ...run, edges: [{ from: 'b', to: 'a' }] }, 46, { perspective: 'agent' }));
+  assert.notEqual(base, graphLayoutKey(run, 52, { perspective: 'agent' }));
+  assert.notEqual(base, graphLayoutKey(run, 46, { perspective: 'task' }));
+  assert.notEqual(base, graphLayoutKey(run, 46, { perspective: 'agent', foldedStations: new Set([JSON.stringify(['agent', 'a'])]) }));
+  assert.equal(base, graphLayoutKey(run, 46, { perspective: 'agent' }));
+  const layout = computeLayout(run, 46, { perspective: 'agent' });
+  assert.ok(graphLayoutMatches(layout, run, 46, new Set(), { perspective: 'agent' }));
+  assert.equal(graphLayoutMatches({ ...layout, perspective: 'task' }, run, 46, new Set(), { perspective: 'agent' }), false);
+  assert.equal(graphLayoutMatches(layout, run, 52, new Set(), { perspective: 'agent' }), false);
+  const scrolled = { ...layout, height: 40, boxes: new Map([...layout.boxes].map(([key, box]) => [key, { ...box, y: 30 }])) };
+  assert.equal(nodeScrollTarget(scrolled, 'a', 10), 29);
+  assert.equal(nodeScrollTarget(layout, 'missing', 10), 0);
+});
+
+test('task layout retains base semantics without agent unrouted metadata', () => {
+  const run = { id: 'task-base', nodes: [{ id: 'a', state: 'pending' }, { id: 'b', state: 'pending' }], edges: [{ from: 'a', to: 'b' }] };
+  const layout = computeLayout(run, 46);
+  assert.equal(Object.hasOwn(layout, 'unroutedEdges'), false);
+  assert.ok(layout.edges.every(edge => edge.points.length >= 2));
+});
+
+test('unrouted handoffs remain represented and counted', () => {
+  const nodes = Array.from({ length: 344 }, (_, index) => ({ id: `n${index}`, agent: `agent-${index}`, state: 'pending' }));
+  const run = { id: 'unrouted', nodes, edges: [{ from: 'n343', to: 'n0' }] };
+  const scene = buildAgentScene(run);
+  const foldedStations = new Set(scene.stations.slice(337, 343).map(station => station.key));
+  scene.handoffs = [{ from: scene.stations[343].key, to: scene.stations[0].key, count: 1, edges: [{ fromNode: 'n343', toNode: 'n0' }] }];
+  scene.stations[0].inCount = 1;
+  scene.stations[343].outCount = 1;
+  const layout = computeLayout({ id: 'unrouted', nodes, edges: [] }, 34, { perspective: 'agent', scene, foldedStations });
+  assert.equal(layout.unroutedEdges, 1);
+  assert.equal(layout.capped, false);
+  assert.equal(layout.boxes.size, 344);
+  assert.equal(layout.coveredNodes, 344);
+  assert.equal(layout.edges.length, 1);
+  assert.equal(layout.edges.filter(edge => edge.unrouted).length, 1);
+  assert.equal(layout.edges[0].unrouted, true);
+  assert.deepEqual(layout.edges[0].points, []);
+  const canvas = new Canvas(10, 8, { fg: palette.text, bg: palette.panel });
+  const taskLayout = { ...layout, width: 10, height: 8, boxes: new Map([['task', { node: { id: 'task', label: 'task', state: 'pending' }, x: 0, y: 2, w: 10, h: 5, centerX: 5 }]]), edges: [{ points: [], unrouted: true }] };
+  assert.doesNotThrow(() => drawGraph(canvas, taskLayout, { motion: false, palette, selectedId: undefined, folded: new Set(), connected: true, language: 'en' }));
+  assert.equal(canvas.cells.flat().filter(cell => cell.ch === '▼').length, 0);
+  for (let y = 0; y < canvas.height; y++) for (let x = 0; x < canvas.width; x++) {
+    if (x < 0 || x >= 10 || y < 2 || y >= 7) assert.equal(canvas.cells[y][x].ch, ' ');
+  }
+});
 
 function renderRun(run, width = 80) {
   const layout = computeLayout(run, width);
