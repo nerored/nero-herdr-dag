@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { buildAgentScene, buildGraphOverlay, graphScene, sceneSignature } from '../src/graph-scene.mjs';
+
+const node = (id, state, agent, extra = {}) => ({ id, state, agent, ...extra });
+
+test('groups declared nodes by normalized agent and keeps Unassigned collision-free', () => {
+  const run = { id: 'r', nodes: [
+    node('a', 'pending', '  Café\tOne '),
+    node('b', 'running', 'Cafe\u0301 One'),
+    node('c', 'completed', 'Unassigned'),
+    node('d', 'unknown'),
+    node('e', 'pending', undefined, { category: 'oracle', task: { agent: 'child-agent', children: [{ id: 'x' }] } }),
+    node('f', 'pending', '  UNASSIGNED  '),
+  ], edges: [] };
+  const scene = buildAgentScene(run);
+  assert.deepEqual(scene.stations.map(station => station.agent), ['Café One', 'Unassigned', 'child-agent', 'UNASSIGNED', 'Unassigned']);
+  assert.deepEqual(scene.stations.map(station => station.members.map(member => member.nodeId)), [['a', 'b'], ['c'], ['e'], ['f'], ['d']]);
+  assert.notEqual(scene.stations[1].key, scene.stations[2].key);
+  assert.notEqual(scene.stations[1].key, scene.stations[4].key);
+  assert.deepEqual(scene.stations.map(station => station.key), [
+    JSON.stringify(['agent', 'Café One']),
+    JSON.stringify(['agent', 'Unassigned']),
+    JSON.stringify(['agent', 'child-agent']),
+    JSON.stringify(['agent', 'UNASSIGNED']),
+    JSON.stringify(['unassigned']),
+  ]);
+  const categoryOnly = buildAgentScene({ nodes: [node('category-only', 'pending', undefined, { category: 'oracle', model: 'x' })], edges: [] });
+  assert.equal(categoryOnly.stations[0].key, JSON.stringify(['unassigned']));
+});
+
+test('aggregate state covers failure, running, blocked, terminal and unknown rules', () => {
+  const statuses = ['pending', 'blocked', 'scheduled', 'running', 'paused', 'completed', 'failed', 'cancelled', 'skipped', 'error', 'interrupted', 'lost'];
+  for (const state of statuses) {
+    const scene = buildAgentScene({ nodes: [node('n', state, `agent-${state}`)], edges: [] });
+    const expected = ['failed', 'error', 'lost'].includes(state) ? 'failed'
+      : state === 'running' ? 'running' : ['blocked', 'paused'].includes(state) ? 'blocked'
+        : state === 'interrupted' ? 'interrupted' : ['completed', 'skipped'].includes(state) ? 'completed'
+          : ['cancelled'].includes(state) ? 'cancelled' : 'pending';
+    assert.equal(scene.stations[0].aggregateState, expected, state);
+  }
+  assert.equal(buildAgentScene({ nodes: [node('u', 'unknown', 'u')], edges: [] }).stations[0].aggregateState, 'unknown');
+});
+
+test('primary selection, handoffs, opposite directions, cycles and overlays are deterministic', () => {
+  const run = { id: 'cycle', nodes: [
+    node('a1', 'running', 'a', { startedAt: '2026-01-01T00:00:00Z', taskId: 'ta' }),
+    node('a2', 'completed', 'a', { completedAt: '2026-01-03T00:00:00Z', taskId: 'ta2' }),
+    node('b1', 'blocked', 'b', { taskId: 'tb' }),
+    node('b2', 'pending', 'b', { taskId: 'tb2' }),
+  ], edges: [{ from: 'a1', to: 'b1' }, { from: 'a2', to: 'b2' }, { from: 'b1', to: 'a1' }, { from: 'a1', to: 'a2' }] };
+  const scene = graphScene(run, 'agent');
+  assert.equal(scene.stations[0].primaryNode.nodeId, 'a1');
+  assert.equal(scene.stations[1].primaryNode.nodeId, 'b1');
+  assert.deepEqual(scene.handoffs.map(edge => [edge.from, edge.to, edge.count]), [
+    [scene.stations[0].key, scene.stations[1].key, 2], [scene.stations[1].key, scene.stations[0].key, 1],
+  ]);
+  assert.equal(scene.stations[0].internalEdgeCount, 1);
+  assert.equal(scene.stations[0].outCount, 3);
+  assert.equal(scene.stations[1].inCount, 2);
+  const overlay = buildGraphOverlay(scene, { selectedTaskId: 'tb2', graphFilter: 'blocked' });
+  assert.equal(overlay.selectedStationKey, scene.stations[1].key);
+  assert.equal(overlay.displayByStation.get(scene.stations[1].key).id, 'b2');
+  assert.deepEqual([...overlay.matchCounts.values()], [{ matched: 0, total: 2 }, { matched: 1, total: 2 }]);
+  const selectedNodeOverlay = buildGraphOverlay(scene, { selectedNodeId: 'a2' });
+  assert.equal(selectedNodeOverlay.selectedStationKey, scene.stations[0].key);
+  assert.equal(selectedNodeOverlay.displayByStation.get(scene.stations[0].key).id, 'a2');
+  assert.equal(buildGraphOverlay(scene, { graphFilter: 'failed' }).displayByStation.get(scene.stations[0].key).id, 'a1');
+  const structuralBefore = JSON.stringify(scene);
+  buildGraphOverlay(scene, { selectedNodeId: 'b1', graphFilter: 'running' });
+  assert.equal(JSON.stringify(scene), structuralBefore);
+  assert.equal(graphScene(run, 'agent'), scene);
+  assert.equal(graphScene(run, 'task'), run);
+  const secondScene = buildAgentScene(JSON.parse(JSON.stringify(run)));
+  assert.equal(sceneSignature(scene), sceneSignature(secondScene));
+  assert.notEqual(sceneSignature(scene), sceneSignature(scene, { foldedStations: new Set([scene.stations[0].key]) }));
+});
+
+test('primary precedence handles status priority, dates, ties and missing dates', () => {
+  const scene = buildAgentScene({ nodes: [
+    node('pending', 'pending', 'agent', { startedAt: 'not-a-date' }),
+    node('scheduled', 'scheduled', 'agent'),
+    node('paused', 'paused', 'agent'),
+    node('blocked', 'blocked', 'agent'),
+    node('terminal-old', 'completed', 'agent', { completedAt: '2026-01-01T00:00:00Z' }),
+    node('terminal-new', 'skipped', 'agent', { completedAt: '2026-01-02T00:00:00Z' }),
+    node('running-old', 'running', 'agent', { startedAt: '2026-01-01T00:00:00Z' }),
+    node('running-new', 'running', 'agent', { startedAt: '2026-01-03T00:00:00Z' }),
+  ], edges: [] });
+  assert.equal(scene.stations[0].primaryNode.nodeId, 'running-new');
+  const waiting = buildAgentScene({ nodes: [
+    node('pending', 'pending', 'agent', { startedAt: 'not-a-date' }),
+    node('scheduled', 'scheduled', 'agent'),
+    node('paused', 'paused', 'agent'),
+    node('blocked', 'blocked', 'agent'),
+  ], edges: [] });
+  assert.equal(waiting.stations[0].primaryNode.nodeId, 'paused');
+  const tie = buildAgentScene({ nodes: [
+    node('first', 'running', 'agent', { startedAt: '2026-01-01T00:00:00Z' }),
+    node('second', 'running', 'agent', { startedAt: '2026-01-01T00:00:00Z' }),
+  ], edges: [] });
+  assert.equal(tie.stations[0].primaryNode.nodeId, 'first');
+});
+
+test('orphan-like edge-free runs and input immutability are supported', () => {
+  const run = { id: 'orphan:tasks', nodes: [node('x', 'unknown')], edges: [] };
+  const before = JSON.stringify(run);
+  const scene = buildAgentScene(run);
+  assert.equal(scene.handoffs.length, 0);
+  assert.equal(scene.stations[0].aggregateState, 'unknown');
+  assert.equal(JSON.stringify(run), before);
+});
+
+test('overlay construction cannot mutate frozen structural scenes', () => {
+  const run = { id: 'frozen', nodes: [node('a', 'running', 'a', { taskId: 'ta' })], edges: [] };
+  const scene = buildAgentScene(run);
+  Object.freeze(scene.stations[0].members);
+  Object.freeze(scene.stations[0]);
+  Object.freeze(scene.stations);
+  Object.freeze(scene);
+  assert.doesNotThrow(() => buildGraphOverlay(scene, { selectedTaskId: 'ta', graphFilter: 'running' }));
+  assert.equal(scene.stations[0].members.length, 1);
+  assert.equal(scene.stations[0].primaryNode.nodeId, 'a');
+});
+
+test('overlay construction does not mutate cached station members or structural arrays', () => {
+  const run = { id: 'cached', nodes: [
+    node('a', 'running', 'a', { taskId: 'ta' }),
+    node('b', 'pending', 'a', { taskId: 'tb' }),
+  ], edges: [] };
+  const scene = graphScene(run, 'agent');
+  const station = scene.stations[0];
+  const beforeMembers = station.members.map(member => member.nodeId);
+  const beforeStations = scene.stations.map(item => item.key);
+  const beforeSignature = sceneSignature(scene);
+  const overlay = buildGraphOverlay(scene, { selectedNodeId: 'b', graphFilter: 'running' });
+  assert.equal(overlay.displayByStation.get(station.key).id, 'b');
+  assert.deepEqual(station.members.map(member => member.nodeId), beforeMembers);
+  assert.deepEqual(scene.stations.map(item => item.key), beforeStations);
+  assert.equal(sceneSignature(scene), beforeSignature);
+});
+
+test('overlay selection resolves node ids globally before duplicate task ids', () => {
+  const scene = buildAgentScene({ nodes: [node('a', 'pending', 'first', { taskId: 'shared' }), node('d1', 'running', 'second', { taskId: 'shared' })], edges: [] });
+  const overlay = buildGraphOverlay(scene, { selectedNodeId: 'd1', selectedTaskId: 'shared' });
+  assert.equal(overlay.selectedStationKey, scene.stations[1].key);
+  assert.equal(overlay.displayByStation.get(scene.stations[1].key).id, 'd1');
+  assert.equal(overlay.nodeMatches.get('d1'), true);
+});
+
+test('overlay selected node beats an earlier same-task member in its station', () => {
+  const scene = buildAgentScene({ nodes: [node('first', 'pending', 'agent', { taskId: 'shared' }), node('later', 'running', 'agent', { taskId: 'shared' })], edges: [] });
+  const overlay = buildGraphOverlay(scene, { selectedNodeId: 'later', selectedTaskId: 'shared' });
+  assert.equal(overlay.displayByStation.get(scene.stations[0].key).id, 'later');
+});
+
+test('overlay filter precedence selects highest-priority matching member and reports triage', () => {
+  const scene = buildAgentScene({ nodes: [node('primary', 'pending', 'agent', { taskId: 'primary' }), node('failed', 'failed', 'agent', { taskId: 'failed' }), node('blocked', 'blocked', 'agent', { taskId: 'blocked' }), node('running', 'running', 'agent', { taskId: 'running' })], edges: [] });
+  const overlay = buildGraphOverlay(scene, { graphFilter: 'critical', criticalIds: new Set(['blocked', 'running']) });
+  assert.equal(overlay.displayByStation.get(scene.stations[0].key).id, 'running');
+  assert.deepEqual(scene.stations[0].triage, { failed: 1, blocked: 1, running: 1 });
+  assert.deepEqual(overlay.matchCounts.get(scene.stations[0].key), { matched: 2, total: 4 });
+  assert.equal(overlay.nodeMatches.get('blocked'), true);
+  assert.equal(overlay.nodeMatches.get('primary'), false);
+});
+
+test('terminal primary selection falls back through completed updated and started dates', () => {
+  const scene = buildAgentScene({ nodes: [node('missing', 'completed', 'agent'), node('started', 'completed', 'agent', { startedAt: '2026-01-02T00:00:00Z' }), node('updated', 'completed', 'agent', { updatedAt: '2026-01-03T00:00:00Z', startedAt: '2026-01-01T00:00:00Z' })], edges: [] });
+  assert.equal(scene.stations[0].primaryNode.nodeId, 'updated');
+  const missingLast = buildAgentScene({ nodes: [node('dated', 'completed', 'agent', { completedAt: '2026-01-01T00:00:00Z' }), node('missing', 'completed', 'agent')], edges: [] });
+  assert.equal(missingLast.stations[0].primaryNode.nodeId, 'dated');
+});

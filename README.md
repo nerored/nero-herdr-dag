@@ -365,6 +365,8 @@ Modules are grouped by role. Every module in `src/` is listed once below.
 - `src/orphan-run.mjs` projects visible root orphan tasks into one view-only
   run appended after real runs, keeping full membership for stats while the
   display nodes stay capped and flat.
+- `src/graph-scene.mjs` projects a run into a cycle-safe, memoized agent
+  workstation scene plus uncached selection/filter overlays.
 - `src/normalize.mjs` is the one implementation of each host-value primitive:
   text, number, integer, ISO timestamp, byte length, and defined fields.
 - `src/evidence.mjs` normalizes host evidence once, covering reasoning and
