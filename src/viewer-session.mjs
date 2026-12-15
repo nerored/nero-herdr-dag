@@ -1,17 +1,17 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { SingleEntryCache } from './bounded-cache.mjs';
-import { nextNodeId } from './cockpit.mjs';
 import { commandItems, filterCommands } from './commands.mjs';
 import { saveConfig, staleAfterMs } from './config.mjs';
 import { computeLayout, graphLayoutKey } from './graph.mjs';
-import { buildAgentScene, buildGraphOverlay } from './graph-scene.mjs';
+import { graphScene, buildGraphOverlay } from './graph-scene.mjs';
 import { languageLabel, normalizeLanguage, t } from './i18n.mjs';
 import {
   findRunningTarget, isVirtualRun, navTasks, nodeForTask, normalizeSnapshot, orphanNavTasks,
 } from './model.mjs';
 import { withOrphanRun } from './orphan-run.mjs';
 import { switcherView } from './render-overlays.mjs';
-import { dashboardLayout } from './render-view.mjs';
+import { dashboardLayout, snapshotFreshness } from './render-view.mjs';
+import { runSummary } from './run-summary.mjs';
 import { keyboardScrollTarget } from './scroll.mjs';
 import { clamp } from './text.mjs';
 import { themeNames } from './theme.mjs';
@@ -29,7 +29,7 @@ import { helpScrollMetrics, movementKey } from './viewer-keymap.mjs';
 import {
   pruneHiddenSubjects, transitionChanges, viewSessionKey,
 } from './viewer-snapshot.mjs';
-import { focusSubgraph } from './cockpit.mjs';
+import { criticalNodeIds, focusSubgraph, nextNodeId } from './cockpit.mjs';
 
 // Fresh viewer UI state. createViewer() keeps its runtime (snapshot, render,
 // watcher) in that instance's closure, so two viewers never share navigation
@@ -428,12 +428,18 @@ export function createViewerSession({
     let next;
     if (layout?.perspective === 'agent') {
       const graphRun = focusSubgraph(run, ui.graphFocus);
-      const scene = buildAgentScene(graphRun);
+      const scene = graphScene(graphRun, 'agent');
+      const filter = ui.graphFilter ?? 'all';
+      const now = Date.now();
+      const freshness = snapshotFreshness(snapshot, { now, staleAfterMs: ui.staleAfterMs });
+      const viewNow = freshness.stale ? freshness.frozenNow : now;
+      const criticalIds = filter === 'all' ? undefined : criticalNodeIds(runSummary(run, { now: viewNow }));
       const overlay = buildGraphOverlay(scene, {
         selectedNodeId: ui.selectedNodeId,
         selectedTaskId: ui.selectedTaskId,
-        graphFilter: ui.graphFilter,
-        foldedStations: ui.foldedStations,
+        graphFilter: filter,
+        criticalIds,
+        foldedStations: ui.foldedStationsByRun?.get(run?.id) ?? new Set(),
       });
       const ordered = [...layout.boxes.values()]
         .sort((a, b) => a.y - b.y || a.x - b.x)
@@ -679,13 +685,15 @@ export function createViewerSession({
     const metrics = graphMetrics();
     if (!metrics) return null;
     const foldedStations = ui.foldedStations ?? ui.foldedStationsByRun.get(run.id) ?? new Set();
+    const perspective = ui.graphPerspective ?? 'task';
+    const scene = perspective === 'agent' ? graphScene(run, 'agent') : undefined;
     const key = graphLayoutKey(run, metrics.width, {
-      folded: ui.folded, perspective: ui.graphPerspective, foldedStations,
+      folded: ui.folded, perspective, foldedStations, scene,
     });
     const layout = graphLayoutCache.get(key, () => {
       try {
         return computeLayout(run, metrics.width, {
-          folded: ui.folded, perspective: ui.graphPerspective, foldedStations,
+          folded: ui.folded, perspective, foldedStations, scene,
         });
       } catch {
         // Let renderApp handle and report a cyclic layout.

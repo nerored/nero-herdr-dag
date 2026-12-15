@@ -246,6 +246,47 @@ test('agent selection scroll resolves canonical nodes through station boxes', ()
   assert.equal(selectionScrollTarget(ui, { connected: true }, layout, 10), 17);
 });
 
+test('agent n/N steps painted critical-filter station display, not the station primary', () => {
+  const criticalRun = {
+    id: 'agent-critical', name: 'agent critical', status: 'running', createdAt: at(0),
+    nodes: [
+      { id: 'a1', label: 'a1', state: 'running', agent: 'alpha', task_id: 'ta1' },
+      { id: 'b1', label: 'b1', state: 'running', agent: 'beta', task_id: 'tb1' },
+      { id: 'b2', label: 'b2', state: 'completed', agent: 'beta', task_id: 'tb2', startedAt: at(1), completedAt: at(9) },
+    ],
+    edges: [{ from: 'a1', to: 'b2' }],
+  };
+  const session = createViewerSession({ terminalWidth: () => 140, terminalHeight: () => 42 });
+  session.acceptSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'focus-critical',
+    provenance: { origin: 'controller', capturedAt: new Date().toISOString() },
+    runs: [criticalRun],
+    tasks: [
+      { id: 'ta1', description: 'A1', status: 'running' },
+      { id: 'tb1', description: 'B1', status: 'running' },
+      { id: 'tb2', description: 'B2', status: 'completed' },
+    ],
+  }, { silent: true });
+  session.setGraphPerspective('agent', { persist: false });
+  session.ui.graphFilter = 'critical';
+  session.ui.selectedNodeId = 'a1';
+  session.ui.selectedTaskId = 'ta1';
+  session.ui.follow = false;
+  const paintedRun = session.snapshot.runs[0];
+  const vm = buildViewModel({ ...session.snapshot, runs: [paintedRun] }, session.ui);
+  const frame = renderApp(vm, {
+    width: 140, height: 42, time: 0, now: Date.UTC(2026, 11, 15, 12, 0, 0), palette, theme,
+  });
+  attachFrame(vm, frame);
+  const betaKey = JSON.stringify(['agent', 'beta']);
+  const betaRect = frame.hitboxes.stations.get(betaKey);
+  assert.ok(betaRect);
+  assert.equal(betaRect.nodeId, 'b2', 'painted critical station displays the critical non-primary member');
+  session.vm.frame = { graph: { layout: frame.graph.layout }, run: paintedRun };
+  session.stepGraphNode(1);
+  assert.equal(session.ui.selectedNodeId, betaRect.nodeId, 'n steps to the painted station node');
+});
+
 test('agent session render and navigation stay inside focused subgraph', () => {
   const run = {
     id: 'agent-filter',

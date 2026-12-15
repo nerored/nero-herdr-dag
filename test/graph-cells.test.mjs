@@ -180,7 +180,8 @@ test('task compact cards retain activity and stations never overwrite borders', 
   const task = new Canvas(22, 5, { fg: palette.text, bg: palette.panel });
   paintTaskCell(task, { x: 0, y: 0, w: 22, h: 5 }, { label: 'compact', state: 'failed', error: 'boom' }, { palette, language: 'en' });
   assertFrame(task, { x: 0, y: 0, w: 22, h: 5 });
-  assert.match(task.toString(theme), /failed/);
+  assert.match(task.toString(theme), /boom/);
+  assert.doesNotMatch(task.toString(theme), /failed/);
   for (const [w, h] of [[34, 8], [18, 6], [12, 6], [22, 3]]) {
     const canvas = new Canvas(w, h, { fg: palette.text, bg: palette.panel });
     paintStationCell(canvas, { x: 0, y: 0, w, h }, { key: JSON.stringify(['agent', 'worker']), agent: 'worker', aggregateState: 'running', members: [{ node: { label: 'work', state: 'running', percent: 10 } }] }, { label: 'work', state: 'running', percent: 10 }, { palette, language: 'en', selected: false, motion: false });
@@ -367,6 +368,105 @@ test('station folded cards retain concrete task and kaomoji nameplate', () => {
   assertFrame(canvas, { x: 0, y: 0, w: 22, h: 3, titleRow: 0 }, false);
   assert.match(canvas.toString(theme), /compile/);
   assert.equal(width(kaomojiFrame({ state: 'running', tier: 'compact' })), 9);
+});
+
+test('station monitor tag follows displayed task state while aggregate stays on nameplate and row1', () => {
+  const live = { id: 'live-job', label: 'live-job', state: 'running', percent: 50 };
+  const failedStation = { agent: 'worker', aggregateState: 'failed', members: [
+    { node: live },
+    { node: { id: 'bad', label: 'bad', state: 'failed', percent: 100 } },
+  ] };
+  const running = paintStation(failedStation, live, { motion: false, connected: true, fresh: true }, 34, 8);
+  assert.match(rowText(running, 3), /│now /);
+  assert.match(rowText(running, 3), /live-job/);
+  assert.match(rowText(running, 1), /Failed/);
+  assert.match(rowText(running, 1), /×/);
+  const seen = paintStation(failedStation, live, { motion: false, connected: true, fresh: false }, 34, 8);
+  assert.match(rowText(seen, 3), /│seen /);
+  assert.match(rowText(seen, 1), /Failed/);
+  const disconnected = paintStation(failedStation, live, { motion: false, connected: false, fresh: true }, 34, 8);
+  assert.match(rowText(disconnected, 3), /│seen /);
+  const done = { id: 'done-job', label: 'done-job', state: 'completed', percent: 100 };
+  const runningStation = { agent: 'worker', aggregateState: 'running', members: [
+    { node: { id: 'busy', label: 'busy', state: 'running', percent: 10 } },
+    { node: done },
+  ] };
+  const completed = paintStation(runningStation, done, { motion: false, connected: true, fresh: true }, 34, 8);
+  assert.match(rowText(completed, 3), /│last /);
+  assert.match(rowText(completed, 1), /Running/);
+  const waitingStation = { agent: 'worker', aggregateState: 'failed', members: [{ node: { id: 'wait-job', label: 'wait-job', state: 'pending' } }] };
+  const waiting = paintStation(waitingStation, waitingStation.members[0].node, { motion: false, connected: true, fresh: true }, 34, 8);
+  assert.match(rowText(waiting, 3), /│wait /);
+});
+
+test('live freshness stays independent of the motion gate for station monitors and activity', () => {
+  const activity = { phase: 'tool', tool: 'bash', since: 1_000, lastAt: 2_000 };
+  const node = { id: 'live', label: 'live-job', state: 'running', percent: 50, activity };
+  const station = { agent: 'worker', aggregateState: 'running', members: [{ node }] };
+  const options = { connected: true, fresh: true, now: 6000, time: 0 };
+  const first = paintStation(station, node, { ...options, motion: false }, 34, 8);
+  const later = paintStation(station, node, { ...options, motion: false, time: 360 }, 34, 8);
+  assert.match(rowText(first, 3), /│now /);
+  assert.match(rowText(first, 5), /bash running 5s/);
+  assert.equal(rowText(first, 0), rowText(later, 0), 'no-motion freezes the kaomoji');
+  assert.equal(rowText(first, 1), rowText(later, 1), 'no-motion freezes the spinner and aggregate glyph');
+  assert.equal(first.cell(0, 0).fg, later.cell(0, 0).fg, 'no-motion freezes the border pulse');
+  for (const [label, overrides] of [['stale', { fresh: false }], ['disconnected', { connected: false }]]) {
+    const frame = paintStation(station, node, { ...options, motion: false, ...overrides }, 34, 8);
+    assert.match(rowText(frame, 3), /│seen /, label);
+    assert.match(rowText(frame, 5), /no live activity/, label);
+    assert.doesNotMatch(rowText(frame, 5), /bash running/, label);
+  }
+});
+
+test('failed activity renders recorded error and completed activity renders recorded age and evidence', () => {
+  const recordedNow = Date.parse('2026-01-01T00:02:05Z');
+  for (const state of ['failed', 'error', 'lost']) {
+    const task = paintTask({ label: 'build', state, error: `boom: ${state} crashed` }, { motion: false, now: recordedNow }, 34, 7);
+    assert.match(rowText(task, 3), new RegExp(`boom: ${state} cra`));
+    const fallback = paintTask({ label: 'build', state }, { motion: false, now: recordedNow }, 34, 7);
+    assert.match(rowText(fallback, 3), /failed/);
+    const station = { agent: 'worker', aggregateState: state, members: [{ node: { label: 'build', state, error: `boom: ${state} crashed` } }] };
+    const stationCanvas = paintStation(station, station.members[0].node, { motion: false, now: recordedNow }, 34, 8);
+    assert.match(rowText(stationCanvas, 5), new RegExp(`boom: ${state} cra`));
+    const stationFallback = paintStation(station, { label: 'build', state }, { motion: false, now: recordedNow }, 34, 8);
+    assert.match(rowText(stationFallback, 5), /failed/);
+  }
+  const completedNode = { label: 'done', state: 'completed', completedAt: '2026-01-01T00:00:00Z' };
+  const completedTask = paintTask(completedNode, { motion: false, now: recordedNow }, 34, 7);
+  assert.match(rowText(completedTask, 3), /evidence captured/);
+  assert.match(rowText(completedTask, 3), /2m ago/);
+  const completedStation = paintStation({ agent: 'worker', aggregateState: 'completed', members: [{ node: completedNode }] }, completedNode, { motion: false, now: recordedNow }, 34, 8);
+  assert.match(rowText(completedStation, 5), /evidence captured/);
+  assert.match(rowText(completedStation, 5), /2m ago/);
+  const bareTask = paintTask({ label: 'done', state: 'completed' }, { motion: false, now: recordedNow }, 34, 7);
+  assert.match(rowText(bareTask, 3), /evidence captured/);
+  assert.doesNotMatch(rowText(bareTask, 3), /ago/);
+  const bareStation = paintStation({ agent: 'worker', aggregateState: 'completed', members: [{ node: { label: 'done', state: 'completed' } }] }, { label: 'done', state: 'completed' }, { motion: false, now: recordedNow }, 34, 8);
+  assert.match(rowText(bareStation, 5), /evidence captured/);
+  assert.doesNotMatch(rowText(bareStation, 5), /ago/);
+});
+
+test('folded filtered station keeps ~ and matched/total under NO_COLOR at 22 columns', () => {
+  const station = { agent: 'worker', aggregateState: 'running', members: [
+    { node: { label: 'api', state: 'running', percent: 50 } },
+    { node: { label: 'lint', state: 'completed', percent: 100 } },
+  ] };
+  const canvas = new Canvas(22, 3, { fg: palette.text, bg: palette.panel });
+  paintStationCell(canvas, { x: 0, y: 0, w: 22, h: 3 }, station, station.members[0].node, {
+    palette, language: 'en', motion: false, filtered: true, matchCount: { matched: 0, total: 2 },
+  });
+  assertFrame(canvas, { x: 0, y: 0, w: 22, h: 3, titleRow: 0 });
+  const output = canvas.toString(theme);
+  assert.doesNotMatch(output, /\x1b\[/);
+  assert.match(output, /~/);
+  assert.match(rowText(canvas, 1), /0\/2/);
+  assert.match(rowText(canvas, 1), /api/);
+  const unfiltered = paintStation(station, station.members[0].node, {
+    motion: false, filtered: false, matchCount: { matched: 2, total: 2 },
+  }, 22, 3);
+  assert.doesNotMatch(rowText(unfiltered, 1), /~|2\/2/);
+  assert.match(rowText(unfiltered, 1), /\+1/);
 });
 
 test('station missing evidence and selected nameplate preserve honest state', () => {

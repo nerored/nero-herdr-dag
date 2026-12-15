@@ -368,7 +368,7 @@ function graphPanel(canvas, rect, snapshot, run, ui, {
       paintStationCell(graphCanvas, box, station, node, {
         time, motion, palette, selected: overlay.selectedStationKey === box.stationKey,
         folded: currentRunFoldedStations.has(box.stationKey), now: viewNow,
-        connected: isActiveSnapshot(snapshot), fresh: motion, language,
+        connected: isActiveSnapshot(snapshot), fresh: isActiveSnapshot(snapshot) && !freshness.stale, language,
         matchCount: overlay.matchCounts.get(box.stationKey),
         filtered: (overlay.matchCounts.get(box.stationKey)?.matched ?? 0) === 0,
       });

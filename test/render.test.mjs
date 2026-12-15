@@ -1141,6 +1141,179 @@ test('a completed node linked to a running task shows completion, not live activ
     'the running node details pane still shows live activity');
 });
 
+test('live fresh --no-motion keeps now and live activity while spinner/kaomoji/wire stay frozen', () => {
+  const activity = { phase: 'tool', tool: 'bash', since: now - 3000, lastAt: now - 1000 };
+  const liveSnapshot = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'no-motion-fresh',
+    provenance: {
+      origin: 'controller', statePath: '/tmp/herdr-dag/state.json',
+      capturedAt: new Date(now - 5000).toISOString(),
+    },
+    runs: [{
+      id: 'run_live', name: 'live run', status: 'running',
+      createdAt: new Date(now - 60_000).toISOString(), updatedAt: new Date(now).toISOString(),
+      nodes: [{
+        id: 'live', label: 'live-job', state: 'running', task_id: 'st_live',
+        agent: 'forge', percent: 50, activity,
+      }],
+      edges: [],
+    }],
+    tasks: [{ id: 'st_live', description: 'live task', status: 'running', activity }],
+  });
+  const liveUi = {
+    ...ui, graphPerspective: 'agent', graphFilter: 'all',
+    selectedNodeId: 'live', selectedTaskId: 'st_live', motion: false,
+  };
+  const options = { width: 120, height: 40, now, palette, theme };
+  const first = renderApp(liveSnapshot, liveUi, { ...options, time: 0 });
+  const later = renderApp(liveSnapshot, liveUi, { ...options, time: 360 });
+  const rect = first.hitboxes.stations.get(JSON.stringify(['agent', 'forge']));
+  assert.ok(rect);
+  const region = regionText(first, rect);
+  assert.match(region, /now ● live-job/, 'live fresh no-motion keeps the now tag');
+  assert.match(region, /bash running 3s/, 'live fresh no-motion keeps live activity');
+  assert.equal(regionSignature(first, rect), regionSignature(later, rect),
+    'spinner, kaomoji and border stay frozen under no-motion');
+  assert.equal(
+    regionSignature(first, first.layout.graph), regionSignature(later, later.layout.graph),
+    'wire shimmer stays frozen under no-motion',
+  );
+  const animatedUi = { ...liveUi, motion: true };
+  const animated0 = renderApp(liveSnapshot, animatedUi, { ...options, time: 0 });
+  const animated360 = renderApp(liveSnapshot, animatedUi, { ...options, time: 360 });
+  assert.notEqual(
+    regionSignature(animated0, animated0.layout.graph), regionSignature(animated360, animated360.layout.graph),
+    'motion on still animates the fresh frame',
+  );
+});
+
+test('stale, saved and disconnected agent stations show seen without live activity', () => {
+  const activity = { phase: 'tool', tool: 'bash', since: now - 3000, lastAt: now - 1000 };
+  const make = ({ mode = 'live', connected = true, capturedAt = now - 5000 } = {}) => normalizeSnapshot({
+    version: 3, mode, connected, sessionId: `mode-${mode}-${connected}`,
+    provenance: {
+      origin: 'controller', statePath: '/tmp/herdr-dag/state.json',
+      capturedAt: new Date(capturedAt).toISOString(),
+    },
+    runs: [{
+      id: 'run_mode', name: 'mode run', status: 'running',
+      createdAt: new Date(now - 60_000).toISOString(), updatedAt: new Date(now).toISOString(),
+      nodes: [{
+        id: 'live', label: 'live-job', state: 'running', task_id: 'st_live',
+        agent: 'forge', percent: 50, activity,
+      }],
+      edges: [],
+    }],
+    tasks: [{ id: 'st_live', description: 'live task', status: 'running', activity }],
+  });
+  const cases = [
+    ['stale', make({ capturedAt: now - 8 * 3600_000 })],
+    ['saved', make({ mode: 'saved', capturedAt: now - 1000 })],
+    ['disconnected', make({ connected: false, capturedAt: now - 1000 })],
+  ];
+  for (const [label, snapshot] of cases) {
+    const result = renderApp(snapshot, {
+      ...ui, graphPerspective: 'agent', graphFilter: 'all',
+      selectedNodeId: 'live', selectedTaskId: 'st_live', motion: false,
+    }, { width: 120, height: 40, time: 0, now, palette, theme });
+    const rect = result.hitboxes.stations.get(JSON.stringify(['agent', 'forge']));
+    assert.ok(rect, label);
+    const region = regionText(result, rect);
+    assert.match(region, /seen ● live-job/, label);
+    assert.match(region, /no live activity/, label);
+    assert.doesNotMatch(region, /bash running/, label);
+  }
+});
+
+test('render surfaces recorded node error and completion age in task and station cells', () => {
+  const stamp = ms => new Date(ms).toISOString();
+  const snap = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'recorded-activity',
+    provenance: {
+      origin: 'controller', statePath: '/tmp/herdr-dag/state.json', capturedAt: stamp(now),
+    },
+    runs: [{
+      id: 'run_recorded', name: 'recorded activity', status: 'running',
+      nodes: [
+        {
+          id: 'failed', label: 'failed-node', state: 'failed', task_id: 'st_failed',
+          agent: 'forge', error: 'boom: compiler crashed', percent: 100,
+        },
+        {
+          id: 'done', label: 'done-node', state: 'completed', task_id: 'st_done',
+          agent: 'probe', percent: 100, completedAt: stamp(now - 125_000),
+        },
+      ],
+      edges: [],
+    }],
+    tasks: [
+      { id: 'st_failed', description: 'failed task', status: 'failed', error: 'boom: compiler crashed' },
+      { id: 'st_done', description: 'done task', status: 'completed', completedAt: stamp(now - 125_000) },
+    ],
+  });
+  const taskView = renderApp(snap, {
+    ...ui, sidebar: false, graphPerspective: 'task', graphFilter: 'all', focus: 'graph',
+    selectedNodeId: 'failed', motion: false,
+  }, { width: 140, height: 42, time: 0, now, palette, theme });
+  const failedRect = taskView.hitboxes.nodes.get('failed');
+  assert.ok(failedRect);
+  assert.match(regionText(taskView, failedRect), /boom: compiler/, 'task card shows recorded error');
+  const doneRect = taskView.hitboxes.nodes.get('done');
+  assert.ok(doneRect);
+  const doneText = regionText(taskView, doneRect);
+  assert.match(doneText, /evidence captured/, 'task card shows completion evidence');
+  assert.match(doneText, /2m ago/, 'task card shows recorded completion age');
+  const agentView = renderApp(snap, {
+    ...ui, sidebar: false, graphPerspective: 'agent', graphFilter: 'all', selectedNodeId: 'failed', motion: false,
+  }, { width: 140, height: 42, time: 0, now, palette, theme });
+  const forgeRect = agentView.hitboxes.stations.get(JSON.stringify(['agent', 'forge']));
+  assert.ok(forgeRect);
+  assert.match(regionText(agentView, forgeRect), /boom: compiler/, 'station shows displayed recorded error');
+  const probeRect = agentView.hitboxes.stations.get(JSON.stringify(['agent', 'probe']));
+  assert.ok(probeRect);
+  const probeText = regionText(agentView, probeRect);
+  assert.match(probeText, /evidence captured/, 'station shows completion evidence');
+  assert.match(probeText, /2m ago/, 'station shows recorded completion age');
+});
+
+test('folded filtered agent station shows ~ and matched/total without color', () => {
+  const snap = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'folded-filter',
+    provenance: {
+      origin: 'controller', statePath: '/tmp/herdr-dag/state.json', capturedAt: new Date(now).toISOString(),
+    },
+    runs: [{
+      id: 'run_fold', name: 'folded filter', status: 'running',
+      nodes: [
+        { id: 'a', label: 'alpha', state: 'running', task_id: 'st_a', agent: 'forge', percent: 50 },
+        { id: 'b', label: 'beta', state: 'completed', task_id: 'st_b', agent: 'forge', percent: 100 },
+        { id: 'c', label: 'gamma', state: 'running', task_id: 'st_c', agent: 'other', percent: 20 },
+      ],
+      edges: [],
+    }],
+    tasks: [
+      { id: 'st_a', description: 'alpha', status: 'running' },
+      { id: 'st_b', description: 'beta', status: 'completed' },
+      { id: 'st_c', description: 'gamma', status: 'running' },
+    ],
+  });
+  const stationKey = JSON.stringify(['agent', 'forge']);
+  const result = renderApp(snap, {
+    ...ui, graphPerspective: 'agent', graphFilter: 'failed',
+    selectedNodeId: undefined, motion: false,
+    foldedStationsByRun: new Map([['run_fold', new Set([stationKey])]]),
+  }, { width: 120, height: 40, time: 0, now, palette, theme });
+  const rect = result.hitboxes.stations.get(stationKey);
+  assert.ok(rect);
+  assert.equal(rect.h, 3, 'station is folded');
+  const region = regionText(result, rect);
+  assert.doesNotMatch(result.text, /\x1b\[/, 'NO_COLOR frame has no ANSI escapes');
+  assert.match(region, /~/);
+  assert.match(region, /0\/2/);
+  assert.equal(width(region.split('\n')[0]), rect.w, 'folded row keeps exact width');
+  assert.match(region, /[╭╮]/);
+});
+
 // ---- Phase 3 regressions (ui-render-a) ----
 
 function emptySourceSnapshot({ capturedAt, sources = [] }) {

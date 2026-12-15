@@ -3,6 +3,7 @@ import { agentLabel, modelLabel } from './render-subject.mjs';
 import { pulse, statusColor, statusIcon } from './theme.mjs';
 import { fit, percentBar, sparkline, width } from './text.mjs';
 import { statusLabel, t } from './i18n.mjs';
+import { compactAge } from './render-view.mjs';
 
 export const KAOMOJI_TIERS = Object.freeze({ compact: 9, full: 14 });
 export const KAOMOJI_INTERVAL_MS = Object.freeze({
@@ -51,19 +52,34 @@ function nodePercent(node) { return percentFor(node); }
 function percentText(node) { const value = nodePercent(node); return value === undefined ? '—' : `${Math.round(value)}%`; }
 function statusBg(options, selected) { return selected ? paletteOf(options).selection : paletteOf(options).panel; }
 
+function completionEvidence(node, options) {
+  const parts = [t(options.language, 'evidenceCaptured')];
+  const completed = Date.parse(node?.completedAt ?? '');
+  if (Number.isFinite(completed) && Number.isFinite(options.now)) {
+    parts.push(t(options.language, 'ago', { time: compactAge(Math.max(0, options.now - completed), options.language) }));
+  }
+  return parts.join(' · ');
+}
+
 function activityLine(node, options) {
   const state = stateOf(node);
   if (state === 'running' && options.connected !== false && options.fresh !== false) {
     const live = activitySummary(nodeActivity(node), { now: options.now, language: options.language });
     if (live) return { text: `${live.stalled ? '! ' : ''}${live.mark} ${live.label}`, color: live.stalled ? paletteOf(options).warn : paletteOf(options).dim };
   }
+  if (isFailedState(state)) {
+    const error = typeof node?.error === 'string' ? node.error.trim() : '';
+    return { text: error || t(options.language, 'failed'), color: paletteOf(options).failed };
+  }
+  if (state === 'completed') {
+    return { text: completionEvidence(node, options), color: paletteOf(options).dim };
+  }
   const key = {
-    completed: 'evidenceCaptured', failed: 'failed', error: 'failed', lost: 'failed',
     blocked: 'waitingDependencies', paused: 'waitingDependencies', pending: 'queued', scheduled: 'queued',
     cancelled: 'graphStatusCancelled', skipped: 'graphStatusSkipped', interrupted: 'graphStatusInterrupted', unknown: 'graphStatusUnknown',
   }[state] ?? 'graphStatusUnknown';
   const fallback = state === 'running' ? t(options.language, 'noLiveActivity') : t(options.language, key);
-  return { text: fallback, color: isFailedState(state) ? paletteOf(options).failed : paletteOf(options).dim };
+  return { text: fallback, color: paletteOf(options).dim };
 }
 
 function progressLine(node, options, innerWidth) {
@@ -138,22 +154,27 @@ export function paintStationCell(canvas, box, station, displayedNode, options = 
   const nameText = fit(name, nameRoom);
   canvas.put(box.x + 2, box.y, fit(`${faceText}${faceText && nameText ? ' ' : ''}${nameText}`, nameplateRoom), { fg: statusColor(palette, state), bg: statusBg(options, selected), bold: true });
   const inner = Math.max(1, box.w - 2); const node = displayedNode ?? station?.primaryNode?.node; const count = station?.members?.length ?? 0;
-  const compactPrefix = `${selected ? '▶' : ' '} ▸ ${nodeIcon({ state }, options.time, animating(options))} `;
+  const compactPrefix = `${selected ? '▶' : ' '}${options.filtered ? '~' : ' '}▸ ${nodeIcon({ state }, options.time, animating(options))} `;
   const compactPercent = percentText(node);
   const compactLabelRoom = Math.max(0, inner - width(compactPrefix) - width(compactPercent) - 1);
   const compactLabel = fit(node?.label ?? t(options.language, 'notLinked'), compactLabelRoom);
+  const matched = options.matchCount;
   if (box.h <= 3) {
-    const suffix = `${compactPercent}${count > 1 ? ` +${count - 1}` : ''}`;
+    const matchBadge = matched && (options.filtered || matched.matched !== matched.total) ? `${matched.matched}/${matched.total}` : '';
+    const suffix = `${compactPercent}${matchBadge ? ` ${matchBadge}` : ''}${count > 1 ? ` +${count - 1}` : ''}`;
     const prefixRoom = Math.max(0, inner - width(suffix));
     const left = fit(`${compactPrefix}${compactLabel}`, prefixRoom, true);
     writeRow(canvas, box, 1, `${left}${suffix}`, { fg: palette.text, bg: statusBg(options, selected) });
     return canvas;
   }
-  const matched = options.matchCount; const taskCount = matched ? (matched.matched === 1 && matched.total === 1 ? t(options.language, 'graphStationTaskCount') : t(options.language, 'graphStationTasksCount', { count: matched.matched === matched.total ? matched.total : `${matched.matched}/${matched.total}` })) : (count === 1 ? t(options.language, 'graphStationTaskCount') : t(options.language, 'graphStationTasksCount', { count }));
+  const taskCount = matched ? (matched.matched === 1 && matched.total === 1 ? t(options.language, 'graphStationTaskCount') : t(options.language, 'graphStationTasksCount', { count: matched.matched === matched.total ? matched.total : `${matched.matched}/${matched.total}` })) : (count === 1 ? t(options.language, 'graphStationTaskCount') : t(options.language, 'graphStationTasksCount', { count }));
   writeRow(canvas, box, 1, `${selected ? '▶' : ' '} ${nodeIcon({ state }, options.time, animating(options))} ${statusLabel(options.language, state)} ${options.filtered ? '~' : ''}${taskCount}`, { fg: statusColor(palette, state), bg: statusBg(options, selected) });
   const member = station?.members?.[0]?.node; const evidence = member ? [member.category ?? member.task?.planRole, member.model && member.model.split('/').pop()].filter(Boolean).join(' · ') : '';
   writeRow(canvas, box, 2, `⌂ ${evidence || t(options.language, 'graphNoAgentRecorded')}`, { fg: palette.dim, bg: statusBg(options, selected) });
-  const tag = state === 'running' ? (options.connected !== false && options.fresh !== false ? t(options.language, 'graphTaskNow') : t(options.language, 'graphTaskSeen')) : TERMINAL.has(state) ? t(options.language, 'graphTaskLast') : t(options.language, 'graphTaskWait');
+  const displayedState = stateOf(node);
+  const tag = displayedState === 'running'
+    ? (options.connected !== false && options.fresh !== false ? t(options.language, 'graphTaskNow') : t(options.language, 'graphTaskSeen'))
+    : TERMINAL.has(displayedState) ? t(options.language, 'graphTaskLast') : t(options.language, 'graphTaskWait');
   const monitorLabel = node?.label ?? t(options.language, 'notLinked');
   const monitorPrefix = `${tag} ${nodeIcon(node, options.time, animating(options))} `;
   const monitorPercent = percentText(node);

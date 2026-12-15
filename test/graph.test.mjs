@@ -8,7 +8,7 @@ import {
   pathHitsBox, WIRE_GLYPHS, nodeScrollTarget,
 } from '../src/graph.mjs';
 import { normalizeSnapshot } from '../src/model.mjs';
-import { buildAgentScene } from '../src/graph-scene.mjs';
+import { buildAgentScene, graphScene } from '../src/graph-scene.mjs';
 import { paletteAt } from '../src/theme.mjs';
 import { makeSnapshot } from './helpers.mjs';
 
@@ -129,6 +129,24 @@ test('agent layout key and matching cover grouping, order, handoffs, folds, widt
   const scrolled = { ...layout, height: 40, boxes: new Map([...layout.boxes].map(([key, box]) => [key, { ...box, y: 30 }])) };
   assert.equal(nodeScrollTarget(scrolled, 'a', 10), 29);
   assert.equal(nodeScrollTarget(layout, 'missing', 10), 0);
+});
+
+test('agent layout key and layout reuse the memoized structural scene when omitted', () => {
+  let agentReads = 0;
+  const node = { id: 'a', state: 'running' };
+  Object.defineProperty(node, 'agent', { enumerable: true, get() { agentReads += 1; return 'alpha'; } });
+  const run = { id: 'memo-agent', nodes: [node], edges: [] };
+  const scene = graphScene(run, 'agent');
+  assert.equal(agentReads, 1, 'the first scene build reads the structural agent once');
+  const key = graphLayoutKey(run, 46, { perspective: 'agent' });
+  assert.equal(key, graphLayoutKey(run, 46, { perspective: 'agent' }), 'keys are stable');
+  assert.equal(agentReads, 1, 'graphLayoutKey reuses the memoized scene');
+  const layout = computeLayout(run, 46, { perspective: 'agent' });
+  assert.equal(agentReads, 1, 'computeLayout reuses the memoized scene');
+  assert.equal(layout.key, key);
+  assert.equal(graphLayoutMatches(layout, run, 46, new Set(), { perspective: 'agent' }), true);
+  assert.equal(agentReads, 1, 'graphLayoutMatches reuses the memoized scene');
+  assert.equal(graphScene(run, 'agent'), scene);
 });
 
 test('task layout retains base semantics without agent unrouted metadata', () => {

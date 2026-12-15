@@ -1,5 +1,5 @@
 import { layers } from './model.mjs';
-import { buildAgentScene, sceneSignature } from './graph-scene.mjs';
+import { graphScene, sceneSignature } from './graph-scene.mjs';
 import { mix } from './theme.mjs';
 import { nodeIcon as paintNodeIcon, paintTaskCell, spinnerFrame as paintSpinnerFrame, taskCardHeight, stationCardHeight } from './graph-cells.mjs';
 
@@ -610,7 +610,7 @@ export function assignSlots(count, desired, columns) {
 // order are geometry: a reordered layer or a reordered wire changes slots and
 // routing even when the set is unchanged.
 export function graphLayoutKey(run, width, { folded = new Set(), perspective = 'task', foldedStations = new Set(), scene } = {}) {
-  const agentScene = perspective === 'agent' ? (scene ?? buildAgentScene(run)) : undefined;
+  const agentScene = perspective === 'agent' ? (scene ?? graphScene(run, 'agent')) : undefined;
   return JSON.stringify([
     run?.id ?? '',
     width,
@@ -763,7 +763,7 @@ export function computeLayout(run, width, { folded = new Set(), perspective = 't
 }
 
 function computeAgentLayout(run, width, { foldedStations = new Set(), scene } = {}) {
-  const agentScene = scene ?? buildAgentScene(run);
+  const agentScene = scene ?? graphScene(run, 'agent');
   const gap = width < 60 ? 2 : 4;
   const readable = 22;
   const stationCount = agentScene.stations.length;
@@ -841,7 +841,7 @@ export function graphLayoutMatches(layout, run, width, folded = new Set(), { per
   if (!layout?.boxes || layout.width !== width) return false;
   const nodes = run?.nodes ?? [];
   if (perspective === 'agent') {
-    const agentScene = scene ?? buildAgentScene(run);
+    const agentScene = scene ?? graphScene(run, 'agent');
     if (layout.perspective !== 'agent' || layout.coveredNodes + layout.hiddenNodes !== nodes.length || layout.boxes.size + layout.hiddenStations !== agentScene.stations.length) return false;
     return layout.key === graphLayoutKey(run, width, { perspective, foldedStations, scene: agentScene });
   }
