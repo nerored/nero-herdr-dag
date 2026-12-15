@@ -61,10 +61,13 @@ export function focusSubgraph(run, nodeId) {
   };
 }
 
-export function nextNodeId(layout, currentId, delta) {
-  const ids = [...(layout?.boxes?.values() ?? [])]
-    .sort((a, b) => a.y - b.y || a.x - b.x)
-    .map(box => box.node.id);
+export function nextNodeId(layout, currentId, delta, orderedIds) {
+  const ids = orderedIds?.length
+    ? orderedIds.filter(Boolean)
+    : [...(layout?.boxes?.values() ?? [])]
+      .sort((a, b) => a.y - b.y || a.x - b.x)
+      .map(box => box.node?.id)
+      .filter(Boolean);
   if (!ids.length) return undefined;
   const index = ids.indexOf(currentId);
   const next = index < 0 ? 0 : (index + delta + ids.length) % ids.length;

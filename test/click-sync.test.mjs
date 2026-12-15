@@ -10,6 +10,8 @@ import {
 } from '../src/viewer.mjs';
 import { baseUi as makeBaseUi, themeFor } from './helpers.mjs';
 import { createViewerSession } from '../src/viewer-session.mjs';
+import { hitTargetAt } from '../src/view-model.mjs';
+import { buildAgentScene, buildGraphOverlay } from '../src/graph-scene.mjs';
 
 const now = 1_000_000;
 const { palette, theme } = themeFor(0);
@@ -145,6 +147,150 @@ test('an unlinked task paints a useful task overview in the graph area', () => {
   assert.match(rendered.text, /Free task/);
   assert.equal(rendered.graph.layout, null);
   assert.equal(rendered.hitboxes.nodes.size, 0);
+});
+
+test('station hit resolution and session helper select the displayed node and details', () => {
+  const snapshot = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'station-click',
+    runs: [{ id: 'run_station', status: 'running', nodes: [
+      { id: 'n1', state: 'running', agent: 'alpha', task_id: 't1' },
+      { id: 'n2', state: 'pending', agent: 'alpha', task_id: 't2' },
+    ], edges: [] }],
+    tasks: [
+      { id: 't1', description: 'One', status: 'running' },
+      { id: 't2', description: 'Two', status: 'pending' },
+    ],
+  });
+  const session = createViewerSession({ requestRepaint: () => {}, draw: () => {} });
+  session.ui.follow = false;
+  session.acceptSnapshot(snapshot, { silent: true });
+  session.vm.frame = { run: session.snapshot.runs[0], layout: { layout: 'investigation' } };
+  session.selectStationFromPointer('n2');
+  assert.equal(session.ui.selectedNodeId, 'n2');
+  assert.equal(session.ui.selectedTaskId, 't2');
+  assert.equal(session.ui.focus, 'graph');
+  assert.equal(session.ui.manualScroll, true);
+  const scene = buildAgentScene(session.snapshot.runs[0]);
+  const overlay = buildGraphOverlay(scene, { selectedTaskId: 't2' });
+  assert.equal(overlay.selectedStationKey, scene.stations[0].key);
+});
+
+test('session navigation follows displayed stations and stays inside graph focus', () => {
+  const snapshot = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'station-nav',
+    runs: [{ id: 'run_nav', status: 'running', nodes: [
+      { id: 'n1', state: 'failed', agent: 'alpha', task_id: 't1' },
+      { id: 'n2', state: 'running', agent: 'beta', task_id: 't2' },
+      { id: 'n3', state: 'pending', agent: 'gamma', task_id: 't3' },
+    ], edges: [{ from: 'n1', to: 'n2' }, { from: 'n2', to: 'n3' }] }],
+    tasks: [
+      { id: 't1', description: 'One', status: 'failed' },
+      { id: 't2', description: 'Two', status: 'running' },
+      { id: 't3', description: 'Three', status: 'pending' },
+    ],
+  });
+  const session = createViewerSession({ terminalWidth: () => 140, terminalHeight: () => 42 });
+  session.ui.follow = false;
+  session.acceptSnapshot(snapshot, { silent: true });
+  session.setGraphPerspective('agent', { persist: false });
+  session.graphLayoutInfo();
+  session.vm.frame = { ...session.vm.frame, graph: { layout: { ...session.graphLayoutInfo().layout, boxes: new Map([...session.graphLayoutInfo().layout.boxes].map(([key, box]) => [key, { ...box, node: undefined }])) } } };
+  session.ui.selectedNodeId = 'n1';
+  session.ui.selectedTaskId = 't1';
+  session.stepGraphNode(1);
+  assert.equal(session.ui.selectedNodeId, 'n2');
+  session.ui.graphFocus = 'n2';
+  session.stepGraphNode(1);
+  assert.equal(session.ui.selectedNodeId, 'n3', 'focused subgraph includes the direct successor only');
+});
+
+test('agent station folds park by run, never persist, and reject virtual runs', async () => {
+  const saves = [];
+  const snapshot = normalizeSnapshot({ version: 3, mode: 'live', connected: true, sessionId: 'fold-parking', runs: [
+    { id: 'run_a', status: 'running', nodes: [{ id: 'a', agent: 'alpha', state: 'running', task_id: 'ta' }], edges: [] },
+    { id: 'run_b', status: 'running', nodes: [{ id: 'b', agent: 'beta', state: 'running', task_id: 'tb' }], edges: [] },
+  ], tasks: [{ id: 'ta', description: 'A', status: 'running' }, { id: 'tb', description: 'B', status: 'running' }] });
+  const session = createViewerSession({ statePath: '/tmp/fold-sidecar', saveViewStateFn: async (_p, view) => saves.push(view) });
+  session.acceptSnapshot(snapshot, { silent: true });
+  await session.syncViewState();
+  session.ui.graphPerspective = 'task';
+  session.ui.selectedNodeId = 'a'; session.ui.focus = 'graph';
+  session.foldSelectedNode();
+  await session.flushPendingWrites();
+  assert.equal(saves.length, 1);
+  assert.equal(Object.keys(saves[0].expanded).some(key => key.includes('a')), true);
+  const taskSaveCount = saves.length;
+  session.setGraphPerspective('agent', { persist: false });
+  session.ui.selectedNodeId = 'a'; session.ui.focus = 'graph';
+  session.foldSelectedNode();
+  const stationKey = buildAgentScene(session.snapshot.runs[0]).stations[0].key;
+  assert.deepEqual([...session.ui.foldedStations], [stationKey]);
+  session.switchRun(1);
+  assert.deepEqual([...session.ui.foldedStations], []);
+  session.switchRun(-1);
+  assert.deepEqual([...session.ui.foldedStations], [stationKey]);
+  await session.flushPendingWrites();
+  assert.equal(saves.length, taskSaveCount);
+  assert.equal(session.ui.foldedStations.has(stationKey), true);
+  assert.equal(JSON.stringify(saves).includes(stationKey), false);
+  const virtual = withOrphanRun(normalizeSnapshot({ version: 3, mode: 'live', connected: true, sessionId: 'virtual-fold-agent', runs: [], tasks: [{ id: 'orphan', description: 'Orphan', status: 'running' }] })).runs.at(-1);
+  const virtualSession = createViewerSession();
+  virtualSession.acceptSnapshot({ version: 3, mode: 'live', connected: true, sessionId: 'virtual-fold-agent', runs: [], tasks: [{ id: 'orphan', description: 'Orphan', status: 'running' }] }, { silent: true });
+  virtualSession.setGraphPerspective('agent', { persist: false });
+  virtualSession.ui.selectedNodeId = virtual.nodes[0].id; virtualSession.ui.focus = 'graph';
+  virtualSession.foldSelectedNode();
+  assert.equal(virtualSession.ui.foldedStations.size, 0);
+});
+
+test('graph tabs resolve only valid perspectives without falling through', () => {
+  const snapshot = fixture();
+  for (const language of ['en', 'zh']) {
+    const ui = baseUi({ language });
+    const frame = renderApp(snapshot, ui, renderOptions);
+    const vm = { snapshot, ui, frame };
+    for (const perspective of ['task', 'agent']) {
+      const rect = frame.hitboxes.graphTabs.get(perspective);
+      assert.ok(rect, `${language} ${perspective} tab is painted`);
+      assert.deepEqual(hitTargetAt(vm, rect.x, rect.y), { kind: 'graph-view', perspective });
+    }
+    const invalid = { x: 1, y: 1, w: 4, h: 1 };
+    frame.hitboxes.graphTabs.set('bogus', invalid);
+    assert.equal(hitTargetAt(vm, invalid.x, invalid.y), null);
+  }
+});
+
+test('task selection highlights its owning station without changing task-level filtering', () => {
+  const snapshot = fixture();
+  const scene = buildAgentScene(snapshot.runs[0]);
+  const overlay = buildGraphOverlay(scene, { selectedTaskId: 'st_a', graphFilter: 'failed' });
+  assert.equal(overlay.selectedStationKey, scene.stations.find(station => station.members.some(member => member.taskId === 'st_a')).key);
+  assert.equal(overlay.matchCounts.get(overlay.selectedStationKey).matched, 0);
+});
+
+test('session follow centers the owning station box, distinct from selection scroll', () => {
+  const snapshot = normalizeSnapshot({ version: 3, mode: 'live', connected: true, sessionId: 'follow-lower', runs: [{ id: 'run_follow', status: 'running', nodes: Array.from({ length: 16 }, (_, i) => ({ id: `n${i}`, agent: `agent-${i}`, state: i === 15 ? 'running' : 'completed', task_id: `t${i}` })), edges: [] }], tasks: Array.from({ length: 16 }, (_, i) => ({ id: `t${i}`, description: `Task ${i}`, status: i === 15 ? 'running' : 'completed' })) });
+  const session = createViewerSession({ terminalWidth: () => 140, terminalHeight: () => 42 });
+  session.acceptSnapshot(snapshot, { silent: true });
+  session.setGraphPerspective('agent', { persist: false });
+  const stationNode = snapshot.runs[0].nodes[15];
+  session.ui.follow = true;
+  session.ui.followTarget = { kind: 'node', runId: 'run_follow', nodeId: stationNode.id };
+  session.ui.selectedNodeId = snapshot.runs[0].nodes[0].id;
+  session.ui.followTarget = { kind: 'node', runId: 'run_follow', nodeId: stationNode.id };
+  session.follow();
+  const info = session.graphLayoutInfo();
+  const followStation = info.layout.nodeToStation.get(stationNode.id);
+  const followBox = info.layout.boxes.get(followStation);
+  const expected = Math.max(0, Math.min(
+    Math.max(0, info.layout.height - info.height),
+    followBox.y + Math.floor(followBox.h / 2) - Math.floor(info.height / 2),
+  ));
+  assert.equal(session.ui.selectedNodeId, stationNode.id);
+  session.ui.selectedNodeId = snapshot.runs[0].nodes[0].id;
+  session.ui.follow = true;
+  session.scrollSelectedIntoView(info);
+  assert.equal(session.ui.graphScrollTarget, expected);
+  assert.ok(expected > 0);
 });
 
 test('an unlinked click clears the graph subject and keeps task details', () => {

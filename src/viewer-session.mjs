@@ -4,6 +4,7 @@ import { nextNodeId } from './cockpit.mjs';
 import { commandItems, filterCommands } from './commands.mjs';
 import { saveConfig, staleAfterMs } from './config.mjs';
 import { computeLayout, graphLayoutKey } from './graph.mjs';
+import { buildAgentScene, buildGraphOverlay } from './graph-scene.mjs';
 import { languageLabel, normalizeLanguage, t } from './i18n.mjs';
 import {
   findRunningTarget, isVirtualRun, navTasks, nodeForTask, normalizeSnapshot, orphanNavTasks,
@@ -17,7 +18,7 @@ import { themeNames } from './theme.mjs';
 import {
   collapseTransition, completedItems, expandTransition, foldedFromView, followTargetForRun,
   hiddenSnapshot, holdsPendingRun, loadViewState, moveSwitcher, saveViewState, setExpanded,
-  structuralFor, switcherItems, syncFoldedRun,
+  structuralFor, switcherItems, syncFoldedRun, syncFoldedStationsRun,
 } from './view-state.mjs';
 import { applySwitcherSelection, selectionScrollTarget, setNodeSubject } from './viewer-selection.mjs';
 import {
@@ -28,6 +29,7 @@ import { helpScrollMetrics, movementKey } from './viewer-keymap.mjs';
 import {
   pruneHiddenSubjects, transitionChanges, viewSessionKey,
 } from './viewer-snapshot.mjs';
+import { focusSubgraph } from './cockpit.mjs';
 
 // Fresh viewer UI state. createViewer() keeps its runtime (snapshot, render,
 // watcher) in that instance's closure, so two viewers never share navigation
@@ -48,6 +50,8 @@ export function createViewerState({
     graphPerspective: 'task',
     graphPerspectiveTouched: false,
     foldedStationsByRun: new Map(),
+    foldedStationsRunId: undefined,
+    foldedStations: new Set(),
     taskScope: 'run',
     completedCollapsed: true,
     detailsSection: 0,
@@ -387,6 +391,14 @@ export function createViewerSession({
     ui.focus = vm.frame?.layout?.layout === 'duty' ? 'cells' : 'graph';
   }
 
+  function selectStationFromPointer(nodeId) {
+    selectNodeFromPointer(nodeId);
+    if (snapshot?.runs?.[ui.runIndex]?.nodes?.some(node => node.id === nodeId)) {
+      ui.focus = 'graph';
+      ui.manualScroll = true;
+    }
+  }
+
   function cycleTaskSelection(direction) {
     const tasks = navTasks(snapshot ?? { runs: [], tasks: [] });
     if (!tasks.length) return;
@@ -413,7 +425,22 @@ export function createViewerSession({
     const run = snapshot?.runs[ui.runIndex];
     if (!run?.nodes?.length) return;
     const layout = vm.frame?.graph?.layout;
-    const next = layout ? nextNodeId(layout, ui.selectedNodeId, direction) : undefined;
+    let next;
+    if (layout?.perspective === 'agent') {
+      const graphRun = focusSubgraph(run, ui.graphFocus);
+      const scene = buildAgentScene(graphRun);
+      const overlay = buildGraphOverlay(scene, {
+        selectedNodeId: ui.selectedNodeId,
+        selectedTaskId: ui.selectedTaskId,
+        graphFilter: ui.graphFilter,
+        foldedStations: ui.foldedStations,
+      });
+      const ordered = [...layout.boxes.values()]
+        .sort((a, b) => a.y - b.y || a.x - b.x)
+        .map(box => overlay.displayByStation.get(box.stationKey)?.id)
+        .filter(Boolean);
+      next = ordered.length ? nextNodeId(layout, ui.selectedNodeId, direction, ordered) : undefined;
+    } else if (layout) next = nextNodeId(layout, ui.selectedNodeId, direction);
     const fallback = run.nodes[
       (Math.max(0, run.nodes.findIndex(node => node.id === ui.selectedNodeId)) + direction + run.nodes.length)
         % run.nodes.length
@@ -451,8 +478,11 @@ export function createViewerSession({
 
   function switchRun(direction) {
     if (!snapshot?.runs.length) return;
+    const currentRun = snapshot.runs[ui.runIndex];
+    syncFoldedStationsRun(ui, currentRun?.id);
     const index = (ui.runIndex + direction + snapshot.runs.length) % snapshot.runs.length;
     selectRun(vm, snapshot.runs[index].id, { overview: ui.runOverview });
+    syncFoldedStationsRun(ui, snapshot.runs[index].id);
   }
 
   function openSwitcher() {
@@ -614,14 +644,14 @@ export function createViewerSession({
 
   function foldSelectedNode() {
     toggleFoldInView(vm, {
-      persist: (runId, nodeId, expanded) => {
+      persist: ui.graphPerspective === 'task' ? (runId, nodeId, expanded) => {
         const sessionKey = viewSessionKey(snapshot);
         if (statePath && viewState && sessionKey && viewState.sessionId === sessionKey) {
           setExpanded(viewState, runId, nodeId, expanded);
           trackWrite(saveViewStateFn(statePath, viewState))
             .catch(error => addToast(t(ui.language, 'toastViewPreferences', { error: error.message }), 'failed'));
         }
-      },
+      } : undefined,
     });
   }
 
@@ -641,9 +671,10 @@ export function createViewerSession({
     const run = snapshot?.runs[ui.runIndex];
     if (!run) return null;
     syncFoldedRun(ui, run.id);
+    syncFoldedStationsRun(ui, run.id);
     const metrics = graphMetrics();
     if (!metrics) return null;
-    const foldedStations = ui.foldedStationsByRun.get(run.id) ?? new Set();
+    const foldedStations = ui.foldedStations ?? ui.foldedStationsByRun.get(run.id) ?? new Set();
     const key = graphLayoutKey(run, metrics.width, {
       folded: ui.folded, perspective: ui.graphPerspective, foldedStations,
     });
@@ -857,6 +888,7 @@ export function createViewerSession({
       const runId = runs[ui.runIndex]?.id;
       ui.foldedRunId = runId;
       ui.folded = new Set(runId === undefined ? [] : ui.foldedByRun.get(runId) ?? []);
+      syncFoldedStationsRun(ui, runId);
       requestRepaint();
     } catch (error) {
       if (!isCurrent()) return;
@@ -1134,6 +1166,7 @@ export function createViewerSession({
     selectRunFromPointer,
     selectNodeFromContext,
     selectNodeFromPointer,
+    selectStationFromPointer,
     cycleTaskSelection,
     stepDutyTask,
     stepGraphNode,

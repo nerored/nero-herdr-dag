@@ -98,3 +98,13 @@ test('nextNodeId walks the layout in reading order and wraps', () => {
   assert.equal(nextNodeId(layout, undefined, 1), 'a');
   assert.equal(nextNodeId(undefined, 'a', 1), undefined);
 });
+
+test('nextNodeId uses explicit displayed order independent of box count', () => {
+  const layout = { boxes: new Map([
+    ['a', { x: 0, y: 1 }],
+    ['b', { x: 0, y: 2 }],
+    ['c', { x: 0, y: 3 }],
+  ]) };
+  assert.equal(nextNodeId(layout, 'n1', 1, ['n1', 'n2']), 'n2');
+  assert.equal(nextNodeId(layout, 'n2', 1, ['n1', 'n2']), 'n1');
+});

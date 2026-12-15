@@ -2,7 +2,7 @@ import { nodeScrollTarget } from './graph.mjs';
 import { isVirtualRun, linkedTaskIdsForRun, nodeForTask } from './model.mjs';
 import { navTasks, taskAtPoint } from './render-view.mjs';
 import { clamp } from './text.mjs';
-import { reconcileRunSelection, syncFoldedRun } from './view-state.mjs';
+import { reconcileRunSelection, syncFoldedRun, syncFoldedStationsRun } from './view-state.mjs';
 
 // Selection reducers live here so a click, a keypress, a switcher row and a
 // follow update share one implementation. They mutate the viewer UI object the
@@ -75,6 +75,7 @@ export function ensureSelectionState(ui, state) {
     }
     ui.focus = 'tasks';
     syncFoldedRun(ui, undefined);
+    syncFoldedStationsRun(ui, undefined);
     return;
   }
   const selection = reconcileRunSelection(state.runs, {
@@ -93,6 +94,7 @@ export function ensureSelectionState(ui, state) {
     ui.selectedTaskId = undefined;
     ui.selectedTaskUnlinked = false;
     syncFoldedRun(ui, state.runs[ui.runIndex]?.id);
+    syncFoldedStationsRun(ui, state.runs[ui.runIndex]?.id);
     return;
   }
   // Membership is the virtual run's TASKS scope. Drop a producer task that a
@@ -157,6 +159,7 @@ export function ensureSelectionState(ui, state) {
       : (run.nodes.find(node => node.state === 'running') ?? run.nodes[0])?.id;
   }
   syncFoldedRun(ui, run.id);
+  syncFoldedStationsRun(ui, run.id);
 }
 
 // One node-subject writer for every transition that makes a node current. The

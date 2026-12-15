@@ -124,6 +124,33 @@ export function syncFoldedRun(ui, runId) {
   return ui.folded;
 }
 
+// Agent-perspective folds are deliberately session-only. Keep the same
+// parking/restoration contract as task folds, but never mirror these keys into
+// the persisted expanded map.
+export function syncFoldedStationsRun(ui, runId) {
+  if (!ui) return undefined;
+  if (!(ui.foldedStationsByRun instanceof Map)) ui.foldedStationsByRun = new Map();
+  if (ui.foldedStationsRunId === runId) {
+    if (!(ui.foldedStations instanceof Set)) ui.foldedStations = new Set();
+    return ui.foldedStations;
+  }
+  if (ui.foldedStationsRunId !== undefined && ui.foldedStations instanceof Set) {
+    ui.foldedStationsByRun.set(ui.foldedStationsRunId, new Set(ui.foldedStations));
+  }
+  ui.foldedStationsRunId = runId;
+  ui.foldedStations = new Set(runId === undefined ? [] : ui.foldedStationsByRun.get(runId) ?? []);
+  return ui.foldedStations;
+}
+
+export function setStationFolded(ui, runId, stationKey, folded) {
+  if (!ui || runId === undefined || !stationKey) return false;
+  syncFoldedStationsRun(ui, runId);
+  if (folded) ui.foldedStations.add(stationKey);
+  else ui.foldedStations.delete(stationKey);
+  ui.foldedStationsByRun.set(runId, new Set(ui.foldedStations));
+  return true;
+}
+
 export function reconcileRunSelection(runs, { runIndex = 0, selectedRunId } = {}) {
   const known = selectedRunId ? runs.findIndex(run => run.id === selectedRunId) : -1;
   let index = known >= 0

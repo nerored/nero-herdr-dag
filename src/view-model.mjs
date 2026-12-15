@@ -1,4 +1,6 @@
 import { isVirtualRun } from './model.mjs';
+import { buildAgentScene } from './graph-scene.mjs';
+import { setStationFolded } from './view-state.mjs';
 import { smoothScroll } from './scroll.mjs';
 import { navTasks, taskAtPoint } from './render-view.mjs';
 import { clamp } from './text.mjs';
@@ -133,6 +135,18 @@ export function toggleFold(vm, { persist } = {}) {
   if (!run || isVirtualRun(run) || vm.ui.focus !== 'graph') return false;
   const nodeId = vm.ui.selectedNodeId;
   if (!nodeId) return false;
+  if (vm.ui.graphPerspective === 'agent') {
+    const scene = buildAgentScene(run);
+    const station = scene.stations.find(item => item.members.some(member => member.nodeId === nodeId));
+    if (!station) return false;
+    const current = vm.ui.foldedStations instanceof Set
+      ? vm.ui.foldedStations : new Set(vm.ui.foldedStationsByRun?.get(run.id) ?? []);
+    const folded = !current.has(station.key);
+    setStationFolded(vm.ui, run.id, station.key, folded);
+    vm.ui.follow = false;
+    vm.ui.manualScroll = false;
+    return true;
+  }
   if (vm.ui.folded.has(nodeId)) vm.ui.folded.delete(nodeId);
   else vm.ui.folded.add(nodeId);
   if (vm.ui.foldedByRun instanceof Map) {
@@ -237,6 +251,22 @@ export function hitTargetAt(vm, x, y) {
   const currentRun = id => (vm.snapshot.runs ?? []).find(run => run.id === id);
   const currentTask = id => navTasks(vm.snapshot).some(task => task.id === id);
   const currentNode = (runId, nodeId) => currentRun(runId)?.nodes?.some(node => node.id === nodeId);
+  for (const perspective of ['task', 'agent']) {
+    const tab = hitboxes.graphTabs?.get?.(perspective);
+    if (inside(tab, x, y)) return { kind: 'graph-view', perspective };
+  }
+  if (hitboxes.stations) {
+    for (const [stationKey, rect] of hitboxes.stations) {
+      if (!inside(rect, x, y)) continue;
+      const run = currentRun(frame.run?.id);
+      if (!run || ui.graphPerspective !== 'agent') return null;
+      const scene = buildAgentScene(run);
+      const station = scene.stations.find(item => item.key === stationKey);
+      const node = station?.members.find(member => member.nodeId === rect.nodeId);
+      if (!station || !node) return null;
+      return { kind: 'station', stationKey, nodeId: node.nodeId };
+    }
+  }
   if (hitboxes.context) {
     for (const subject of ['task', 'node', 'run']) {
       const rect = hitboxes.context[subject];

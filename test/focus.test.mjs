@@ -10,6 +10,15 @@ import {
   applyFocusRequest, applyHelpScroll, createViewer, createViewerState,
   focusForStructural, helpKeyAction, helpScrollForKey, transitionChanges,
 } from '../src/viewer.mjs';
+import { selectionScrollTarget } from '../src/viewer-selection.mjs';
+import { buildAgentScene, buildGraphOverlay } from '../src/graph-scene.mjs';
+import { focusSubgraph } from '../src/cockpit.mjs';
+import { createViewerSession } from '../src/viewer-session.mjs';
+import { attachFrame, buildViewModel } from '../src/view-model.mjs';
+import { renderApp } from '../src/render.mjs';
+import { themeFor } from './helpers.mjs';
+
+const { palette, theme } = themeFor(0);
 
 const at = minute => new Date(Date.UTC(2026, 10, 10, 10, minute)).toISOString();
 const run = (id, createdAt, nodes) => ({
@@ -218,6 +227,63 @@ test('F-160 focus falls back when the requested region is not painted', () => {
   const ui = createViewerState({ focus: 'runs' });
   applyFocusRequest(ui, 'runs', 'duty', unpaintedDuty);
   assert.equal(ui.focus, 'details');
+});
+
+test('agent selection scroll resolves canonical nodes through station boxes', () => {
+  const layout = {
+    perspective: 'agent',
+    height: 30,
+    nodeToStation: new Map([['n1', 'station:alpha']]),
+    boxes: new Map([
+      ['station:alpha', { x: 0, y: 18, w: 22, h: 8 }],
+    ]),
+  };
+  const ui = createViewerState({
+    selectedNodeId: 'n1',
+    selectedTaskId: 't1',
+    manualScroll: false,
+  });
+  assert.equal(selectionScrollTarget(ui, { connected: true }, layout, 10), 17);
+});
+
+test('agent session render and navigation stay inside focused subgraph', () => {
+  const run = {
+    id: 'agent-filter',
+    nodes: [
+      { id: 'a', agent: 'alpha', state: 'failed', task_id: 'ta' },
+      { id: 'b', agent: 'beta', state: 'running', task_id: 'tb' },
+      { id: 'c', agent: 'gamma', state: 'pending', task_id: 'tc' },
+      { id: 'd', agent: 'delta', state: 'pending', task_id: 'td' },
+    ],
+    edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }, { from: 'c', to: 'd' }],
+  };
+  const focused = focusSubgraph(run, 'b');
+  assert.deepEqual(focused.nodes.map(node => node.id), ['a', 'b', 'c']);
+  const session = createViewerSession({ terminalWidth: () => 140, terminalHeight: () => 42 });
+  session.acceptSnapshot({ version: 3, mode: 'live', connected: true, sessionId: 'focus-agent', runs: [run], tasks: [
+    { id: 'ta', description: 'A', status: 'failed' }, { id: 'tb', description: 'B', status: 'running' }, { id: 'tc', description: 'C', status: 'pending' }, { id: 'td', description: 'D', status: 'pending' },
+  ] }, { silent: true });
+  session.setGraphPerspective('agent', { persist: false });
+  session.ui.selectedNodeId = 'b'; session.ui.selectedTaskId = 'tb'; session.ui.graphFocus = 'b'; session.ui.graphFilter = 'failed';
+  const focusedRun = focusSubgraph(run, 'b');
+  const focusedVm = buildViewModel({ ...session.snapshot, runs: [focusedRun] }, session.ui);
+  const frame = renderApp(focusedVm, { width: 140, height: 42, time: 0, now: 1_000_000, palette, theme });
+  attachFrame(focusedVm, frame);
+  assert.equal(frame.graph.layout.stationOrder.includes(JSON.stringify(['agent', 'delta'])), false);
+  assert.equal(frame.graph.layout.nodeToStation.has('d'), false);
+  const info = session.graphLayoutInfo();
+  session.vm.frame = { graph: { layout: frame.graph.layout }, run: focusedRun };
+  assert.deepEqual(focusSubgraph(session.snapshot.runs[0], session.ui.graphFocus).nodes.map(node => node.id), ['a', 'b', 'c']);
+  assert.equal(frame.hitboxes.stations.has(JSON.stringify(['agent', 'delta'])), false);
+  assert.deepEqual(focused.nodes.map(node => node.id), ['a', 'b', 'c']);
+  const scene = buildAgentScene(focused);
+  const overlay = buildGraphOverlay(scene, { selectedNodeId: 'b', selectedTaskId: 'tb', graphFilter: 'failed' });
+  assert.equal(overlay.selectedStationKey, scene.stations.find(s => s.agent === 'beta').key);
+  assert.equal(overlay.matchCounts.get(overlay.selectedStationKey).matched, 0);
+  session.vm.frame = { ...session.vm.frame, graph: { layout: { ...info.layout, boxes: new Map([...info.layout.boxes].map(([key, box]) => [key, { ...box, node: undefined }])) } } };
+  session.ui.selectedNodeId = 'c';
+  session.stepGraphNode(1);
+  assert.equal(session.ui.selectedNodeId, 'a');
 });
 
 test('F-160 a duty focus key does not stick to an unpainted RUNS pane', async () => {

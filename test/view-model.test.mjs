@@ -18,6 +18,7 @@ import {
 import { baseUi, themeFor } from './helpers.mjs';
 import { switcherItems, filterSwitcher } from '../src/view-state.mjs';
 import { displayRunName } from '../src/render-view.mjs';
+import { buildAgentScene } from '../src/graph-scene.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const { palette, theme } = themeFor(0);
@@ -189,6 +190,52 @@ test('a virtual run is never foldable and reports no write', () => {
   assert.equal(toggleFold(vm, { persist: (...args) => writes.push(args) }), false);
   assert.equal(vm.ui.folded.size, 0, 'the virtual node never enters the folded set');
   assert.deepEqual(writes, [], 'no view-side fold write is reported');
+});
+
+test('agent station hits select the displayed node and reject stale membership', () => {
+  const snapshot = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'station-hit',
+    runs: [{ id: 'run_station', status: 'running', nodes: [
+      { id: 'n1', state: 'running', agent: 'alpha', task_id: 't1' },
+      { id: 'n2', state: 'pending', agent: 'alpha', task_id: 't2' },
+      { id: 'n3', state: 'pending', agent: 'alpha', task_id: 't3' },
+    ], edges: [] }],
+    tasks: [
+      { id: 't1', description: 'One', status: 'running' },
+      { id: 't2', description: 'Two', status: 'pending' },
+      { id: 't3', description: 'Three', status: 'pending' },
+    ],
+  });
+  const ui = fixtureUi({ graphPerspective: 'agent', focus: 'graph', selectedNodeId: 'n1', selectedTaskId: 't1' });
+  const vm = buildViewModel(snapshot, ui);
+  const scene = buildAgentScene(snapshot.runs[0]);
+  const alpha = scene.stations.find(station => station.agent === 'alpha');
+  const stale = { x: 4, y: 4, w: 10, h: 4, nodeId: 'n1' };
+  vm.frame = { run: snapshot.runs[0], hitboxes: { stations: new Map([[alpha.key, stale]]), graphTabs: new Map(), nodes: new Map([["n1", stale]]), runs: new Map() } };
+  assert.deepEqual(hitTargetAt(vm, 5, 5), { kind: 'station', stationKey: alpha.key, nodeId: 'n1' });
+
+  vm.snapshot = { ...snapshot, runs: [{ ...snapshot.runs[0], nodes: [
+    { id: 'n1', state: 'running', agent: 'changed', task_id: 't1' },
+    { id: 'n2', state: 'pending', agent: 'alpha', task_id: 't2' },
+    { id: 'n3', state: 'pending', agent: 'alpha', task_id: 't3' },
+  ] }] };
+  assert.equal(hitTargetAt(vm, 5, 5), null, 'old station membership never falls through to node hits');
+});
+
+test('agent folds are per-run session state and never invoke persistence', () => {
+  const snapshot = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'station-fold',
+    runs: [{ id: 'run_station', status: 'running', nodes: [
+      { id: 'n1', state: 'running', agent: 'alpha', task_id: 't1' },
+    ], edges: [] }],
+    tasks: [{ id: 't1', description: 'One', status: 'running' }],
+  });
+  const vm = buildViewModel(snapshot, fixtureUi({ graphPerspective: 'agent', focus: 'graph', selectedNodeId: 'n1', selectedTaskId: 't1', foldedStationsByRun: new Map(), foldedStations: new Set() }));
+  const writes = [];
+  assert.equal(toggleFold(vm, { persist: (...args) => writes.push(args) }), true);
+  const key = buildAgentScene(snapshot.runs[0]).stations[0].key;
+  assert.deepEqual([...vm.ui.foldedStations], [key]);
+  assert.deepEqual(writes, []);
 });
 
 test('hitTargetAt resolves painted subjects and refuses a missing subject', () => {
