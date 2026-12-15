@@ -12,8 +12,24 @@ architecture, then adds a much richer terminal UI:
 
 - **Navigation** — active, failed, and completed runs with mini progress bars;
   run titles follow the OmO TODO item that was in progress when the run was created.
-- **Graph** — topological DAG, animated edge flow, running spinners, pulsing
-  borders, per-node progress, folded node mode, and scroll follow.
+- **Graph** — topological DAG with animated edge flow, running spinners, pulsing
+  borders, per-node progress, folded node mode, and scroll follow. The default
+  `TASK` perspective paints 7-row mission cards (5 rows when the card box is
+  narrower than 22 columns, 3 rows when folded) carrying status glyph/border/text,
+  percent and progress, full status-aware activity/result, agent/model identity,
+  recorded tokens/turns/tools/retries, a sparkline when recorded, dependency
+  cues, and subtask evidence.
+- **Graph views** — the wide graph switches between `TASK` mission cards and an
+  `AGENT` workstation room with `w` or the clickable TASK/AGENT tabs. Each exact
+  recorded agent name becomes a workstation with a nameplate, an animated
+  Chinese/Tieba-QQ kaomoji driven by aggregate run state, a concrete task
+  monitor (`now`/`last`/`wait`/`seen`, label, percent, progress, activity/error),
+  task count, and a secondary-task strip. Stations form a cycle-safe grid with
+  directed handoff wires (ordered-pair dedupe, opposite directions preserved,
+  internal-edge counts, fallback/unrouted accounting, capped/hidden station
+  counts) and one labeled Unassigned station for missing agent data. The chosen
+  perspective is remembered per session in `.view.json`; narrow duty layouts
+  keep the CELLS list and show a wide-only toast instead of a graph.
 - **Details** — status, elapsed time, agent/model, tokens in/out, turns, tools,
   retries, live activity, token-rate sparkline, dependencies, subtasks, errors,
   bounded model reasoning and reply excerpts, and verbose recent logs. Selecting
@@ -127,36 +143,40 @@ bun src/viewer.mjs --demo --scenario late
 | `PageUp` / `PageDown` (`PgUp` / `PgDn`) | Scroll the focused region one page: the graph moves by its viewport height minus 4 rows, other regions by half a viewport. In Help, one page |
 | `g` / `G`, `Home` / `End` | Jump the focused region to top/bottom |
 | `Tab` / `Shift-Tab` | Select the next/previous graph node or task |
-| Click | Select a node, task, or run |
+| Click | Select a node, station (its displayed task), task, or run; click the TASK/AGENT graph-border tabs to switch perspective |
 | `m` | Toggle mouse capture. Released, Herdr handles drag-select and copy; press again to restore viewer mouse controls |
 | Mouse wheel | Scroll the region under the pointer (graph: viewport height minus 4 rows; other regions: half a viewport). While the finder is open it moves the selection, and while Help is open it pages Help |
 | `←` / `→` | Switch run |
-| `Space` / `Enter` | Fold or unfold the selected graph node. While details are focused, `Enter` collapses or expands the current section; in the tour, Space or Enter advances the step |
+| `Space` / `Enter` | Fold or unfold the selected graph node (Task view) or selected station (Agent view; station folds are session-only and never written to `.view.json`). While details are focused, `Enter` collapses or expands the current section; in the tour, Space or Enter advances the step |
 | `d` | Toggle verbose details on wide or expanded layouts; duty layouts show a toast instead |
 | `e` / `Esc` | `e` expands details. `Esc` clears a graph filter/focus, or collapses the expanded details when neither is active |
 | `v` or `/` | Open the finder for runs, nodes, and tasks. Type to filter, `↑/↓` or `j/k` to move, `PageUp/PageDown` and `Home/End` to jump, `Backspace` to delete, `Ctrl-U` to clear, Enter to select, and `Esc` or `v` to close |
-| `:` | Open the command palette. Type to filter, Enter runs the command, `Esc` or `:` closes it. The palette includes Start tour and Open run summary |
+| `:` | Open the command palette. Type to filter, Enter runs the command, `Esc` or `:` closes it. The palette includes Start tour, Open run summary, and `view-task` / `view-agent` (`Graph view: Task` / `Graph view: Agent`) |
+| `w` | Toggle the graph perspective between Task and Agent on wide investigation layouts. Click the TASK/AGENT tabs or run the palette view commands too; narrow duty layouts store the choice and show a wide-only toast |
 | `f` | Toggle auto-follow |
 | `s` | Open settings (theme, animation, language). `↑/↓` or Tab moves, Enter changes, `Esc` closes |
 | `S` | Toggle the sidebar on wide layouts (112 columns or more); narrower terminals show a toast |
 | `t` | Toggle task scope between run and all on the investigation layout with the sidebar visible; other layouts open the finder |
 | `T` | Collapse or expand completed tasks in the task list |
-| `1-5` | With a run summary open, filter the graph to all, failed, blocked, running, or critical path |
+| `1-5` | With a run summary open, filter the graph to all, failed, blocked, running, or critical path (task-level filtering applies in both perspectives) |
 | `1` / `2` / `3` / `4` | In the narrow duty layout, focus RUNS, CELLS, the current node panel, or the TASKS list of tasks that no run links to a node. On a wide layout, `4` focuses the sidebar task list |
-| `z` | Focus the selected node and its direct neighbors; press again to clear the focus |
-| `n` / `N` | Select the next/previous node in graph order while the graph or cells pane has focus |
+| `z` | Focus the selected node and its direct neighbors; press again to clear the focus (the task-level subgraph applies in both perspectives) |
+| `n` / `N` | Select the next/previous node in graph order (or the next/previous station's displayed node in Agent view) while the graph or cells pane has focus |
 | `[` / `]` | Previous/next details section while details are focused. `Enter` collapses or expands the current section |
 | `x` / `X` / `u` | `x` hides finished runs and root tasks outside the five-minute recent window from this view; `X` restores every hidden item; `u` undoes the last hide |
 | `c` / `p` / `o` | Copy the diagnosis bundle, copy artifact paths, or open the record in the pager. The current selection needs a diagnosis or record |
 | `Backspace` | Return from details to the run summary; in the finder or palette it deletes one character |
 | `r` | Restart the demo cycle (demo mode only) |
-| `?` / `Esc` | Open or close Help. Help takes the keyboard and scrolls with `↑/↓`, `PageUp/PageDown`, `g/G`, and `Home/End` |
+| `?` / `Esc` | Open or close Help. Help takes the keyboard, includes the `w` row (`switch graph view (task/agent)`), and scrolls with `↑/↓`, `PageUp/PageDown`, `g/G`, and `Home/End` |
 | `q`, `Ctrl+C`, `Ctrl+D` | Quit. Close Help first |
 
 The footer keeps the legend (`●run ✓done ×fail ◌wait`), followed by the
 clickable `? Help`, `m select`, and `x clear` hints, with `⚙ Settings` at the far
-right. At 54-69 columns the legend collapses to `● ✓ × ◌` and both action
-names stay visible; below 54 columns the footer keeps only the keys. While Help
+right. The wide graph footer hint ends with `w view` (`w 视图` in Chinese) and
+the graph border paints clickable localized TASK/AGENT tabs; Help has a `w` row
+and the palette offers `view-task` / `view-agent`. At 54-69 columns the legend
+collapses to `● ✓ × ◌` and both action names stay visible; below 54 columns the
+footer keeps only the keys. While Help
 is open it owns the keyboard: background actions are
 blocked and `?`, `Esc`, or a left click closes it. Settings are grouped in one
 popup: Theme, Animation, and Language. Theme and Language persist in
@@ -165,6 +185,52 @@ Hiding finished items is view-only; `X` restores every hidden item, `u` undoes
 the last hide, and no snapshot or record file is deleted. In Herdr, `m` is the path to native text
 selection; with the default `copy_on_select = true`, releasing the drag copies
 the selection.
+
+## Graph views
+
+The wide graph pane (112 columns or more) has two perspectives that share one
+canonical task/node identity, selection, details, filtering, focus, follow,
+folding, scrolling and hitbox resolution:
+
+- **Task** (default) — 7-row mission cards at card widths of 22 columns or
+  more, 5 rows when the box is narrower than 22 columns, and 3 rows when folded.
+  Cards carry redundant status (glyph, border and label), percent/progress or an
+  honest `—`, status-aware activity/result text for every status, agent/model
+  identity, recorded telemetry (tokens/turns/tools/retries), a sparkline when
+  recorded, dependent/fold cues, and subtask evidence where space allows.
+- **Agent** — each exact recorded agent name is shown as an employee at a
+  workstation in a cycle-safe row-major station grid. Cards show a deterministic
+  nameplate, a fixed-display-width animated Chinese/Tieba-QQ kaomoji chosen by
+  aggregate run state (compact 9-column and full 14-column tiers), a concrete
+  task monitor (`now`/`last`/`wait`/`seen` with status glyph, label, percent,
+  progress and activity/error), task count, and a `+N` secondary-task strip.
+  Missing or blank agent data goes into one collision-free labeled Unassigned
+  station; only recorded agent/model/category-or-plan-role evidence is shown,
+  and nothing is fabricated. Task DAG edges project to directed station-to-
+  station handoff wires (ordered pairs deduped and counted, opposite directions
+  preserved, same-station edges counted internally); station placement never
+  calls the task topological layering, so cyclic handoffs render safely.
+  Fallback wires, unrouted wires, capped nodes and hidden stations are counted
+  and named in the graph badge instead of being silently dropped.
+
+Selection and interactions stay canonical in both views: clicking a station
+selects its displayed task, selecting a task highlights its owning station,
+`Space` folds the selected station for the current run session only, `n`/`N`
+walk the displayed station nodes in reading order, `z` focuses the selected
+task's direct neighborhood, and sidebar/finder task selection highlights the
+owning station. The details pane stays unchanged; reach the full task list
+through Task view, the sidebar, or the finder. The graph animation and kaomoji
+share one motion gate (`ui.motion !== false`, active snapshot, not stale):
+live/fresh views animate, while `--no-motion`, saved, disconnected or stale
+snapshots freeze to the first frame.
+
+The chosen perspective defaults to Task and persists per session in the
+`.view.json` sidecar as an optional version-1 `graphPerspective` field
+(`"task"` or `"agent"`); an older sidecar without the field defaults to Task.
+Station folds are session-only and never written to the sidecar. Below 112
+columns the duty layout has no graph: `w` still stores the perspective and
+emits a wide-only toast, while RUNS/CELLS/TASKS/DUTY keep working. No CLI flag,
+config flag, new dependency, or producer/snapshot format change is added.
 
 ## Inspecting your own snapshot
 
@@ -395,7 +461,7 @@ Modules are grouped by role. Every module in `src/` is listed once below.
 - `src/canvas.mjs` paints a cell canvas with borders, clipping, and ANSI output.
 - `src/frame-primitives.mjs` owns reusable cell grids for one frame, plus
   panels, pills, scrollbars, detail rows, and metric formatting.
-- `src/graph.mjs` lays out wrapped frontiers and animated Manhattan edges.
+- `src/graph.mjs` lays out task mission cards and cycle-safe agent station grids, routes directed handoff wires, and draws animated edges.
 - `src/i18n.mjs` contains the English/Chinese message tables and interpolation.
 
 **Frame composition**
@@ -645,11 +711,12 @@ bun run check       # test + build
 ```
 
 The tests cover snapshot normalization, topological layers, the demo timeline,
-responsive rendering at 120/90/70 columns, ANSI/no-color output, view-state
-persistence, English/Chinese message parity, language config persistence, the
-settings menu, connector corner/obstacle routing, shared connector corridors,
-smooth scroll easing, the complex Goldbach demo campaign, and controller pane
-reuse/failure behavior.
+responsive rendering at 120/90/70 columns, ANSI/no-color and theme transparency
+output, view-state and graph-perspective persistence, English/Chinese message
+parity, language config persistence, the settings menu, connector
+corner/obstacle routing, shared connector corridors, smooth scroll easing, the
+complex Goldbach demo campaign, real-viewer/headless/PTY graph-view
+integration, and controller pane reuse/failure behavior.
 
 ## Limitations
 
