@@ -154,9 +154,9 @@ test('virtual graph paints flat member nodes with hitboxes and separate cap coun
   assert.ok(frame.hitboxes.nodes.size > 0);
   assert.ok(frame.hitboxes.nodes.size <= run.nodes.length);
   assert.match(frame.text, /UNATTACHED/);
-  assert.equal(frame.graph.layout.hiddenNodes, 3186);
+  assert.equal(frame.graph.layout.hiddenNodes, 3276);
   assert.match(frame.text, /o2/);
-  assert.match(frame.text, /h3186/);
+  assert.match(frame.text, /h3276/);
   assert.equal(run.nodes[0].state, 'unknown');
   const narrow = await sessionViewer({ width: 70, height: 24 });
   narrow.acceptSnapshot(normalizeSnapshot({

@@ -43,6 +43,45 @@ test('the dashboard fills the requested frame without horizontal overflow', () =
   }
 });
 
+test('filtered task cells retain a literal marker without color', () => {
+  const filteredSnapshot = normalizeSnapshot({
+    ...snapshot,
+    runs: [{
+      ...snapshot.runs[0],
+      id: 'filter-marker',
+      nodes: [
+        { id: 'failed-filter', label: 'failed', state: 'failed', percent: 100 },
+        { id: 'plain-filter', label: 'plain', state: 'completed', percent: 100 },
+      ],
+      edges: [],
+    }],
+  });
+  const result = renderApp(filteredSnapshot, { ...ui, runIndex: 0, graphFilter: 'failed', selectedNodeId: undefined }, {
+    width: 120, height: 40, time: 0, now, palette, theme,
+  });
+  const node = filteredSnapshot.runs[0].nodes.find(candidate => candidate.id === 'plain-filter');
+  const rect = result.hitboxes.nodes.get(node.id);
+  assert.ok(rect);
+  const cellRows = result.text.split('\n').slice(rect.y, rect.y + rect.h)
+    .map(line => line.slice(rect.x, rect.x + rect.w)).join('\n');
+  assert.match(cellRows, /~/);
+  assert.match(cellRows, /plain/);
+  const failedRect = result.hitboxes.nodes.get('failed-filter');
+  const failedRows = result.text.split('\n').slice(failedRect.y, failedRect.y + failedRect.h)
+    .map(line => line.slice(failedRect.x, failedRect.x + failedRect.w)).join('\n');
+  assert.doesNotMatch(failedRows, /~/);
+
+  const all = renderApp(filteredSnapshot, { ...ui, runIndex: 0, graphFilter: 'all', selectedNodeId: undefined }, {
+    width: 120, height: 40, time: 0, now, palette, theme,
+  });
+  for (const id of ['failed-filter', 'plain-filter']) {
+    const box = all.hitboxes.nodes.get(id);
+    const rows = all.text.split('\n').slice(box.y, box.y + box.h)
+      .map(line => line.slice(box.x, box.x + box.w)).join('\n');
+    assert.doesNotMatch(rows, /~/);
+  }
+});
+
 test('a run todo title is the primary displayed run title', () => {
   const withTodo = {
     ...snapshot,
@@ -519,9 +558,16 @@ test('graph scrollbar uses the last interior column and tracks the offset', () =
   });
   assert.equal(bottom.scroll.graph.offset, 47);
   const bottomBar = bottom.scroll.graph.bar;
-  assert.equal(bottomBar.thumbTop + bottomBar.thumbH, bottomBar.y + bottomBar.h);
+  assert.equal(bottom.scroll.graph.maxScroll, 54);
+  assert.equal(bottom.scroll.graph.offset, 47);
+  const maxed = renderApp(snapshot, { ...ui, graphScroll: 999 }, {
+    width: 120, height: 40, time: 0, now, palette, theme,
+  });
+  assert.equal(maxed.scroll.graph.offset, 54);
+  assert.equal(maxed.scroll.graph.bar.thumbTop + maxed.scroll.graph.bar.thumbH,
+    maxed.scroll.graph.bar.y + maxed.scroll.graph.bar.h);
   assert.equal(bottom.canvas.cells[bottomBar.y][bottomBar.x].ch, '░');
-  assert.equal(bottom.canvas.cells[bottomBar.y + bottomBar.h - 1][bottomBar.x].ch, '█');
+  assert.equal(bottom.canvas.cells[bottomBar.y + bottomBar.h - 1][bottomBar.x].ch, '░');
 
   const tall = renderApp(snapshot, ui, { width: 120, height: 100, time: 0, now, palette, theme });
   assert.equal(tall.scroll.graph.maxScroll, 0);
@@ -667,8 +713,8 @@ test('partially visible node hitboxes clamp to the graph viewport', () => {
     width: 120, height: 40, time: 0, now, palette, theme,
   });
   assert.equal(result.scroll.graph.offset, 3);
-  assert.deepEqual(result.hitboxes.nodes.get('intake'), { x: 42, y: 4, w: 25, h: 5 });
-  assert.deepEqual(result.hitboxes.nodes.get('security'), { x: 42, y: 34, w: 25, h: 1 });
+  assert.deepEqual(result.hitboxes.nodes.get('intake'), { x: 42, y: 4, w: 25, h: 6 });
+  assert.equal(result.hitboxes.nodes.has('security'), false);
   const graph = result.layout.graph;
   for (const [id, rect] of result.hitboxes.nodes) {
     assert.ok(rect.y >= graph.y + 1, `${id} top`);
@@ -970,7 +1016,7 @@ test('a completed node linked to a running task shows completion, not live activ
 
   const done = frame('done');
   const doneGraph = regionText(done, done.hitboxes.nodes.get('done'));
-  assert.match(doneGraph, /✓ st_live/, 'the completed node keeps completion evidence');
+  assert.match(doneGraph, /evidence captured/, 'the completed node keeps completion evidence');
   assert.doesNotMatch(doneGraph, /bash running/, 'the completed node inherits no live activity');
   assert.doesNotMatch(regionText(done, done.layout.details), /bash running/,
     'the completed node details pane shows no live activity');

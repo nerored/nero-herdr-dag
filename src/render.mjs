@@ -219,6 +219,9 @@ function graphPanel(canvas, rect, snapshot, run, ui, {
   const filter = ui.graphFilter ?? 'all';
   const graphSummary = filter === 'all' ? undefined : runSummary(run, { now: viewNow });
   const criticalIds = filter === 'all' ? undefined : criticalNodeIds(graphSummary);
+  const filteredIds = new Set((graphRun?.nodes ?? [])
+    .filter(node => nodeMatchesFilter(node, filter, criticalIds))
+    .map(node => node.id));
   const selectedTask = navTasks(snapshot).find(candidate => candidate.id === ui.selectedTaskId);
   const unlinked = Boolean(ui.selectedTaskUnlinked && selectedTask);
   if (unlinked) {
@@ -304,12 +307,13 @@ function graphPanel(canvas, rect, snapshot, run, ui, {
   drawGraph(graphCanvas, layout, {
     time, motion, palette, selectedId: ui.selectedNodeId, folded: ui.folded,
     now: viewNow, connected: isActiveSnapshot(snapshot), language,
+    filteredIds,
     clip: viewportClip,
   });
   if (filter !== 'all') {
     for (const box of layout.boxes.values()) {
       if (box.y + box.h <= clipTop || box.y >= clipBottom) continue;
-      if (nodeMatchesFilter(box.node, filter, criticalIds)) continue;
+      if (filteredIds.has(box.node.id)) continue;
       graphCanvas.fadeRect(box.x, box.y, box.w, box.h, 0.64, palette.bg);
     }
   }

@@ -188,14 +188,14 @@ test('a capped graph names the hidden node count at 120 columns', () => {
   assert.doesNotMatch(graph, /cap-499/, 'a node past the cap is never painted');
 });
 
-test('a capped 500-node layout is reused at 373 boxes and 127 hidden', () => {
+test('a capped 500-node layout is reused at 342 boxes and 158 hidden', () => {
   const snapshot = longChainSnapshot(500);
   const run = snapshot.runs[0];
   const cold = frameAt120(snapshot);
   const layout = cold.graph.layout;
   assert.equal(layout.width, 52);
-  assert.equal(layout.boxes.size, 373);
-  assert.equal(layout.hiddenNodes, 127);
+  assert.equal(layout.boxes.size, 342);
+  assert.equal(layout.hiddenNodes, 158);
   assert.equal(layout.key, graphLayoutKey(run, 52));
 
   // Shift one visible box without touching the key. A renderer that recomputes
@@ -207,8 +207,8 @@ test('a capped 500-node layout is reused at 373 boxes and 127 hidden', () => {
   const beforeBox = cold.hitboxes.nodes.get('cap-0');
   const warm = frameAt120(snapshot, { graphLayout: cached });
   assert.equal(warm.graph.layout, cached, 'the capped layout is reused instead of recomputed');
-  assert.equal(warm.graph.layout.boxes.size, 373);
-  assert.equal(warm.graph.layout.hiddenNodes, 127);
+  assert.equal(warm.graph.layout.boxes.size, 342);
+  assert.equal(warm.graph.layout.hiddenNodes, 158);
   assert.equal(warm.hitboxes.nodes.get('cap-0').x, beforeBox.x + 4, 'the supplied geometry is painted');
   assert.equal(warm.hitboxes.nodes.has('cap-499'), false, 'hidden nodes have no hitbox');
   assert.doesNotMatch(warm.text, /cap-499/);

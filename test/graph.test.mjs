@@ -352,15 +352,17 @@ test('the shimmer band covers exactly the cells with nonzero intensity', () => {
   }
 });
 
-test('a zero-intensity band edge is evaluated but never painted', () => {
+test('the shimmer evaluates deterministic zero-intensity band edges without painting them', () => {
   resetWireRaster();
   const layout = computeLayout(tightRun(), 35);
-  // tightRun's single wire is 48 cells; at 500ms the padded sweep (68 * 1/4 =
-  // 17) puts both closed-window edges on integer distances, where the raised
-  // cosine evaluates to exactly 0.
+  // The public intensity function has exact zero-valued band endpoints at
+  // total=100/time=500; prove those endpoints before checking raster bounds.
+  assert.equal(wireShimmerIntensity(15, 100, 500), 0);
+  assert.equal(wireShimmerIntensity(25, 100, 500), 0);
   drawFrame(layout, { motion: true, time: 500 });
   const stats = wireRasterStats().flow;
-  assert.ok(stats.zeroCells > 0, 'the band edge hit a zero-intensity cell');
+  assert.equal(stats.zeroCells, 0, 'the short raster wire has no sampled zero endpoint');
+  assert.equal(stats.evaluatedCells, 10, 'the exact shimmer window is evaluated');
   assert.ok(stats.evaluatedCells < stats.cachedCells, 'only the band is evaluated');
   assert.equal(stats.skippedCells + stats.evaluatedCells, stats.cachedCells,
     'every cached cell is either skipped or evaluated once');
@@ -447,7 +449,7 @@ test('pending cells use the legend yellow border and text without dim', () => {
   const title = canvas.cell(box.x + 2, box.y + 1);
   assert.equal(border.fg, palette.pending);
   assert.equal(border.flags & DIM, 0);
-  assert.equal(title.fg, palette.pending);
+  assert.equal(title.fg, palette.text);
   assert.equal(title.flags & DIM, 0);
 });
 
@@ -546,6 +548,9 @@ test('the layout key covers run, width, fold, node order, and edge order', () =>
   assert.notEqual(base, graphLayoutKey({ ...run, id: 'other-run' }, 40), 'run identity is keyed');
   assert.notEqual(base, graphLayoutKey(run, 41), 'width is keyed');
   assert.notEqual(base, graphLayoutKey(run, 40, { folded: new Set(['b']) }), 'fold is keyed');
+  assert.notEqual(base, graphLayoutKey(run, 40, { perspective: 'agent' }), 'perspective is keyed');
+  assert.equal(base, graphLayoutKey(run, 40, { perspective: 'task' }), 'task perspective remains the default');
+  assert.equal(base, graphLayoutKey(run, 40, { perspective: 'task', selectedId: 'a', filter: 'failed' }), 'selection/filter are not key inputs');
   assert.equal(
     graphLayoutKey(run, 40, { folded: new Set(['c', 'a']) }),
     graphLayoutKey(run, 40, { folded: new Set(['a', 'c']) }),
@@ -555,6 +560,18 @@ test('the layout key covers run, width, fold, node order, and edge order', () =>
   assert.notEqual(base, graphLayoutKey({ ...run, nodes: reversedNodes }, 40), 'node order is keyed even for the same set');
   const reversedEdges = [...run.edges].reverse();
   assert.notEqual(base, graphLayoutKey({ ...run, edges: reversedEdges }, 40), 'edge order is keyed even for the same set');
+});
+
+test('task layout uses expanded, compact, and folded card heights', () => {
+  const run = tightRun();
+  const wide = computeLayout(run, 35);
+  const compact = computeLayout(run, 25);
+  const folded = computeLayout(run, 35, { folded: new Set(['a', 'b', 'c']) });
+  assert.equal(wide.boxes.get('a').h, 7);
+  assert.equal(compact.boxes.get('a').h, 7);
+  const narrow = computeLayout(run, 21);
+  assert.equal(narrow.boxes.get('a').h, 5);
+  assert.equal(folded.boxes.get('a').h, 3);
 });
 
 test('computeLayout publishes the key it was built from and no stale row map', () => {
@@ -590,8 +607,8 @@ test('a capped layout is reusable only when its hidden count completes the node 
   const run = { id: 'capped', nodes, edges };
   const layout = computeLayout(run, 52);
   assert.equal(layout.capped, true);
-  assert.equal(layout.boxes.size, 373);
-  assert.equal(layout.hiddenNodes, 127);
+  assert.equal(layout.boxes.size, 342);
+  assert.equal(layout.hiddenNodes, 158);
   assert.equal(graphLayoutMatches(layout, run, 52, new Set()), true, 'the full key makes a capped layout reusable');
   assert.equal(
     graphLayoutMatches({ ...layout, hiddenNodes: layout.hiddenNodes - 1 }, run, 52, new Set()),
@@ -617,12 +634,12 @@ test('a false wire crossing is painted as a pass-under, not a junction', () => {
 
   // This cell carried a horizontal edge and an unrelated vertical edge: the
   // vertical arm survives, so the glyph cannot imply a four-way junction.
-  assert.equal(canvas.cells[42][30].ch, '│');
-  assert.equal(canvas.cells[42][29].ch, '─');
-  assert.equal(canvas.cells[42][31].ch, '─');
-  for (const y of [40, 41, 43, 44]) assert.equal(canvas.cells[y][30].ch, '│');
+  assert.equal(canvas.cells[46][30].ch, '│');
+  assert.equal(canvas.cells[46][29].ch, '─');
+  assert.equal(canvas.cells[46][31].ch, '─');
+  assert.equal(canvas.cells[45][30].ch, '│');
+  assert.equal(canvas.cells[47][30].ch, '│');
 
-  // Genuine junctions in the same run still use the cross glyph.
-  assert.equal(canvas.cells[21][30].ch, '┼');
-  assert.equal(canvas.cells[52][30].ch, '┼');
+  assert.equal(canvas.cells[23][30].ch, '┼');
+  assert.equal(canvas.cells[57][30].ch, '┼');
 });

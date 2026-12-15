@@ -1,9 +1,7 @@
-import { t } from './i18n.mjs';
-import { activitySummary, layers, nodeActivity } from './model.mjs';
-import { statusColor, statusIcon, pulse, mix } from './theme.mjs';
-import { fit, percentBar, width as textWidth } from './text.mjs';
+import { layers } from './model.mjs';
+import { mix } from './theme.mjs';
+import { nodeIcon as paintNodeIcon, paintTaskCell, spinnerFrame as paintSpinnerFrame, taskCardHeight } from './graph-cells.mjs';
 
-const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 const WIRE_GLYPHS = {
   0: ' ', 1: '│', 2: '│', 3: '│',
   4: '─', 5: '┘', 6: '┐', 7: '┤',
@@ -57,12 +55,11 @@ export function wireShimmerIntensity(distance, total, time) {
 }
 
 export function spinnerFrame(time) {
-  return SPINNER[Math.floor(time / 90) % SPINNER.length];
+  return paintSpinnerFrame(time);
 }
 
 export function nodeIcon(node, time, motion = true) {
-  if (node.state === 'running' && motion) return spinnerFrame(time);
-  return statusIcon(node.state);
+  return paintNodeIcon(node, time, motion);
 }
 
 // Wire cells live in parallel typed arrays. A per-cell object for every row
@@ -607,17 +604,19 @@ export function assignSlots(count, desired, columns) {
 // Fold order is not geometry, so the folded ids are sorted. Node and edge
 // order are geometry: a reordered layer or a reordered wire changes slots and
 // routing even when the set is unchanged.
-export function graphLayoutKey(run, width, { folded = new Set() } = {}) {
+export function graphLayoutKey(run, width, { folded = new Set(), perspective = 'task', foldedStations = new Set() } = {}) {
   return JSON.stringify([
     run?.id ?? '',
     width,
+    perspective,
     [...folded].sort(),
+    [...foldedStations].sort(),
     (run?.nodes ?? []).map(node => node.id),
     (run?.edges ?? []).map(edge => [edge.from, edge.to]),
   ]);
 }
 
-export function computeLayout(run, width, { folded = new Set() } = {}) {
+export function computeLayout(run, width, { folded = new Set(), perspective = 'task' } = {}) {
   const logicalRows = layers(run);
   const gap = width < 60 ? 2 : 4;
   const readable = 22;
@@ -663,7 +662,7 @@ export function computeLayout(run, width, { folded = new Set() } = {}) {
     const ordered = [...layer].sort((a, b) => desired.get(a.id) - desired.get(b.id));
     for (let offset = 0; offset < ordered.length; offset += columns) {
       const group = ordered.slice(offset, offset + columns);
-      const rowHeight = Math.max(...group.map(node => folded.has(node.id) ? 3 : 6));
+      const rowHeight = Math.max(...group.map(node => taskCardHeight(boxWidth, folded.has(node.id))));
       const placement = [];
       if (group.length === 1) {
         const node = group[0];
@@ -689,7 +688,7 @@ export function computeLayout(run, width, { folded = new Set() } = {}) {
         });
       }
       for (const { node, x, centerX } of placement) {
-        const height = folded.has(node.id) ? 3 : 6;
+        const height = taskCardHeight(boxWidth, folded.has(node.id));
         boxes.set(node.id, { node, x, y, w: boxWidth, h: height, centerX });
       }
       y += rowHeight + (offset + columns < ordered.length ? 3 : 5);
@@ -746,7 +745,8 @@ export function computeLayout(run, width, { folded = new Set() } = {}) {
   return {
     width,
     height,
-    key: graphLayoutKey(run, width, { folded }),
+    perspective,
+    key: graphLayoutKey(run, width, { folded, perspective }),
     boxes,
     edges,
     capped,
@@ -761,7 +761,7 @@ export function computeLayout(run, width, { folded = new Set() } = {}) {
 // A capped layout legitimately has fewer boxes than nodes, so its hidden
 // count must account for every missing box; an uncapped layout must cover the
 // whole run. Hidden nodes have no box and therefore no hitbox.
-export function graphLayoutMatches(layout, run, width, folded = new Set()) {
+export function graphLayoutMatches(layout, run, width, folded = new Set(), { perspective = 'task' } = {}) {
   if (!layout?.boxes || layout.width !== width) return false;
   const nodes = run?.nodes ?? [];
   if (layout.capped) {
@@ -769,7 +769,7 @@ export function graphLayoutMatches(layout, run, width, folded = new Set()) {
   } else if (layout.boxes.size !== nodes.length) {
     return false;
   }
-  return layout.key === graphLayoutKey(run, width, { folded });
+  return layout.key === graphLayoutKey(run, width, { folded, perspective });
 }
 
 function drawWire(canvas, layout, { time, motion, palette, top = 0, bottom = layout.height }) {
@@ -838,109 +838,8 @@ function drawWire(canvas, layout, { time, motion, palette, top = 0, bottom = lay
   }
 }
 
-function drawProgress(canvas, box, node, { time, motion, palette, connected, selected }) {
-  const inner = box.w - 4;
-  if (inner < 3) return;
-  const color = statusColor(palette, node.state);
-  const bg = selected ? palette.selection : palette.panel;
-  if (!Number.isFinite(node.percent)) {
-    // No recorded percent: show an empty track, never a fabricated 0% fill.
-    canvas.put(box.x + 2, box.y + 2, '─'.repeat(inner), {
-      fg: palette.border, dim: true, bg,
-    });
-    return;
-  }
-  const percent = Math.round(Math.max(0, Math.min(100, node.percent)));
-  const bar = percentBar(percent, inner, { empty: '─' });
-  canvas.put(box.x + 2, box.y + 2, bar, {
-    fg: node.state === 'pending' ? palette.pending : node.state === 'blocked' ? palette.faint : color,
-    dim: node.state === 'blocked',
-    bg,
-  });
-  if (motion && percent > 0 && percent < 100 && connected) {
-    const filled = Math.max(1, Math.round((percent / 100) * inner));
-    const position = Math.floor((Math.sin(time / 650) * 0.5 + 0.5) * Math.max(0, filled - 1));
-    const length = Math.min(3, filled - position);
-    if (length > 0) {
-      canvas.put(box.x + 2 + position, box.y + 2, '█'.repeat(length), {
-        fg: mix(color, '#ffffff', 0.55),
-        bg,
-        bold: true,
-      });
-    }
-  }
-}
-
-function drawTitle(canvas, box, node, { time, motion, palette, selected, folded }) {
-  const inner = box.w - 2;
-  const icon = nodeIcon(node, time, motion);
-  const color = selected
-    ? (motion && node.state === 'running' ? pulse(palette.accent, time / 700, 0.35) : palette.accent)
-    : statusColor(palette, node.state);
-  const percent = Number.isFinite(node.percent) ? `${Math.round(node.percent)}%` : '—';
-  const right = `${folded ? '▸' : '▾'} ${percent}`;
-  const marker = selected ? '▶' : ' ';
-  const room = Math.max(1, inner - textWidth(right) - 3);
-  const label = fit(`${marker} ${icon} ${node.label}`, room);
-  const bg = selected ? palette.selection : palette.panel;
-  canvas.put(box.x + 1, box.y + 1, ' ' + label, {
-    fg: color, bg, bold: selected || node.state === 'running',
-  });
-  canvas.put(box.x + box.w - 1 - textWidth(right), box.y + 1, right, {
-    fg: selected ? palette.accent : palette.dim, bg, dim: !selected,
-  });
-}
-
-function drawActivity(canvas, box, node, { time, motion, palette, now, connected, selected, language }) {
-  if (box.h < 6) return;
-  const inner = box.w - 4;
-  if (inner < 4) return;
-  const bg = selected ? palette.selection : palette.panel;
-  const activity = connected ? activitySummary(nodeActivity(node), { now, language }) : null;
-  let line;
-  let color = palette.dim;
-  if (activity) {
-    line = `${activity.mark} ${activity.label}${activity.text ? ` · ${activity.text}` : ''}`;
-    color = activity.stalled ? palette.warn : statusColor(palette, node.state);
-  } else if (node.state === 'completed') {
-    line = `✓ ${node.agent ?? node.taskId ?? t(language, 'evidenceCaptured')}`;
-    color = palette.completed;
-  } else if (node.state === 'failed') {
-    line = `× ${node.error ?? t(language, 'failed')}`;
-    color = palette.failed;
-  } else if (node.state === 'blocked') {
-    line = t(language, 'waitingDependencies');
-    color = palette.blocked;
-  } else if (node.state === 'pending') {
-    line = t(language, 'queued');
-    color = palette.pending;
-  } else {
-    line = t(language, 'idle');
-    color = palette.faint;
-  }
-  canvas.put(box.x + 2, box.y + 3, fit(line, inner), {
-    fg: color, bg, dim: node.state === 'blocked',
-  });
-}
-
-function drawMeta(canvas, box, node, { palette, selected, language }) {
-  if (box.h < 6) return;
-  const inner = box.w - 4;
-  if (inner < 6) return;
-  const bg = selected ? palette.selection : palette.panel;
-  const parts = [];
-  if (node.model) parts.push(String(node.model).split('/').at(-1));
-  if (node.turns !== undefined) parts.push(`${node.turns}t`);
-  if (node.toolCalls !== undefined) parts.push(`${node.toolCalls}⚙`);
-  if (node.retries) parts.push(`↻${node.retries}`);
-  const line = parts.join(' · ') || (node.taskId ?? t(language, 'notLinked'));
-  canvas.put(box.x + 2, box.y + 4, fit(line, inner), {
-    fg: palette.faint, bg,
-  });
-}
-
 export function drawGraph(canvas, layout, options) {
-  const { time = 0, motion = true, palette, selectedId, folded = new Set(), now = Date.now(), connected = true, language = 'en', clip } = options;
+  const { time = 0, motion = true, palette, selectedId, folded = new Set(), now = Date.now(), connected = true, language = 'en', clip, filteredIds = new Set() } = options;
   const top = Math.max(0, Math.floor(clip?.top ?? 0));
   const bottom = Math.min(layout.height, Math.ceil(clip?.bottom ?? layout.height));
   drawWire(canvas, layout, { time, motion, palette, top, bottom });
@@ -948,21 +847,10 @@ export function drawGraph(canvas, layout, options) {
     if (box.y + box.h <= top || box.y >= bottom) continue;
     const { node } = box;
     const selected = node.id === selectedId;
-    const border = selected
-      ? (motion && node.state === 'running' ? pulse(palette.accent, time / 700, 0.35) : palette.accent)
-      : statusColor(palette, node.state);
-    canvas.box(box.x, box.y, box.w, box.h, {
-      border,
-      bg: selected ? palette.selection : palette.panel,
-      title: undefined,
-      double: selected,
+    paintTaskCell(canvas, box, node, {
+      time, motion, palette, selected, folded: folded.has(node.id), now, connected, language,
+      filtered: !filteredIds.has(node.id), fresh: connected,
     });
-    drawTitle(canvas, box, node, { time, motion, palette, selected, folded: folded.has(node.id) });
-    if (!folded.has(node.id)) {
-      drawProgress(canvas, box, node, { time, motion, palette, connected, selected });
-      drawActivity(canvas, box, node, { time, motion, palette, now, connected, selected, language });
-      drawMeta(canvas, box, node, { palette, selected, language });
-    }
   }
 }
 

@@ -88,6 +88,14 @@ test('task cards cover all statuses, no-color markers, and honest unknown progre
     assert.match(output, /▶/);
     assert.match(output, /~/);
     if (state !== 'completed') assert.match(output, /—/);
+    const localized = state === 'pending' || state === 'scheduled' ? '排队中'
+      : state === 'blocked' || state === 'paused' ? '依赖'
+        : state === 'completed' ? '证据'
+          : state === 'cancelled' ? '已取消'
+            : state === 'skipped' ? '已跳过'
+              : state === 'interrupted' ? '已中断'
+                : state === 'unknown' ? '未知' : state === 'running' ? '无实时活动' : '失败';
+    assert.match(output, new RegExp(localized), `${state} fallback`);
   }
   const unselected = paintTask({ label: 'plain', state: 'pending' }, { selected: false, filtered: false, motion: false }, 24, 7);
   assert.doesNotMatch(rowText(unselected, 1), /▶/);
