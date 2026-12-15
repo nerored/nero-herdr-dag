@@ -367,6 +367,8 @@ Modules are grouped by role. Every module in `src/` is listed once below.
   display nodes stay capped and flat.
 - `src/graph-scene.mjs` projects a run into a cycle-safe, memoized agent
   workstation scene plus uncached selection/filter overlays.
+- `src/graph-cells.mjs` paints width-safe task/workstation cells and state-driven
+  kaomoji without importing graph or viewer layers.
 - `src/normalize.mjs` is the one implementation of each host-value primitive:
   text, number, integer, ISO timestamp, byte length, and defined fields.
 - `src/evidence.mjs` normalizes host evidence once, covering reasoning and

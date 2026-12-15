@@ -408,6 +408,19 @@ const en = {
   retry: 'retry {attempt}/{max} · {time}',
   toolFallback: 'tool',
   noWorkflowShort: 'no workflow',
+  graphUnassignedAgent: 'Unassigned',
+  graphNoAgentRecorded: 'agent not recorded',
+  graphTaskNow: 'now',
+  graphTaskLast: 'last',
+  graphTaskWait: 'wait',
+  graphTaskSeen: 'seen',
+  graphStationTasksCount: '{count} tasks',
+  graphStationTaskCount: '1 task',
+  graphStationHandoffCounts: '⇄ {out}/{in}',
+  graphStatusCancelled: 'cancelled',
+  graphStatusSkipped: 'skipped',
+  graphStatusInterrupted: 'interrupted',
+  graphStatusUnknown: 'unknown',
 };
 
 const zh = {
@@ -815,6 +828,19 @@ const zh = {
   retry: '重试 {attempt}/{max} · {time}',
   toolFallback: '工具',
   noWorkflowShort: '无 workflow',
+  graphUnassignedAgent: '未分配',
+  graphNoAgentRecorded: '未记录 agent',
+  graphTaskNow: '现在',
+  graphTaskLast: '最近',
+  graphTaskWait: '等待',
+  graphTaskSeen: '已见',
+  graphStationTasksCount: '{count} 个任务',
+  graphStationTaskCount: '1 个任务',
+  graphStationHandoffCounts: '⇄ {out}/{in}',
+  graphStatusCancelled: '已取消',
+  graphStatusSkipped: '已跳过',
+  graphStatusInterrupted: '已中断',
+  graphStatusUnknown: '未知',
 };
 
 export const messages = { en, zh };

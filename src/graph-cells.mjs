@@ -1,0 +1,180 @@
+import { activitySummary, isBlockedState, isFailedState, nodeActivity, percentFor, TERMINAL } from './model.mjs';
+import { agentLabel, modelLabel } from './render-subject.mjs';
+import { pulse, statusColor, statusIcon } from './theme.mjs';
+import { fit, percentBar, sparkline, width } from './text.mjs';
+import { statusLabel, t } from './i18n.mjs';
+
+export const KAOMOJI_TIERS = Object.freeze({ compact: 9, full: 14 });
+export const KAOMOJI_INTERVAL_MS = Object.freeze({
+  running: 360, waiting: 600, blocked: 600, failed: 340, completed: 480,
+});
+export const KAOMOJI_FRAMES = Object.freeze({
+  running: Object.freeze({ compact: ['(๑•̀ω•́๑)', '(๑•̀ω•́๑)ﾉ', '(๑•̀ω•́๑)✧'], full: ['(｀・ω・´)', '(｀・ω・´)ノ', '(｀・ω・´)ゞ'] }),
+  waiting: Object.freeze({ compact: ['(・ω・)', '(・_・)'], full: ['(。・ω・。)', '(。・_・。)'] }),
+  blocked: Object.freeze({ compact: ['(つд⊂)', '(つ﹏⊂)'], full: ['(つд⊂)', '(つ﹏⊂)'] }),
+  failed: Object.freeze({ compact: ['(╯°□°)╯', '(╯°□°)╯︵', '(╯°□°)╯'], full: ['(╯°□°）╯︵┴─┴', '(╯°□°）╯︵ ┻━┻', '(╯°□°）╯︵┴─┴'] }),
+  completed: Object.freeze({ compact: ['(๑˃̵ᴗ˂̵)و', '(๑˃̵ᴗ˂̵)و✧'], full: ['(๑˃̵ᴗ˂̵)و', '(๑˃̵ᴗ˂̵)و✧'] }),
+});
+
+export function taskCardHeight(boxWidth, folded) { return folded ? 3 : (boxWidth >= 22 ? 7 : 5); }
+export function stationCardHeight(boxWidth, folded) { return folded ? 3 : (boxWidth >= 18 ? 8 : 6); }
+
+export function spinnerFrame(time = 0) { return ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'][Math.floor(time / 90) % 10]; }
+export function nodeIcon(node, time = 0, motion = true) {
+  const state = typeof node === 'string' ? node : node?.state ?? node?.status ?? 'unknown';
+  return state === 'running' && motion ? spinnerFrame(time) : statusIcon(state);
+}
+
+export function kaomojiStateFor(state) {
+  if (isFailedState(state)) return 'failed';
+  if (state === 'running') return 'running';
+  if (state === 'completed' || state === 'skipped') return 'completed';
+  if (state === 'cancelled' || state === 'interrupted') return 'blocked';
+  if (isBlockedState(state)) return 'blocked';
+  return 'waiting';
+}
+
+export function kaomojiFrame({ state = 'unknown', tier = 'compact', time = 0, motion = true, connected = true } = {}) {
+  const chosenTier = tier === 'full' ? 'full' : 'compact';
+  const resolved = kaomojiStateFor(state);
+  const frames = KAOMOJI_FRAMES[resolved];
+  const interval = KAOMOJI_INTERVAL_MS[resolved];
+  const index = motion && connected ? Math.floor(Number(time) / interval) % frames[chosenTier].length : 0;
+  const frame = frames[chosenTier][index];
+  return frame + ' '.repeat(Math.max(0, KAOMOJI_TIERS[chosenTier] - width(frame)));
+}
+
+function stateOf(node) { return node?.state ?? node?.status ?? 'unknown'; }
+function paletteOf(options) { return options.palette ?? {}; }
+function animating(options) { return options.motion !== false && options.connected !== false && options.fresh !== false; }
+function nodePercent(node) { return percentFor(node); }
+function percentText(node) { const value = nodePercent(node); return value === undefined ? '—' : `${Math.round(value)}%`; }
+function statusBg(options, selected) { return selected ? paletteOf(options).selection : paletteOf(options).panel; }
+
+function activityLine(node, options) {
+  const state = stateOf(node);
+  if (state === 'running' && options.connected !== false && options.fresh !== false) {
+    const live = activitySummary(nodeActivity(node), { now: options.now, language: options.language });
+    if (live) return { text: `${live.stalled ? '! ' : ''}${live.mark} ${live.label}`, color: live.stalled ? paletteOf(options).warn : paletteOf(options).dim };
+  }
+  const key = {
+    completed: 'evidenceCaptured', failed: 'failed', error: 'failed', lost: 'failed',
+    blocked: 'waitingDependencies', paused: 'waitingDependencies', pending: 'queued', scheduled: 'queued',
+    cancelled: 'graphStatusCancelled', skipped: 'graphStatusSkipped', interrupted: 'graphStatusInterrupted', unknown: 'graphStatusUnknown',
+  }[state] ?? 'graphStatusUnknown';
+  const fallback = state === 'running' ? t(options.language, 'noLiveActivity') : t(options.language, key);
+  return { text: fallback, color: isFailedState(state) ? paletteOf(options).failed : paletteOf(options).dim };
+}
+
+function progressLine(node, options, innerWidth) {
+  const value = nodePercent(node);
+  if (value === undefined) return '─'.repeat(Math.max(0, innerWidth));
+  const bar = percentBar(value, innerWidth);
+  if (animating(options) && value > 0 && value < 100 && innerWidth > 1) {
+    const shift = Math.floor((options.time ?? 0) / 180) % innerWidth;
+    return bar.slice(0, shift) + '▓' + bar.slice(shift + 1);
+  }
+  return bar;
+}
+
+function writeRow(canvas, box, row, text, options = {}) {
+  const inner = Math.max(0, box.w - 2);
+  canvas.put(box.x + 1, box.y + row, fit(text, inner, true), { fg: options.fg, bg: options.bg });
+}
+
+function border(canvas, box, color, selected, options, animate = false) {
+  const animated = animate && animating(options);
+  canvas.box(box.x, box.y, box.w, box.h, { border: animated ? pulse(color, (options.time ?? 0) / 360) : color, bg: statusBg(options, selected), double: selected });
+}
+
+export function paintTaskCell(canvas, box, node, options = {}) {
+  const palette = paletteOf(options); const state = stateOf(node); const selected = Boolean(options.selected);
+  border(canvas, box, selected ? palette.borderHot : statusColor(palette, state), selected, options, state === 'running');
+  const marker = selected ? '▶' : ' ';
+  const caret = options.folded ? '▸' : '▾';
+  const spinner = nodeIcon(node, options.time, animating(options));
+  const filtered = options.filtered ? '~' : ' ';
+  const titleRoom = Math.max(1, box.w - 2);
+  const prefix = `${marker}${filtered}${caret}${spinner} `;
+  const percent = percentText(node);
+  const labelRoom = Math.max(0, titleRoom - width(prefix) - width(percent) - 1);
+  const label = fit(node?.label ?? node?.taskId ?? t(options.language, 'notLinked'), labelRoom);
+  const title = `${prefix}${label}${' '.repeat(Math.max(1, titleRoom - width(prefix) - width(label) - width(percent)))}${percent}`;
+  writeRow(canvas, box, 1, width(title) > titleRoom ? `${prefix.slice(0, Math.max(0, titleRoom - width(percent)))}${percent}` : title, { fg: palette.text, bg: statusBg(options, selected) });
+  if (box.h > 3) writeRow(canvas, box, 2, progressLine(node, options, titleRoom), { fg: palette.accent2, bg: statusBg(options, selected) });
+  const activity = activityLine(node, options);
+  if (box.h > 3) writeRow(canvas, box, 3, activity.text, { fg: activity.color, bg: statusBg(options, selected) });
+  if (box.h > 6) {
+    const identity = [agentLabel(node, options.language), modelLabel(node, options.language).split('/').pop(), node.retries > 0 ? `↻${node.retries}` : ''].filter(Boolean).join(' · ');
+    const evidence = node.children?.length ? ` ↳ ${node.children.length}` : '';
+    const metrics = [];
+    const rates = Array.isArray(node.tokenRateHistory) ? node.tokenRateHistory.map(sample => Number.isFinite(sample) ? sample : sample?.rate).filter(Number.isFinite)
+      : Array.isArray(node.tokenRate) ? node.tokenRate.map(sample => Number.isFinite(sample) ? sample : sample?.rate).filter(Number.isFinite)
+        : Number.isFinite(node.tokenRate) ? [node.tokenRate] : [];
+    if (rates.length) metrics.push(sparkline(rates, 8));
+    if (Number.isFinite(node.tokensIn) || Number.isFinite(node.tokensOut)) metrics.push(`${node.tokensIn ?? '—'}/${node.tokensOut ?? '—'} tok`);
+    if (Number.isFinite(node.turns)) metrics.push(`${node.turns}t`);
+    if (Number.isFinite(node.toolCalls)) metrics.push(`${node.toolCalls}⚙`);
+    if (node.retries > 0) metrics.push(`↻${node.retries}`);
+    writeRow(canvas, box, 4, identity || node.taskId || t(options.language, 'notLinked'), { fg: palette.dim, bg: statusBg(options, selected) });
+    writeRow(canvas, box, 5, `${metrics.join(' · ') || node.taskId || t(options.language, 'notLinked')}${evidence}`, { fg: palette.faint, bg: statusBg(options, selected) });
+  }
+  return canvas;
+}
+
+export function paintStationCell(canvas, box, station, displayedNode, options = {}) {
+  const palette = paletteOf(options); const state = station?.aggregateState ?? 'unknown'; const selected = Boolean(options.selected);
+  const full = box.w >= 28; const tier = full ? 'full' : 'compact';
+  const face = kaomojiFrame({ state, tier, time: options.time, motion: animating(options), connected: true });
+  const anyRunning = station?.members?.some(member => stateOf(member.node) === 'running');
+  border(canvas, box, selected ? palette.borderHot : statusColor(palette, state), selected, options, anyRunning);
+  const missingKey = JSON.stringify(['unassigned']);
+  const name = station?.key === missingKey ? `? ${t(options.language, 'graphUnassignedAgent')}` : `@${station?.agent ?? t(options.language, 'graphUnassignedAgent')}`;
+  const nameplateRoom = Math.max(1, box.w - 6);
+  const compactFace = kaomojiFrame({ state, tier: 'compact', time: options.time, motion: animating(options), connected: true });
+  const faceText = width(face) + 1 <= nameplateRoom ? face
+    : width(compactFace) + 1 <= nameplateRoom ? compactFace : '';
+  const nameRoom = Math.max(0, nameplateRoom - width(faceText) - (faceText && name ? 1 : 0));
+  const nameText = fit(name, nameRoom);
+  canvas.put(box.x + 2, box.y, fit(`${faceText}${faceText && nameText ? ' ' : ''}${nameText}`, nameplateRoom), { fg: statusColor(palette, state), bg: statusBg(options, selected), bold: true });
+  const inner = Math.max(1, box.w - 2); const node = displayedNode ?? station?.primaryNode?.node; const count = station?.members?.length ?? 0;
+  const compactPrefix = `${selected ? '▶' : ' '} ▸ ${nodeIcon({ state }, options.time, animating(options))} `;
+  const compactPercent = percentText(node);
+  const compactLabelRoom = Math.max(0, inner - width(compactPrefix) - width(compactPercent) - 1);
+  const compactLabel = fit(node?.label ?? t(options.language, 'notLinked'), compactLabelRoom);
+  if (box.h <= 3) {
+    const suffix = `${compactPercent}${count > 1 ? ` +${count - 1}` : ''}`;
+    const prefixRoom = Math.max(0, inner - width(suffix));
+    const left = fit(`${compactPrefix}${compactLabel}`, prefixRoom, true);
+    writeRow(canvas, box, 1, `${left}${suffix}`, { fg: palette.text, bg: statusBg(options, selected) });
+    return canvas;
+  }
+  const matched = options.matchCount; const taskCount = matched ? (matched.matched === 1 && matched.total === 1 ? t(options.language, 'graphStationTaskCount') : t(options.language, 'graphStationTasksCount', { count: matched.matched === matched.total ? matched.total : `${matched.matched}/${matched.total}` })) : (count === 1 ? t(options.language, 'graphStationTaskCount') : t(options.language, 'graphStationTasksCount', { count }));
+  writeRow(canvas, box, 1, `${selected ? '▶' : ' '} ${nodeIcon({ state }, options.time, animating(options))} ${statusLabel(options.language, state)} ${options.filtered ? '~' : ''}${taskCount}`, { fg: statusColor(palette, state), bg: statusBg(options, selected) });
+  const member = station?.members?.[0]?.node; const evidence = member ? [member.category ?? member.task?.planRole, member.model && member.model.split('/').pop()].filter(Boolean).join(' · ') : '';
+  writeRow(canvas, box, 2, `⌂ ${evidence || t(options.language, 'graphNoAgentRecorded')}`, { fg: palette.dim, bg: statusBg(options, selected) });
+  const tag = state === 'running' ? (options.connected !== false && options.fresh !== false ? t(options.language, 'graphTaskNow') : t(options.language, 'graphTaskSeen')) : TERMINAL.has(state) ? t(options.language, 'graphTaskLast') : t(options.language, 'graphTaskWait');
+  const monitorLabel = node?.label ?? t(options.language, 'notLinked');
+  const monitorPrefix = `${tag} ${nodeIcon(node, options.time, animating(options))} `;
+  const monitorPercent = percentText(node);
+  const monitorLabelRoom = Math.max(0, inner - width(monitorPrefix) - width(monitorPercent) - 1);
+  const leftBase = `${monitorPrefix}${fit(monitorLabel, monitorLabelRoom)}`;
+  const monitorText = `${fit(leftBase, Math.max(0, inner - width(monitorPercent)))}${' '.repeat(Math.max(0, inner - width(leftBase) - width(monitorPercent)))}${monitorPercent}`;
+  writeRow(canvas, box, 3, monitorText, { fg: palette.text, bg: statusBg(options, selected) });
+  if (box.h >= 8) writeRow(canvas, box, 4, progressLine(node, options, inner), { fg: palette.accent2, bg: statusBg(options, selected) });
+  if (box.h >= 8) { const activity = activityLine(node, options); writeRow(canvas, box, 5, activity.text, { fg: activity.color, bg: statusBg(options, selected) }); }
+  const secondary = count > 1 ? `+${count - 1}` : '';
+  const handoffTotal = (station?.outCount ?? 0) + (station?.inCount ?? 0) + (station?.internalEdgeCount ?? 0);
+  const telemetry = [
+    Number.isFinite(node?.tokensIn) || Number.isFinite(node?.tokensOut) ? `${node?.tokensIn ?? '—'}/${node?.tokensOut ?? '—'} tok` : '',
+    Number.isFinite(node?.turns) ? `${node.turns}t` : '',
+    Number.isFinite(node?.toolCalls) ? `${node.toolCalls}⚙` : '',
+    node?.taskId ?? '',
+  ].filter(Boolean).join(' · ') || t(options.language, 'notLinked');
+  const bottom = secondary || (handoffTotal > 0 ? `${t(options.language, 'graphStationHandoffCounts', { out: station.outCount ?? 0, in: station.inCount ?? 0 })}${station.internalEdgeCount ? ` · ${station.internalEdgeCount}↔` : ''}` : telemetry);
+  if (box.h >= 8) writeRow(canvas, box, 6, bottom, { fg: palette.faint, bg: statusBg(options, selected) });
+  if (box.h === 6) {
+    const activity = activityLine(node, options); writeRow(canvas, box, 4, activity.text, { fg: activity.color, bg: statusBg(options, selected) });
+  }
+  return canvas;
+}
