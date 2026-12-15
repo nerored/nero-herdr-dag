@@ -13,7 +13,7 @@ import { renderApp, taskListLayout } from '../src/render.mjs';
 import { selectNode as selectNodeUi, selectRunById, selectRunOverview, selectTaskHit } from '../src/viewer-selection.mjs';
 import {
   compareFrame, FIXED_NOW, FIXED_TIME, FRAME_HEIGHTS, FRAME_LANGUAGES, FRAME_SURFACES, FRAME_WIDTHS,
-  frameSnapshot, frameUi, loadFrameFixture, renderFixtureFrame, serializeFrame,
+  frameSnapshot, agentFrameSnapshot, frameUi, loadFrameFixture, renderFixtureFrame, serializeFrame,
 } from './frame-fixtures.mjs';
 import { baseUi, themeFor } from './helpers.mjs';
 import { switcherItems, filterSwitcher } from '../src/view-state.mjs';
@@ -76,7 +76,7 @@ test('the view-model path reproduces the frozen direct-path frame on every golde
       for (const language of FRAME_LANGUAGES) {
         const name = `${surface}.${width}x${height}.${language}.json`;
         const fixture = loadFrameFixture(surface, language, width, height);
-        const vm = buildViewModel(frameSnapshot(), frameUi(surface, language));
+        const vm = buildViewModel(surface === 'agent' ? agentFrameSnapshot() : frameSnapshot(), frameUi(surface, language));
         const frame = renderApp(vm, frameOptions(width, height));
         assert.equal(vm.frame, null, `${name}: render must not write vm.frame`);
         attachFrame(vm, frame);

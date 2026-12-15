@@ -228,7 +228,26 @@ export function dashboardLayout(width, height, { sidebar = true, expanded = fals
 // A cached layout keeps its geometry between snapshots, but every box must
 // point at the current run's node object. Rebuild the map with shallow-copied
 // boxes so the caller's cache is never mutated.
-export function bindGraphLayout(layout, run) {
+export function bindGraphLayout(layout, run, { perspective = 'task', scene, overlay } = {}) {
+  if (perspective === 'agent') {
+    const stations = new Map((scene?.stations ?? []).map(station => [station.key, station]));
+    const boxes = new Map();
+    for (const [key, box] of layout.boxes) {
+      const station = stations.get(key);
+      if (!station) continue;
+      boxes.set(key, {
+        ...box,
+        station,
+        node: overlay?.displayByStation?.get(key),
+        members: station.members,
+      });
+    }
+    return {
+      ...layout,
+      boxes,
+      nodeToStation: new Map(layout.nodeToStation ?? []),
+    };
+  }
   const nodes = new Map((run?.nodes ?? []).map(node => [node.id, node]));
   const boxes = new Map();
   let rebound = false;

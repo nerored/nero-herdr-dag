@@ -32,6 +32,7 @@
   "hitboxes": {
     "clearHint": null,
     "context": {},
+    "graphTabs": {},
     "helpHint": null,
     "helpPanel": null,
     "nodes": {},
@@ -44,6 +45,7 @@
     "selectHint": null,
     "settings": null,
     "settingsOptions": {},
+    "stations": {},
     "switcher": {
       "node:run_build:api": {
         "x": 3,

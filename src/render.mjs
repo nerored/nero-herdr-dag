@@ -22,6 +22,8 @@ import {
 import { runSummary } from './run-summary.mjs';
 import { criticalNodeIds, filterCounts, focusSubgraph, nodeMatchesFilter } from './cockpit.mjs';
 import { computeLayout, drawGraph, graphLayoutMatches, nodeScrollTarget, spinnerFrame } from './graph.mjs';
+import { graphScene, buildGraphOverlay } from './graph-scene.mjs';
+import { paintStationCell } from './graph-cells.mjs';
 import { statusLabel, t } from './i18n.mjs';
 import {
   activitySummary, elapsedLabel, incoming, isActiveRun, nodeActivity, nodeForTask, nodeMap, outgoing,
@@ -193,7 +195,7 @@ function renderSidebar(canvas, rect, snapshot, ui, { time, now, palette, motion,
 }
 
 function graphPanel(canvas, rect, snapshot, run, ui, {
-  time, now, viewNow = now, palette, motion, language, graphLayout, freshness, buffers,
+  time, now, viewNow = now, palette, motion, language, graphLayout, freshness, buffers, hitboxes,
 }) {
   const stats = run ? runStats(run) : null;
   const warningCount = runWarningCount(run);
@@ -204,6 +206,8 @@ function graphPanel(canvas, rect, snapshot, run, ui, {
     if (warningCount) parts.push(t(language, 'warningsBadge', { count: warningCount }));
     if (layout?.capped && !isVirtualRun(run)) parts.push(t(language, 'graphCapped', { count: layout.hiddenNodes }));
     if (layout?.fallbackEdges) parts.push(t(language, 'graphFallbackWires', { count: layout.fallbackEdges }));
+    if (layout?.unroutedEdges) parts.push(t(language, 'graphUnroutedWires', { count: layout.unroutedEdges }));
+    if (layout?.hiddenStations) parts.push(t(language, 'graphCappedStations', { count: layout.hiddenStations }));
     if (isVirtualRun(run)) {
       parts.push(t(language, 'virtualGraphNodes', {
         nodes: run.nodes.length,
@@ -216,9 +220,18 @@ function graphPanel(canvas, rect, snapshot, run, ui, {
     return parts.join(' · ');
   };
   const graphRun = focusSubgraph(run, ui.graphFocus);
+  const perspective = ui.graphPerspective ?? 'task';
   const filter = ui.graphFilter ?? 'all';
   const graphSummary = filter === 'all' ? undefined : runSummary(run, { now: viewNow });
   const criticalIds = filter === 'all' ? undefined : criticalNodeIds(graphSummary);
+  const currentRunFoldedStations = ui.foldedStationsByRun?.get(run?.id) ?? new Set();
+  const scene = graphRun ? graphScene(graphRun, perspective) : null;
+  const overlay = perspective === 'agent' && scene
+    ? buildGraphOverlay(scene, {
+      selectedNodeId: ui.selectedNodeId, selectedTaskId: ui.selectedTaskId,
+      graphFilter: filter, criticalIds, foldedStations: currentRunFoldedStations,
+    })
+    : null;
   const filteredIds = new Set((graphRun?.nodes ?? [])
     .filter(node => nodeMatchesFilter(node, filter, criticalIds))
     .map(node => node.id));
@@ -246,10 +259,10 @@ function graphPanel(canvas, rect, snapshot, run, ui, {
       if (y >= rect.y + rect.h - 1) break;
       y = detailLine(canvas, rect.x + 2, y, Math.max(8, rect.w - 4), line, palette);
     }
-    return { layout: null, scroll: 0, maxScroll: 0, viewportH: Math.max(1, rect.h - 2), nodeRects: new Map(), contentH: 0, bar: null };
+    return { layout: null, scroll: 0, maxScroll: 0, viewportH: Math.max(1, rect.h - 2), nodeRects: new Map(), stationRects: new Map(), contentH: 0, bar: null };
   }
   if (!run) {
-    panel(canvas, rect, t(language, 'graph'), {
+    panel(canvas, rect, `${ui.focus === 'graph' ? '▸ ' : ''}${t(language, 'graph')}`, {
       palette,
       focused: ui.focus === 'graph',
       badge: t(language, 'noRun'),
@@ -257,8 +270,15 @@ function graphPanel(canvas, rect, snapshot, run, ui, {
     renderEmptyState(canvas, rect.x + 2, rect.y + 2, rect.w - 4, rect.h - 3, snapshot, {
       palette, language, now, freshness,
     });
-    return { layout: null, scroll: 0, maxScroll: 0, viewportH: 1, nodeRects: new Map(), contentH: 0, bar: null };
+    let tabX = rect.x + 2 + textWidth(`${ui.focus === 'graph' ? '▸ ' : ''}${t(language, 'graph')}`) + 1;
+    for (const [key, label] of [['task', t(language, 'graphViewTask')], ['agent', t(language, 'graphViewAgent')]]) {
+      const text = `${key === perspective ? '▸' : ' '}${label}`; const tab = { x: tabX, y: rect.y, w: textWidth(text), h: 1 };
+      canvas.put(tab.x, tab.y, text, { fg: key === perspective ? palette.accent : palette.faint, bg: palette.panel, bold: key === perspective });
+      hitboxes?.graphTabs?.set(key, tab); tabX += tab.w + 1;
+    }
+    return { layout: null, scroll: 0, maxScroll: 0, viewportH: 1, nodeRects: new Map(), stationRects: new Map(), contentH: 0, bar: null };
   }
+  const graphTitle = `${ui.focus === 'graph' ? '▸ ' : ''}${t(language, 'graph')}`;
   const innerX = rect.x + 1;
   const innerY = rect.y + 1;
   const innerW = rect.w - 2;
@@ -272,27 +292,57 @@ function graphPanel(canvas, rect, snapshot, run, ui, {
     : t(language, 'graphBadgeCounts', {
       nodes: stats.total, running: stats.counts.running ?? 0, done: stats.done, total: stats.total,
     }));
+  const agentBadge = perspective === 'agent'
+    ? t(language, 'graphStationBadge', {
+      stationsLabel: `${scene.stations.length} ${scene.stations.length === 1 ? t(language, 'graphStationUnit') : t(language, 'graphStationUnits')}`,
+      tasksLabel: (() => { const count = new Set(graphRun.nodes.map(node => node.taskId ?? node.task?.id).filter(Boolean)).size; return `${count} ${count === 1 ? t(language, 'graphTaskUnit') : t(language, 'graphTaskUnits')}`; })(),
+      handoffs: scene.handoffs.reduce((total, handoff) => total + handoff.count, 0),
+    })
+    : statsBadge();
   let layout;
   try {
-    layout = !ui.graphFocus && graphLayout && graphLayoutMatches(graphLayout, run, contentW, ui.folded)
-      ? bindGraphLayout(graphLayout, run)
-      : computeLayout(graphRun, contentW, { folded: ui.folded });
+    layout = !ui.graphFocus && graphLayout && graphLayoutMatches(graphLayout, graphRun, contentW, ui.folded, {
+      perspective, foldedStations: currentRunFoldedStations, scene,
+    })
+      ? bindGraphLayout(graphLayout, graphRun, { perspective, scene, overlay })
+      : computeLayout(graphRun, contentW, {
+        folded: ui.folded, perspective, foldedStations: currentRunFoldedStations, scene,
+      });
   } catch (error) {
-    panel(canvas, rect, t(language, 'graph'), {
+    panel(canvas, rect, graphTitle, {
       palette,
       focused: ui.focus === 'graph',
-      badge: graphBadge(statsBadge()),
+      badge: graphBadge(agentBadge),
     });
     rich(canvas, innerX + 1, innerY + 1, innerW - 2, [
       [t(language, 'graphError', { error: error.message }), { fg: palette.failed, bold: true }],
     ], palette, palette.panel);
-    return { layout: null, scroll: 0, maxScroll: 0, viewportH, nodeRects: new Map(), contentH: 0, bar: null };
+    return { layout: null, scroll: 0, maxScroll: 0, viewportH, nodeRects: new Map(), stationRects: new Map(), contentH: 0, bar: null };
   }
-  panel(canvas, rect, t(language, 'graph'), {
+  panel(canvas, rect, graphTitle, {
     palette,
     focused: ui.focus === 'graph',
-    badge: graphBadge(statsBadge(), layout),
+    badge: graphBadge(agentBadge, layout),
   });
+  const tabY = rect.y;
+  const badgeText = graphBadge(agentBadge, layout ?? { fallbackEdges: 0 });
+  const tabStart = rect.x + 2 + textWidth(graphTitle) + 1;
+  const tabTexts = [['task', t(language, 'graphViewTask')], ['agent', t(language, 'graphViewAgent')]].map(([key, label]) => [key, `${key === perspective ? '▸' : ' '}${label}`]);
+  const tabEnd = tabStart + textWidth(tabTexts[0][1]) + 1 + textWidth(tabTexts[1][1]);
+  const badgeMaxW = Math.max(0, rect.x + rect.w - 4 - tabEnd);
+  const badgeShown = badgeText.startsWith('⚠') ? `⚠${fit(badgeText.slice(1), Math.max(0, badgeMaxW - 1))}` : fit(badgeText, badgeMaxW);
+  const badgeStart = rect.x + rect.w - 2 - textWidth(` ${badgeShown} `);
+  let tabX = tabStart;
+  for (const [key, text] of tabTexts) {
+    const tab = { x: tabX, y: tabY, w: textWidth(text), h: 1 };
+    if (tab.x + tab.w <= badgeStart) {
+      canvas.put(tab.x, tab.y, text, { fg: key === perspective ? palette.accent : palette.faint, bg: palette.panel, bold: key === perspective });
+      // graphTabs is initialized by renderApp; the panel painter intentionally
+      // does not own interaction state.
+      if (hitboxes?.graphTabs) hitboxes.graphTabs.set(key, tab);
+    }
+    tabX += tab.w + 1;
+  }
   const maxScroll = Math.max(0, layout.height - viewportH);
   const scroll = scrollOffset(ui.graphScroll, maxScroll);
   const offset = layout.height <= viewportH ? Math.floor((viewportH - layout.height) / 2) : -scroll;
@@ -310,10 +360,26 @@ function graphPanel(canvas, rect, snapshot, run, ui, {
     filteredIds,
     clip: viewportClip,
   });
+  if (perspective === 'agent') {
+    for (const box of layout.boxes.values()) {
+      if (box.y + box.h <= clipTop || box.y >= clipBottom) continue;
+      const station = box.station ?? scene.stations.find(item => item.key === box.stationKey);
+      const node = overlay.displayByStation.get(box.stationKey);
+      paintStationCell(graphCanvas, box, station, node, {
+        time, motion, palette, selected: overlay.selectedStationKey === box.stationKey,
+        folded: currentRunFoldedStations.has(box.stationKey), now: viewNow,
+        connected: isActiveSnapshot(snapshot), fresh: motion, language,
+        matchCount: overlay.matchCounts.get(box.stationKey),
+        filtered: (overlay.matchCounts.get(box.stationKey)?.matched ?? 0) === 0,
+      });
+    }
+  }
   if (filter !== 'all') {
     for (const box of layout.boxes.values()) {
       if (box.y + box.h <= clipTop || box.y >= clipBottom) continue;
-      if (filteredIds.has(box.node.id)) continue;
+      if (perspective === 'agent') {
+        if ((overlay.matchCounts.get(box.stationKey)?.matched ?? 0) > 0) continue;
+      } else if (filteredIds.has(box.node.id)) continue;
       graphCanvas.fadeRect(box.x, box.y, box.w, box.h, 0.64, palette.bg);
     }
   }
@@ -321,13 +387,19 @@ function graphPanel(canvas, rect, snapshot, run, ui, {
     x: contentX, y: innerY, w: contentW, h: viewportH,
   });
   const nodeRects = new Map();
+  const stationRects = new Map();
   for (const box of layout.boxes.values()) {
     const top = innerY + offset + box.y;
     const bottom = top + box.h;
     const visibleTop = Math.max(innerY, top);
     const visibleBottom = Math.min(innerY + viewportH, bottom);
     if (visibleBottom <= visibleTop) continue;
-    nodeRects.set(box.node.id, {
+    if (perspective === 'agent') {
+      stationRects.set(box.stationKey, {
+        x: contentX + box.x, y: visibleTop, w: box.w, h: visibleBottom - visibleTop,
+        nodeId: overlay.displayByStation.get(box.stationKey)?.id,
+      });
+    } else nodeRects.set(box.node.id, {
       x: contentX + box.x,
       y: visibleTop,
       w: box.w,
@@ -336,7 +408,9 @@ function graphPanel(canvas, rect, snapshot, run, ui, {
   }
   const separatorY = rect.y + rect.h - depsH - 1;
   canvas.hline(rect.x + 1, separatorY, rect.w - 2, { fg: palette.border, bg: palette.panel });
-  const selected = run.nodes.find(node => node.id === ui.selectedNodeId);
+  const selected = perspective === 'agent'
+    ? graphRun.nodes.find(node => node.id === overlay?.displayByStation?.get(overlay.selectedStationKey)?.id)
+    : run.nodes.find(node => node.id === ui.selectedNodeId);
   const names = id => nodeMap(run).get(id)?.label ?? id;
   let dependencyLine = isVirtualRun(run)
     ? [
@@ -359,6 +433,10 @@ function graphPanel(canvas, rect, snapshot, run, ui, {
       : filter === 'blocked' ? statusLabel(language, 'blocked')
         : statusLabel(language, 'running');
     dependencyLine = `${t(language, 'switcherFilter')}: ${label} ${count}`;
+  } else if (perspective === 'agent' && overlay?.selectedStationKey) {
+    const station = scene.stations.find(item => item.key === overlay.selectedStationKey);
+    const taskCount = new Set((station?.members ?? []).map(member => member.taskId).filter(Boolean)).size;
+    dependencyLine = t(language, 'graphStationTasksLine', { tasksLabel: `${taskCount} ${taskCount === 1 ? t(language, 'graphTaskUnit') : t(language, 'graphTaskUnits')}`, handoffs: (station?.inCount ?? 0) + (station?.outCount ?? 0) });
   } else if (selected) {
     const from = incoming(run, selected.id).map(names);
     const to = outgoing(run, selected.id).map(names);
@@ -379,7 +457,7 @@ function graphPanel(canvas, rect, snapshot, run, ui, {
   });
   const bar = barGeometry ? { x: rect.x + rect.w - 2, w: 1, ...barGeometry } : null;
   drawScrollbar(canvas, bar, palette);
-  return { layout, scroll, maxScroll, viewportH, nodeRects, contentH: layout.height, bar };
+  return { layout, scroll, maxScroll, viewportH, nodeRects, stationRects, contentH: layout.height, bar };
 }
 
 // REPLY is verbose-only and is painted as its own section after ACTIVITY. It is
@@ -714,7 +792,7 @@ export function renderApp(viewOrSnapshot, uiOrOptions, options = {}) {
   canvas.fill(0, 0, width, height, { bg: palette.bg, fg: palette.text });
   const layout = dashboardLayout(width, height, { sidebar, expanded: ui.expanded === true });
   const hitboxes = {
-    nodes: new Map(), runs: new Map(), tasks: new Map(),
+    nodes: new Map(), stations: new Map(), graphTabs: new Map(), runs: new Map(), tasks: new Map(),
     settings: null, settingsOptions: new Map(), helpHint: null,
     selectHint: null, clearHint: null, helpPanel: null,
     context: {},
@@ -728,7 +806,7 @@ export function renderApp(viewOrSnapshot, uiOrOptions, options = {}) {
   // capture instant; the header keeps the wall clock so the age of the capture
   // itself keeps growing, matching the frozen elapsed labels in details.
   const viewNow = freshness.stale ? freshness.frozenNow : now;
-  const viewMotion = ui.motion !== false && !freshness.stale;
+  const viewMotion = ui.motion !== false && isActiveSnapshot(snapshot) && !freshness.stale;
   renderHeader(canvas, width, snapshot, ui, {
     time, now, palette, motion: ui.motion !== false, language, freshness,
   }, hitboxes);
@@ -741,11 +819,13 @@ export function renderApp(viewOrSnapshot, uiOrOptions, options = {}) {
   const graph = layout.graph
     ? graphPanel(canvas, layout.graph, snapshot, run, ui, {
       time, now, viewNow, palette, motion: viewMotion, language, graphLayout, freshness,
-      buffers: frameBuffers,
+      buffers: frameBuffers, hitboxes,
     })
-    : { layout: null, scroll: 0, maxScroll: 0, viewportH: 0, nodeRects: new Map(), contentH: 0, bar: null };
-  for (const [id, rect] of graph.nodeRects ?? []) hitboxes.nodes.set(id, rect);
-  const motion = ui.motion !== false;
+    : { layout: null, scroll: 0, maxScroll: 0, viewportH: 0, nodeRects: new Map(), stationRects: new Map(), contentH: 0, bar: null };
+  if (ui.graphPerspective === 'agent') {
+    for (const [key, rect] of graph.stationRects ?? []) hitboxes.stations.set(key, rect);
+  } else for (const [id, rect] of graph.nodeRects ?? []) hitboxes.nodes.set(id, rect);
+  const motion = viewMotion;
   const narrow = layout.layout === 'duty' && layout.details.h >= 12
     ? renderNarrowDuty(canvas, layout.details, snapshot, ui, {
       now, time, motion, palette, language, freshness, buffers: frameBuffers,

@@ -1,0 +1,179 @@
+{
+  "surface": "agent",
+  "width": 120,
+  "height": 40,
+  "language": "en",
+  "text": [
+    "  DAG STUDIO  v1.0.1                                             ● LIVE   frame-fixture-0001   captured now   12:00:00  ",
+    "  build pipeline › build-api › st_api · RUNNING · 1/3 done · 1 running                                                  ",
+    "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "╭─ NAVIGATION ───────────╮ ╭─ ▸ GRAPH TASK─▸AGENT────── 3 stations · 3 tasks · 3… ╮ ╭─ NODE · build-api ────── Running ╮",
+    "│RUNS  2                 │ │                                                      │ │                                  │",
+    "│▸ ● build pipeline      │ │                                                      │ │  ● RUNNING   00:02:20  attempt 1 │",
+    "│  ████──── 54% · 1/3    │ │                                                      │ │ build the HTTP API               │",
+    "│  ✓ docs refresh        │ │                                                      │ │ coder · provider/model  st_api   │",
+    "│  ████████ 100% · 1/1   │ │ ╭─(๑˃̵ᴗ˂̵)و   @forge──────╮  ╔═(๑•̀ω•́๑)   @coder══════╗ │ │                                  │",
+    "│                        │ │ │  ✓ Completed 1 task   │  ║▶ ● Running 1 task     ║ │ │ █████████████████────────── 62%  │",
+    "│TASKS  3 · run · ✓1     │ │ │⌂ agent not recorded   │  ║⌂ builder · model      ║ │ │                                  │",
+    "│  ● build the HTTP API  │ │ │last ✓ intake      100%│  ║seen ● build-api    62%║ │ │ METRICS ──────────────────────── │",
+    "│  ███████████─────── 62%│ │ │███████████████████████│  ║██████████████░░░░░░░░░║ │ │ tokens     12.3k in / 6.8k out   │",
+    "│  ○ run the test suite  │ │ │✓ evidence captured    │  ║no live activity       ║ │ │ TOKEN RATE ▁▁▁▄▅▆█ (history)     │",
+    "│  ────────── —          │ │ │⇄ 1/1                  │  ║⇄ 1/1                  ║ │ │              peak 42/s           │",
+    "│                        │ │ ╰───────────────────────╯  ╚═══════════════════════╝ │ │ retries    failed turns not      │",
+    "│                        │ │             ▼                          ▼             │ │            recorded              │",
+    "│                        │ │             ├────────────┬─────────────┘             │ │ turns      — · tools —           │",
+    "│                        │ │             │            │                           │ │ CONNECTIONS ──────────────────── │",
+    "│                        │ │             ▼            │                           │ │ in  intake                       │",
+    "│                        │ │ ╭─(・ω・)   @reviewer───╮│                           │ │ out test-suite                   │",
+    "│                        │ │ │  ○ Pending 1 task     ││                           │ │ THINKING ─────────────────────── │",
+    "│                        │ │ │⌂ agent not recorded   ││                           │ │ reasoning not captured yet       │",
+    "│                        │ │ │wait ○ test-suite    0%││                           │ │                                  │",
+    "│                        │ │ │░░░░░░░░░░░░░░░░░░░░░░░││                           │ │                                  │",
+    "│                        │ │ │○ queued               ││                           │ │                                  │",
+    "│                        │ │ │⇄ 1/1                  ││                           │ │                                  │",
+    "│                        │ │ ╰───────────────────────╯│                           │ │ ACTIVITY ─────────────────────── │",
+    "│                        │ │             │            │                           │ │ ▶ bash running 3s                │",
+    "│                        │ │             └────────────┘                           │ │                                  │",
+    "│                        │ │                                                      │ │                                  │",
+    "│                        │ │                                                      │ │                                  │",
+    "│                        │ │                                                      │ │                                  │",
+    "│                        │ │                                                      │ │                                  │",
+    "│                        │ │                                                      │ │                                  │",
+    "│                        │ │──────────────────────────────────────────────────────│ │                                  │",
+    "│                        │ │ 1 task · 2 handoffs                                  │ │                                  │",
+    "╰────────────────────────╯ ╰──────────────────────────────────────────────────────╯ ╰──────────────────────────────────╯",
+    "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    " ●run ✓done ×fail ◌wait ? Help m select x clear  z focus · n/N nodes · 1–5 filter · / … ● FOLLOW OFF  12fps  ⚙ SETTINGS "
+  ],
+  "hitboxes": {
+    "clearHint": {
+      "x": 40,
+      "y": 39,
+      "w": 7,
+      "h": 1
+    },
+    "context": {
+      "node": {
+        "x": 19,
+        "y": 1,
+        "w": 9,
+        "h": 1
+      },
+      "run": {
+        "x": 2,
+        "y": 1,
+        "w": 14,
+        "h": 1
+      },
+      "task": {
+        "x": 31,
+        "y": 1,
+        "w": 6,
+        "h": 1
+      }
+    },
+    "graphTabs": {
+      "agent": {
+        "x": 43,
+        "y": 3,
+        "w": 6,
+        "h": 1
+      },
+      "task": {
+        "x": 37,
+        "y": 3,
+        "w": 5,
+        "h": 1
+      }
+    },
+    "helpHint": {
+      "x": 24,
+      "y": 39,
+      "w": 6,
+      "h": 1
+    },
+    "helpPanel": null,
+    "nodes": {},
+    "palette": null,
+    "paletteFilter": null,
+    "palettePanel": null,
+    "regions": {
+      "details": {
+        "x": 84,
+        "y": 3,
+        "w": 36,
+        "h": 35
+      },
+      "graph": {
+        "x": 27,
+        "y": 3,
+        "w": 56,
+        "h": 35
+      },
+      "tasks": {
+        "x": 1,
+        "y": 11,
+        "w": 24,
+        "h": 26
+      }
+    },
+    "runs": {
+      "run_build": {
+        "x": 1,
+        "y": 5,
+        "w": 24,
+        "h": 2
+      },
+      "run_docs": {
+        "x": 1,
+        "y": 7,
+        "w": 24,
+        "h": 2
+      }
+    },
+    "scrollbars": {},
+    "selectHint": {
+      "x": 31,
+      "y": 39,
+      "w": 8,
+      "h": 1
+    },
+    "settings": {
+      "x": 109,
+      "y": 39,
+      "w": 10,
+      "h": 1
+    },
+    "settingsOptions": {},
+    "stations": {
+      "[\"agent\",\"coder\"]": {
+        "x": 56,
+        "y": 8,
+        "w": 25,
+        "h": 8
+      },
+      "[\"agent\",\"forge\"]": {
+        "x": 29,
+        "y": 8,
+        "w": 25,
+        "h": 8
+      },
+      "[\"agent\",\"reviewer\"]": {
+        "x": 29,
+        "y": 20,
+        "w": 25,
+        "h": 8
+      }
+    },
+    "switcher": null,
+    "switcherFilter": null,
+    "switcherPanel": null,
+    "tasks": {},
+    "tasksToggle": {
+      "x": 1,
+      "y": 10,
+      "w": 24,
+      "h": 1
+    }
+  }
+}

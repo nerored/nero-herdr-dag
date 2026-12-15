@@ -53,6 +53,7 @@
       "h": 1
     },
     "context": {},
+    "graphTabs": {},
     "helpHint": {
       "x": 24,
       "y": 39,
@@ -219,6 +220,7 @@
       "h": 1
     },
     "settingsOptions": {},
+    "stations": {},
     "switcher": null,
     "switcherFilter": null,
     "switcherPanel": null,

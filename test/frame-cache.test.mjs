@@ -10,7 +10,7 @@ import { runSummary } from '../src/run-summary.mjs';
 import { hiddenSnapshot } from '../src/view-state.mjs';
 import {
   compareFrame, FRAME_HEIGHTS, FRAME_LANGUAGES, FRAME_SURFACES, FRAME_WIDTHS, FIXED_NOW,
-  FIXED_TIME, frameFixturePath, frameSnapshot, frameUi, serializeFrame,
+  FIXED_TIME, frameFixturePath, frameSnapshot, agentFrameSnapshot, frameUi, serializeFrame,
 } from './frame-fixtures.mjs';
 import { baseUi, themeFor } from './helpers.mjs';
 
@@ -234,7 +234,7 @@ test('cold and warm snapshot caches paint byte-identical golden frames', () => {
     for (const width of FRAME_WIDTHS) {
       const height = FRAME_HEIGHTS[width];
       for (const language of FRAME_LANGUAGES) {
-        const snapshot = frameSnapshot();
+        const snapshot = surface === 'agent' ? agentFrameSnapshot() : frameSnapshot();
         const options = {
           width, height, time: FIXED_TIME, now: FIXED_NOW, palette, theme,
         };

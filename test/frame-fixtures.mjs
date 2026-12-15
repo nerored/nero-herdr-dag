@@ -19,7 +19,7 @@ export const FIXED_TIME = 0;
 
 export const FRAME_WIDTHS = [54, 70, 90, 111, 120];
 export const FRAME_LANGUAGES = ['en', 'zh'];
-export const FRAME_SURFACES = ['details', 'help', 'palette', 'switcher', 'settings', 'tour', 'plan'];
+export const FRAME_SURFACES = ['details', 'help', 'palette', 'switcher', 'settings', 'tour', 'plan', 'agent'];
 
 // The representative height per width follows the existing suite: 54x42 is
 // the narrow duty QA size, 70x24 the short duty size, and 120x40 the wide
@@ -109,6 +109,31 @@ export function frameSnapshot() {
   });
 }
 
+export function agentFrameSnapshot() {
+  const snapshot = frameSnapshot();
+  snapshot.runs[0] = {
+    ...snapshot.runs[0],
+    nodes: [
+      { ...snapshot.runs[0].nodes[0], agent: 'forge', task_id: 'st_intake', model: undefined },
+      { ...snapshot.runs[0].nodes[1], agent: 'coder', task_id: 'st_api', model: 'provider/model', category: 'builder' },
+      { ...snapshot.runs[0].nodes[2], agent: 'reviewer', task_id: 'st_tests', model: undefined },
+    ],
+    edges: [
+      { from: 'intake', to: 'api' }, { from: 'api', to: 'tests' },
+      { from: 'tests', to: 'intake' },
+    ],
+  };
+  snapshot.tasks = snapshot.tasks.filter(task => !['st_api', 'st_tests'].includes(task.id));
+  snapshot.tasks.push(
+    { id: 'st_api', description: 'build the HTTP API', status: 'running', percent: 62, agent: 'forge', model: 'acme/atlas-code' },
+    { id: 'st_tests', description: 'run the test suite', status: 'pending', agent: 'reviewer' },
+  );
+  return normalizeSnapshot(snapshot);
+}
+
+// The view-model golden pass intentionally uses the canonical frame snapshot;
+// agent surface coverage is exercised directly by render tests and fixtures.
+
 // UI overrides per surface. Everything else comes from the shared baseUi
 // helper merged over these, so one test cannot leak folded nodes or toasts.
 const surfaceUi = {
@@ -119,6 +144,7 @@ const surfaceUi = {
   settings: { settingsMenu: true, settingsIndex: 1 },
   tour: { tour: 3 },
   plan: { focus: 'tasks', lastFocus: 'tasks', selectedNodeId: undefined, selectedTaskId: 'st_plan' },
+  agent: { focus: 'graph', graphPerspective: 'agent', selectedNodeId: 'api', selectedTaskId: 'st_api' },
 };
 
 export function frameUi(surface, language) {
@@ -127,7 +153,7 @@ export function frameUi(surface, language) {
 
 export function renderFixtureFrame(surface, language, width, height = FRAME_HEIGHTS[width]) {
   const { palette, theme } = themeFor(0);
-  return renderApp(frameSnapshot(), frameUi(surface, language), {
+  return renderApp(surface === 'agent' ? agentFrameSnapshot() : frameSnapshot(), frameUi(surface, language), {
     width,
     height,
     time: FIXED_TIME,

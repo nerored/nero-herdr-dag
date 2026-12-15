@@ -50,6 +50,7 @@
         "h": 1
       }
     },
+    "graphTabs": {},
     "helpHint": {
       "x": 24,
       "y": 29,
@@ -122,6 +123,7 @@
         "h": 1
       }
     },
+    "stations": {},
     "switcher": null,
     "switcherFilter": null,
     "switcherPanel": null,

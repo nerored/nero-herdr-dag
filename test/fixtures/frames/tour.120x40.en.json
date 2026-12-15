@@ -7,7 +7,7 @@
     "  DAG STUDIO  v1.0.1                                             ● LIVE   frame-fixture-0001   captured now   12:00:00  ",
     "  build pipeline › run overview · RUNNING · 1/3 done · 1 running                                                        ",
     "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
-    "╭─ NAVIGATION ───────────╮ ╭─ GRAPH ─────────────────── 3 nodes · 1 running · 54% ╮ ╭─ RUN · build pipeline ── Running ╮",
+    "╭─ NAVIGATION ───────────╮ ╭─ ▸ GRAPH▸TASK─ AGENT────── 3 nodes · 1 running · 54% ╮ ╭─ RUN · build pipeline ── Running ╮",
     "│RUNS  2                 │ │                                                     █│ │                                  │",
     "│▸ ● build pipeline      │ │                                                     █│ │  ● RUNNING   54% complete        │",
     "│  ████──── 54% · 1/3    │ │          ╭────────────────────────────────╮         █│ │ build pipeline                   │",
@@ -53,6 +53,7 @@
       "h": 1
     },
     "context": {},
+    "graphTabs": {},
     "helpHint": {
       "x": 24,
       "y": 39,
@@ -106,6 +107,7 @@
       "h": 1
     },
     "settingsOptions": {},
+    "stations": {},
     "switcher": null,
     "switcherFilter": null,
     "switcherPanel": null,

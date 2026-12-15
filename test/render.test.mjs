@@ -15,6 +15,8 @@ import {
   contrastRatio as themeContrastRatio, createTheme, paletteAt, paletteFor,
 } from '../src/theme.mjs';
 import { width } from '../src/text.mjs';
+import { invalidateOverlayHitboxes } from '../src/render-overlays.mjs';
+import { kaomojiFrame } from '../src/graph-cells.mjs';
 
 const now = 1_000_000;
 const frameLines = result => result.text.split('\n');
@@ -80,6 +82,90 @@ test('filtered task cells retain a literal marker without color', () => {
       .map(line => line.slice(box.x, box.x + box.w)).join('\n');
     assert.doesNotMatch(rows, /~/);
   }
+});
+
+test('agent perspective paints stations, tabs, fresh station hitboxes, and no task node hits', () => {
+  const agent = normalizeSnapshot({ ...snapshot, runs: [{ ...snapshot.runs[0], nodes: [
+    { id: 'a', label: 'alpha', state: 'running', agent: 'forge', model: 'acme/code', category: 'builder', percent: 50, task_id: 'st_api', activity: { phase: 'tool', tool: 'bash' } },
+    { id: 'b', label: 'beta', state: 'pending', agent: 'reviewer', percent: 0, task_id: 'st_tests' },
+  ], edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'a' }] }] });
+  const result = renderApp(agent, { ...ui, graphPerspective: 'agent', selectedNodeId: 'a', graphFilter: 'all', motion: false }, { width: 120, height: 40, now, palette, theme });
+  assert.match(result.text, /forge/);
+  assert.match(result.text, /reviewer/);
+  assert.match(result.text, /TASK/);
+  assert.ok(result.hitboxes.graphTabs.has('agent'));
+  assert.match(result.text, /▸ GRAPH/);
+  assert.equal(result.hitboxes.nodes.size, 0);
+  assert.equal(result.hitboxes.stations.size, 2);
+  assert.deepEqual([...result.hitboxes.graphTabs.keys()], ['task', 'agent']);
+  for (const rect of result.hitboxes.graphTabs.values()) assert.ok(rect.x + rect.w <= 120);
+  assert.match(result.text, /50%/);
+  assert.match(result.text, /⇄/);
+  assert.equal(kaomojiFrame({ state: 'running', time: 1000, motion: false }), kaomojiFrame({ state: 'running', time: 0, motion: false }));
+});
+
+test('same-key agent refresh binds changed station node state and percentage', () => {
+  const base = normalizeSnapshot({ ...snapshot, runs: [{ ...snapshot.runs[0], nodes: [
+    { id: 'a', label: 'alpha', state: 'running', agent: 'forge', percent: 27, task_id: 'st_api' },
+  ], edges: [] }] });
+  const next = normalizeSnapshot({ ...base, runs: [{ ...base.runs[0], nodes: [
+    { ...base.runs[0].nodes[0], state: 'failed', percent: 100, updatedAt: '2026-11-16T12:01:00Z' },
+  ] }] });
+  const options = { width: 120, height: 40, now, palette, theme, graphLayout: undefined };
+  const first = renderApp(base, { ...ui, graphPerspective: 'agent', motion: false }, options);
+  const second = renderApp(next, { ...ui, graphPerspective: 'agent', motion: false }, { ...options, graphLayout: first.graph.layout });
+  assert.match(first.text, /Running/); assert.match(first.text, /27%/);
+  assert.match(second.text, /Failed/); assert.match(second.text, /100%/);
+  assert.notEqual(second.graph.layout.boxes.get(JSON.stringify(['agent', 'forge']))?.node, first.graph.layout.boxes.get(JSON.stringify(['agent', 'forge']))?.node);
+});
+
+test('overlay invalidation clears agent-only hitboxes', () => {
+  const hitboxes = { nodes: new Map([['n', {}]]), stations: new Map([['s', {}]]), graphTabs: new Map([['agent', {}]]), runs: new Map(), regions: new Map(), scrollbars: new Map(), context: {} };
+  invalidateOverlayHitboxes(hitboxes);
+  assert.equal(hitboxes.stations.size, 0);
+  assert.equal(hitboxes.graphTabs.size, 0);
+});
+
+test('task and agent tabs are distinct, initialized, and safe without a run', () => {
+  for (const language of ['en', 'zh']) for (const width of [112, 120, 140, 160]) {
+    const empty = { ...snapshot, runs: [] };
+    const result = renderApp(empty, { ...ui, language, graphPerspective: 'agent', motion: false }, { width, height: 40, now, palette, theme });
+    assert.ok(result.hitboxes.graphTabs instanceof Map);
+    assert.ok(result.hitboxes.stations instanceof Map);
+    const task = result.hitboxes.graphTabs.get('task'); const agent = result.hitboxes.graphTabs.get('agent');
+    assert.ok(task && agent); assert.ok(task.x + task.w <= agent.x);
+    const text = result.text.split('\n')[task.y];
+    assert.notEqual(text.slice(task.x, task.x + task.w), text.slice(agent.x, agent.x + agent.w));
+  }
+});
+
+test('focused long badge preserves tab separation and badge warning marker', () => {
+  const warningRun = warningsFixture(Array.from({ length: 8 }, (_, index) => ({ id: `extra-${index}`, label: 'bad', state: 'succeeded' })));
+  assert.equal(warningRun.runs[0].warningCount, 9);
+  for (const language of ['en', 'zh']) for (const width of [112, 120, 140, 160]) {
+    const result = renderApp(warningRun, { ...ui, language, graphPerspective: 'agent', focus: 'graph', motion: false }, { width, height: 40, now, palette, theme });
+    const task = result.hitboxes.graphTabs.get('task'); const agent = result.hitboxes.graphTabs.get('agent');
+    assert.ok(task && agent);
+    assert.ok(task.x + task.w <= agent.x);
+    assert.match(result.text, /▸/);
+    assert.ok(task.w > 0 && agent.w > 0);
+  }
+});
+
+test('agent selection, filtering, and badge units are rendered explicitly', () => {
+  const agent = normalizeSnapshot({ ...snapshot, runs: [{ ...snapshot.runs[0], nodes: [
+    { id: 'a', label: 'alpha', state: 'running', agent: 'same', percent: 27, task_id: 'shared' },
+    { id: 'b', label: 'beta', state: 'pending', agent: 'same', percent: 0, task_id: 'shared' },
+    { id: 'c', label: 'gamma', state: 'failed', agent: 'other', percent: 100, task_id: 'other' },
+  ], edges: [{ from: 'a', to: 'c' }, { from: 'b', to: 'c' }, { from: 'c', to: 'a' }, { from: 'c', to: 'b' }] }] });
+  const result = renderApp(agent, { ...ui, graphPerspective: 'agent', selectedNodeId: 'a', graphFilter: 'failed', motion: false }, { width: 120, height: 40, now, palette, theme });
+  assert.match(result.text, /2 stations · 2 tasks · 4/);
+  assert.match(result.text, /~0\/2 tasks/);
+  const selected = [...result.hitboxes.stations.values()].find(rect => rect.nodeId === 'a');
+  assert.ok(selected);
+  const region = result.text.split('\n').slice(selected.y, selected.y + selected.h).join('\n');
+  assert.match(region, /▶/);
+  assert.match(region, /╔|╗/);
 });
 
 test('a run todo title is the primary displayed run title', () => {

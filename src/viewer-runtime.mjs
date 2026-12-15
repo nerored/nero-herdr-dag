@@ -27,6 +27,7 @@ export function nextFrameDeadline(previousDeadline, now, delayMs) {
 // immediate frame instead of waiting for the idle tick.
 export function needsAnimationFrame(snapshot, ui, { demoMode = false, pagerActive = false, now = Date.now() } = {}) {
   if (!ui?.motion || pagerActive || ui.help || ui.switcher || ui.settingsMenu) return false;
+  if (snapshot?.connected === false || snapshotFreshness(snapshot, { now, staleAfterMs: ui.staleAfterMs }).mode === 'saved') return false;
   if (demoMode) return true;
   const scrolling = ['graph', 'tasks', 'runs', 'cells', 'details'].some(region =>
     (ui[`${region}Scroll`] ?? 0) !== (ui[`${region}ScrollTarget`] ?? 0));
@@ -49,9 +50,11 @@ export function framePacingFps(snapshot, ui, {
   demoMode = false, pagerActive = false, now = Date.now(), width = 120, preferredFps = 60, frameCostMs = 0,
 } = {}) {
   const animated = needsAnimationFrame(snapshot, ui, { demoMode, pagerActive, now });
+  const freshness = snapshotFreshness(snapshot, { now, staleAfterMs: ui?.staleAfterMs });
   // The pager owns the screen while it runs, and --no-motion asks for static
   // frames, so neither may inherit the wide floor.
-  const floor = ui?.motion && !pagerActive && structuralFor(width) === 'investigation'
+  const frozen = snapshot?.connected === false || freshness.mode === 'saved' || freshness.stale;
+  const floor = ui?.motion && !pagerActive && !frozen && structuralFor(width) === 'investigation'
     ? WIDE_IDLE_FPS : 1;
   // A frame that does not fit its budget must not be requested at full rate:
   // on a slow terminal or a very large graph the 60 fps loop otherwise pins a

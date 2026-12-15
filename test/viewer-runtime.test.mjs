@@ -5,8 +5,46 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  needsAnimationFrame,
   VIEWER_CLOSE_STEPS, closeViewer, createViewerRuntime,
 } from '../src/viewer-runtime.mjs';
+import { renderApp } from '../src/render.mjs';
+import { normalizeSnapshot } from '../src/model.mjs';
+import { paletteAt, createTheme } from '../src/theme.mjs';
+import { framePacingFps } from '../src/viewer-runtime.mjs';
+
+test('frame pacing freezes saved disconnected and stale wide captures', () => {
+  const ui = { motion: true, runIndex: 0 };
+  const fresh = { mode: 'live', connected: true, runs: [{ status: 'running', nodes: [] }], provenance: { capturedAt: new Date().toISOString() } };
+  assert.equal(framePacingFps({ ...fresh, mode: 'saved' }, ui, { width: 140 }), 1);
+  assert.equal(framePacingFps({ ...fresh, connected: false }, ui, { width: 140 }), 1);
+  assert.equal(framePacingFps({ ...fresh, provenance: { capturedAt: '1970-01-01T00:00:00Z' } }, { ...ui, staleAfterMs: 1 }, { width: 140, now: Date.now() }), 1);
+  assert.equal(framePacingFps(fresh, ui, { width: 140 }), 60);
+  assert.equal(framePacingFps(fresh, { ...ui, help: true }, { width: 140 }), 24);
+});
+
+test('motion scheduling freezes saved and disconnected snapshots but animates fresh live/demo', () => {
+  const ui = { motion: true, runIndex: 0 };
+  const live = { mode: 'live', connected: true, provenance: { capturedAt: new Date().toISOString() }, runs: [{ status: 'running', nodes: [] }] };
+  assert.equal(needsAnimationFrame({ ...live, mode: 'saved' }, ui), false);
+  assert.equal(needsAnimationFrame({ ...live, connected: false }, ui), false);
+  assert.equal(needsAnimationFrame(live, ui, { demoMode: true }), true);
+});
+
+test('stale live snapshots do not schedule animation frames', () => {
+  const ui = { motion: true, runIndex: 0, staleAfterMs: 1 };
+  const stale = { mode: 'live', connected: true, provenance: { capturedAt: new Date(0).toISOString() }, runs: [{ status: 'running', nodes: [] }] };
+  assert.equal(needsAnimationFrame(stale, ui, { now: 10_000 }), false);
+});
+
+test('render motion gate animates fresh live frames and freezes saved/disconnected frames', () => {
+  const palette = paletteAt(0); const theme = createTheme({ palette, color: false });
+  const base = normalizeSnapshot({ version: 3, mode: 'live', connected: true, generatedAt: '2026-11-16T12:00:00Z', provenance: { capturedAt: '2026-11-16T12:00:00Z' }, runs: [{ id: 'r', status: 'running', nodes: [{ id: 'n', label: 'n', state: 'running', agent: 'a', percent: 50 }], edges: [] }], tasks: [] });
+  const ui = { runIndex: 0, focus: 'graph', graphPerspective: 'agent', motion: true, folded: new Set(), graphFilter: 'all', selectedNodeId: 'n' };
+  const frame = (snapshot, time) => renderApp(snapshot, ui, { width: 120, height: 40, time, now: Date.parse('2026-11-16T12:00:00Z'), palette, theme });
+  assert.notEqual(frame(base, 0).text, frame(base, 720).text);
+  for (const snapshot of [{ ...base, mode: 'saved' }, { ...base, connected: false }, { ...base, provenance: { capturedAt: '1970-01-01T00:00:00Z' } }]) assert.equal(frame(snapshot, 0).text, frame(snapshot, 720).text);
+});
 import { createTestViewer, withTestTimeout } from './helpers.mjs';
 
 const stateSnapshot = {

@@ -926,6 +926,7 @@ export function drawGraph(canvas, layout, options) {
   drawWire(canvas, layout, { time, motion, palette, top, bottom });
   for (const box of layout.boxes.values()) {
     if (box.y + box.h <= top || box.y >= bottom) continue;
+    if (layout.perspective === 'agent') continue;
     const { node } = box;
     const selected = node.id === selectedId;
     paintTaskCell(canvas, box, node, {

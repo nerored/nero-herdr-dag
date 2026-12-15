@@ -15,6 +15,8 @@ import { capturedDisplay, modeName, navTasks, scrollOffset } from './render-view
 // uses, because it also replaces the footer hints and the settings entry.
 export function invalidateOverlayHitboxes(hitboxes, { hints = false } = {}) {
   hitboxes.nodes.clear();
+  hitboxes.stations?.clear();
+  hitboxes.graphTabs?.clear();
   hitboxes.runs.clear();
   hitboxes.regions.clear();
   hitboxes.scrollbars.clear();

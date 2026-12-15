@@ -1186,7 +1186,7 @@ test('the wide layout never idles below 24 frames while duty idles at one', () =
   const live = oneNode('running', 20);
   const ui = { ...baseUi, motion: true };
   const now = Date.parse('2026-11-10T00:00:05Z');
-  assert.equal(framePacingFps(idle, ui, { now, width: 140 }), 24);
+    assert.equal(framePacingFps(idle, ui, { now, width: 140 }), 24);
   assert.equal(framePacingFps(idle, ui, { now, width: 111 }), 1);
   assert.equal(framePacingFps(idle, ui, { now, width: 70 }), 1);
   assert.equal(framePacingFps(live, ui, { now, width: 140 }), 60);
@@ -1195,7 +1195,7 @@ test('the wide layout never idles below 24 frames while duty idles at one', () =
   assert.equal(framePacingFps(live, ui, { now, width: 140, preferredFps: 10 }), 24);
   assert.equal(framePacingFps(live, ui, { now, width: 70, preferredFps: 10 }), 10);
   // Static modals inherit the wide floor; the pager and --no-motion do not.
-  assert.equal(framePacingFps(idle, { ...ui, help: true }, { now, width: 140 }), 24);
+    assert.equal(framePacingFps(idle, { ...ui, help: true }, { now, width: 140 }), 24);
   assert.equal(framePacingFps(idle, { ...ui, help: true }, { now, width: 70 }), 1);
   assert.equal(framePacingFps(idle, { ...ui, motion: false }, { now, width: 140 }), 1);
   assert.equal(framePacingFps(idle, ui, { now, width: 140, pagerActive: true }), 1);
