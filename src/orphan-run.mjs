@@ -69,7 +69,7 @@ function nodePercentProvenance(task) {
 // A virtual node is display-only: the task id is the node id, the status is the
 // node state, and task evidence is inherited so details and summaries remain
 // truthful without pretending a producer checkpoint emitted the node.
-function virtualNodeForTask(task) {
+export function virtualNodeForTask(task) {
   const node = {
     id: task.id,
     label: task.description ?? task.id,

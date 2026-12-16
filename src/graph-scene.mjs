@@ -4,6 +4,7 @@ import { nodeMatchesFilter } from './cockpit.mjs';
 const UNASSIGNED_KEY = JSON.stringify(['unassigned']);
 const WAITING_ORDER = new Map([['paused', 0], ['blocked', 1], ['scheduled', 2], ['pending', 3], ['unknown', 4]]);
 const sceneCache = new WeakMap();
+const rosterCache = new WeakMap();
 
 function normalizeAgent(value) {
   if (value == null) return '';
@@ -30,7 +31,7 @@ function dateFor(node, terminal) {
 }
 
 function primaryRank(member) {
-  const node = member.node;
+  const node = member.node ?? member.task;
   const state = node?.state ?? node?.status ?? 'unknown';
   if (state === 'running') return [0, -(dateFor(node, false) ?? -Infinity), member.index];
   if (TERMINAL.has(state)) return [1, -(dateFor(node, true) ?? -Infinity), member.index];
@@ -59,7 +60,121 @@ function aggregateState(nodes) {
 }
 
 function memberTaskId(node) {
-  return node.taskId ?? node.task?.id;
+  return node.taskId ?? node.task?.id ?? null;
+}
+
+function effectiveEntity(member) { return member.node ?? member.task; }
+
+function cloneMember(member) {
+  return { ...member, task: member.task ?? member.node?.task };
+}
+
+function cloneStation(station) {
+  return {
+    ...station,
+    label: station.agent,
+    primaryKey: station.primaryNode?.nodeId ?? station.primaryNode?.taskId,
+    members: station.members.map(member => ({ ...cloneMember(member), task: member.task ?? member.node?.task })),
+    triage: { ...station.triage },
+  };
+}
+
+function virtualStations(run) {
+  const nodesByTask = new Map();
+  for (const node of Array.isArray(run?.nodes) ? run.nodes : []) {
+    const id = node.taskId ?? node.task?.id;
+    if (id != null) nodesByTask.set(id, node);
+  }
+  const byKey = new Map();
+  for (const [index, task] of (run?.virtual?.members ?? []).entries()) {
+    const identity = agentIdentity({ agent: task.agent, task });
+    let station = byKey.get(identity.key);
+    if (!station) {
+      station = { key: identity.key, agent: identity.label, members: [], firstIndex: index };
+      byKey.set(identity.key, station);
+    }
+    const node = nodesByTask.get(task.id);
+    station.members.push({ node, nodeId: node?.id ?? null, taskId: task.id, task, index });
+  }
+  const stations = [...byKey.values()].sort((a, b) => {
+    if (a.key === UNASSIGNED_KEY) return 1;
+    if (b.key === UNASSIGNED_KEY) return -1;
+    return a.firstIndex - b.firstIndex;
+  });
+  for (const station of stations) {
+    const entities = station.members.map(effectiveEntity);
+    station.aggregateState = aggregateState(entities);
+    station.primaryNode = station.members.slice().sort(comparePrimary)[0];
+    station.primaryKey = station.primaryNode?.nodeId ?? station.primaryNode?.taskId;
+    station.label = station.agent;
+    station.triage = {
+      failed: entities.filter(entity => isFailedState(entity?.state ?? entity?.status)).length,
+      blocked: entities.filter(entity => isBlockedState(entity?.state ?? entity?.status)).length,
+      running: entities.filter(entity => (entity?.state ?? entity?.status) === 'running').length,
+    };
+    station.inCount = 0; station.outCount = 0; station.internalEdgeCount = 0;
+  }
+  return stations;
+}
+
+export function fullStationRoster(run) {
+  if (!run || typeof run !== 'object') {
+    return { perspective: 'agent', runId: undefined, stations: [], handoffs: [] };
+  }
+  const cached = rosterCache.get(run);
+  if (cached) return cached;
+  const roster = run.virtual?.kind === 'orphans'
+    ? { perspective: 'agent', runId: run.id, stations: virtualStations(run), handoffs: [] }
+    : (() => {
+      const scene = graphScene(run, 'agent');
+      const tasksById = new Map((run.tasks ?? []).map(task => [task.id, task]));
+      return { perspective: 'agent', runId: run.id, stations: scene.stations.map(station => ({ ...cloneStation(station), members: station.members.map(member => ({ ...member, task: member.task ?? tasksById.get(member.taskId) })) })), handoffs: scene.handoffs.map(h => ({ ...h, edges: h.edges.map(e => ({ ...e })) })) };
+    })();
+  rosterCache.set(run, roster);
+  return roster;
+}
+
+function rowKey(runId, member) {
+  return member.nodeId != null ? `node:${runId}:${member.nodeId}` : `task:${member.taskId}`;
+}
+
+function compareLabels(a, b) {
+  const aa = String(a); const bb = String(b);
+  return aa < bb ? -1 : aa > bb ? 1 : 0;
+}
+
+export function stationTaskRows(run, stationKey, {
+  selectedNodeId, selectedTaskId, graphFilter = 'all', criticalIds = new Set(),
+} = {}) {
+  const station = fullStationRoster(run).stations.find(item => item.key === stationKey);
+  if (!station) return [];
+  const tasksById = new Map((run?.tasks ?? []).map(task => [task.id, task]));
+  const rows = station.members.map(member => {
+    const task = member.task ?? member.node?.task ?? tasksById.get(member.taskId);
+    const entity = effectiveEntity(member);
+    const nodeBacked = member.node !== undefined;
+    const matched = graphFilter === 'all' ? true : nodeBacked
+      ? nodeMatchesFilter(member.node, graphFilter, criticalIds)
+      : graphFilter === 'failed' ? isFailedState(task?.status)
+        : graphFilter === 'blocked' ? isBlockedState(task?.status)
+          : graphFilter === 'running' ? task?.status === 'running'
+            : graphFilter === 'critical' ? criticalIds.has(task?.id) : false;
+    return {
+      key: rowKey(run?.id, member), runId: run?.id, nodeId: member.nodeId ?? null,
+      taskId: member.taskId ?? null, stationKey, node: member.node, task,
+      matched, selected: selectedNodeId != null ? member.nodeId === selectedNodeId
+        : selectedTaskId != null ? member.taskId === selectedTaskId : false,
+      primary: rowKey(run?.id, member) === rowKey(run?.id, station.primaryNode ?? {}), _entity: entity,
+    };
+  });
+  return rows.sort((a, b) => {
+    const ar = a._entity?.state ?? a._entity?.status;
+    const br = b._entity?.state ?? b._entity?.status;
+    if ((br === 'running') !== (ar === 'running')) return Number(br === 'running') - Number(ar === 'running');
+    const al = a.task?.description ?? a.node?.label ?? a.node?.id ?? a.taskId;
+    const bl = b.task?.description ?? b.node?.label ?? b.node?.id ?? b.taskId;
+    return compareLabels(al, bl) || compareLabels(a.key, b.key);
+  }).map(({ _entity, ...row }) => row);
 }
 
 export function buildAgentScene(run) {
@@ -72,7 +187,7 @@ export function buildAgentScene(run) {
       station = { key: identity.key, agent: identity.label, members: [], firstIndex: index };
       stationsByKey.set(identity.key, station);
     }
-    station.members.push({ node, nodeId: node.id, taskId: memberTaskId(node), index });
+    station.members.push({ node, nodeId: node.id, taskId: memberTaskId(node), task: node.task, index });
   });
   const stations = [...stationsByKey.values()].sort((a, b) => {
     if (a.key === UNASSIGNED_KEY) return 1;
