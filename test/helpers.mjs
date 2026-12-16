@@ -120,6 +120,16 @@ export function within(promise, ms, message) {
 
 export const withTestTimeout = within;
 
+// One streaming decoder per PTY session so multi-byte UTF-8 split across chunks
+// is not corrupted into U+FFFD; callers flush on child exit to drain the tail.
+export function createUtf8Decoder() {
+  const decoder = new TextDecoder('utf-8');
+  return {
+    decode(chunk) { return decoder.decode(chunk, { stream: true }); },
+    flush() { return decoder.decode(); },
+  };
+}
+
 // Wait for an atomic rename to publish a parseable JSON capture. The file
 // event is the signal; the timeout only bounds a broken child.
 export function waitForJsonFile(path, timeoutMs) {

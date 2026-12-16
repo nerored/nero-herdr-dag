@@ -15,7 +15,7 @@ import { attachFrame, settleScroll } from '../src/view-model.mjs';
 import { PRODUCT_VERSION } from '../src/render-chrome.mjs';
 import { keyboardScrollTarget } from '../src/scroll.mjs';
 import { width as textWidth } from '../src/text.mjs';
-import { baseUi as makeBaseUi, createTestViewer, themeFor, withTestTimeout } from './helpers.mjs';
+import { baseUi as makeBaseUi, createTestViewer, createUtf8Decoder, themeFor, withTestTimeout } from './helpers.mjs';
 import {
   applyFocusRequest, applyHelpScroll, advanceScroll, boundSnapshotInput, chromeActionAt,
   demoSnapshotDue, detailsVerboseAvailable, dutyFocusForKey, failedReadPlaceholder, focusForStructural,
@@ -200,7 +200,19 @@ test('watch mode keeps painting a long CJK run at 54 columns', { timeout: 10_000
   }));
   let output = '';
   let resolveTwoFrames;
+  let flushed = false;
   const twoFrames = new Promise(resolve => { resolveTwoFrames = resolve; });
+  const decoder = createUtf8Decoder();
+  const consume = text => {
+    output += text;
+    if ((output.match(/DAG STUDIO/g) ?? []).length >= 2) resolveTwoFrames();
+  };
+  const flush = () => {
+    if (flushed) return;
+    flushed = true;
+    const tail = decoder.flush();
+    if (tail) consume(tail);
+  };
   const child = Bun.spawn([
     process.execPath, 'src/viewer.mjs', '--state', statePath, '--pane',
     '--no-color', '--fps', '5',
@@ -211,11 +223,11 @@ test('watch mode keeps painting a long CJK run at 54 columns', { timeout: 10_000
       cols: 54,
       rows: 20,
       data(_terminal, chunk) {
-        output += new TextDecoder().decode(chunk);
-        if ((output.match(/DAG STUDIO/g) ?? []).length >= 2) resolveTwoFrames();
+        consume(decoder.decode(chunk));
       },
     },
   });
+  child.exited.then(flush);
   t.after(async () => {
     await stopChild(child);
     rmSync(dir, { recursive: true, force: true });

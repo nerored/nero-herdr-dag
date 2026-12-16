@@ -12,7 +12,7 @@ import { normalizeSnapshot } from '../src/model.mjs';
 import { recordForKey } from '../src/records.mjs';
 import { detailsSubjectKey, diagnosisForSelection, recordForSelection, renderApp } from '../src/render.mjs';
 import { terminalRestoreSequence } from '../src/viewer.mjs';
-import { baseUi as makeBaseUi, makeTaskStore, renderWith, themeFor, waitForJsonFile, within } from './helpers.mjs';
+import { baseUi as makeBaseUi, createUtf8Decoder, makeTaskStore, renderWith, themeFor, waitForJsonFile, within } from './helpers.mjs';
 
 const now = 1_000_000;
 const { palette, theme } = themeFor(0);
@@ -114,7 +114,19 @@ function startViewer(root) {
   const env = { ...process.env, NERO_HERDR_DAG_CONFIG_DIR: join(root, 'config') };
   let output = '';
   let painted;
+  let flushed = false;
   const firstFrame = new Promise(resolve => { painted = resolve; });
+  const decoder = createUtf8Decoder();
+  const consume = text => {
+    output += text;
+    if (output.includes('METRICS')) painted();
+  };
+  const flush = () => {
+    if (flushed) return;
+    flushed = true;
+    const tail = decoder.flush();
+    if (tail) consume(tail);
+  };
   const proc = Bun.spawn([
     process.execPath, 'src/viewer.mjs', '--state', statePath, '--no-color', '--no-motion',
   ], {
@@ -124,11 +136,11 @@ function startViewer(root) {
       cols: 120,
       rows: 40,
       data(_term, chunk) {
-        output += new TextDecoder().decode(chunk);
-        if (output.includes('METRICS')) painted();
+        consume(decoder.decode(chunk));
       },
     },
   });
+  proc.exited.then(flush);
   return { proc, firstFrame, get output() { return output; } };
 }
 
@@ -492,8 +504,21 @@ test('the interactive viewer opens a completed record through the allowlisted pa
   let painted;
   let replyPainted;
   let verbosePressed = false;
+  let flushed = false;
   const firstFrame = new Promise(resolve => { painted = resolve; });
   const replyFrame = new Promise(resolve => { replyPainted = resolve; });
+  const decoder = createUtf8Decoder();
+  const consume = text => {
+    output += text;
+    if (output.includes('METRICS')) painted();
+    if (verbosePressed && output.includes('REPLY')) replyPainted();
+  };
+  const flush = () => {
+    if (flushed) return;
+    flushed = true;
+    const tail = decoder.flush();
+    if (tail) consume(tail);
+  };
   const proc = Bun.spawn([
     process.execPath, 'src/viewer.mjs', '--state', statePath, '--no-color', '--no-motion',
   ], {
@@ -503,12 +528,11 @@ test('the interactive viewer opens a completed record through the allowlisted pa
       cols: 120,
       rows: 40,
       data(_term, chunk) {
-        output += new TextDecoder().decode(chunk);
-        if (output.includes('METRICS')) painted();
-        if (verbosePressed && output.includes('REPLY')) replyPainted();
+        consume(decoder.decode(chunk));
       },
     },
   });
+  proc.exited.then(flush);
   t.after(() => { try { proc.kill('SIGTERM'); } catch {} });
 
   await within(firstFrame, 8000, 'the viewer painted a details frame');

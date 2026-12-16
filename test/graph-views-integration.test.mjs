@@ -17,7 +17,7 @@ import { createTheme, palettes, paletteFor } from '../src/theme.mjs';
 import { width as textWidth } from '../src/text.mjs';
 import { hitTargetAt } from '../src/view-model.mjs';
 import { createViewer } from '../src/viewer.mjs';
-import { baseUi, createTestViewer, themeFor, withTestTimeout } from './helpers.mjs';
+import { baseUi, createTestViewer, createUtf8Decoder, themeFor, withTestTimeout } from './helpers.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const SESSION_ID = 'graph-views-integration-0001';
@@ -725,7 +725,32 @@ function ptyViewer({ cols, rows, args, configDir }) {
   const waiters = new Set();
   let buffer = '';
   let raw = '';
+  let flushed = false;
   const notify = () => { for (const waiter of [...waiters]) waiter(); };
+  const decoder = createUtf8Decoder();
+  const consume = text => {
+    raw += text;
+    buffer += text;
+    let end;
+    while ((end = buffer.indexOf('\x1b[J')) >= 0) {
+      const sequence = buffer.slice(0, end);
+      const start = sequence.lastIndexOf('\x1b[H');
+      if (start >= 0) {
+        const frame = sequence.slice(start + 3)
+          .replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
+          .replace(/\r/g, '');
+        frames.push({ text: frame, at: Date.now() });
+      }
+      buffer = buffer.slice(end + 3);
+    }
+  };
+  const flush = () => {
+    if (flushed) return;
+    flushed = true;
+    const tail = decoder.flush();
+    if (tail) consume(tail);
+    notify();
+  };
   const child = Bun.spawn([
     process.execPath, 'src/viewer.mjs', ...args,
   ], {
@@ -735,25 +760,12 @@ function ptyViewer({ cols, rows, args, configDir }) {
       cols,
       rows,
       data(_terminal, chunk) {
-        const text = new TextDecoder().decode(chunk);
-        raw += text;
-        buffer += text;
-        let end;
-        while ((end = buffer.indexOf('\x1b[J')) >= 0) {
-          const sequence = buffer.slice(0, end);
-          const start = sequence.lastIndexOf('\x1b[H');
-          if (start >= 0) {
-            const frame = sequence.slice(start + 3)
-              .replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '')
-              .replace(/\r/g, '');
-            frames.push({ text: frame, at: Date.now() });
-          }
-          buffer = buffer.slice(end + 3);
-        }
+        consume(decoder.decode(chunk));
         notify();
       },
     },
   });
+  child.exited.then(flush);
   const waitForFrame = ({ after = 0, predicate = () => true, timeoutMs = 5_000, label = 'frame' } = {}) =>
     new Promise((resolve, reject) => {
       let timer;
@@ -806,6 +818,7 @@ function ptyViewer({ cols, rows, args, configDir }) {
           await withTestTimeout(this.exited(child), 2_000, 'PTY viewer SIGKILL').catch(() => undefined);
         }
       }
+      flush();
       return child.exitCode;
     },
   };

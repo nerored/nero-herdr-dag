@@ -19,7 +19,7 @@ import {
   contrastRatio, createTheme, paletteFor, palettes,
 } from '../src/theme.mjs';
 import { width as textWidth } from '../src/text.mjs';
-import { baseUi, createTestViewer, withTestTimeout } from './helpers.mjs';
+import { baseUi, createTestViewer, createUtf8Decoder, withTestTimeout } from './helpers.mjs';
 import {
   FRAME_DIR, FRAME_HEIGHTS, FRAME_LANGUAGES, FRAME_SURFACES, FRAME_WIDTHS, expectedFixtureMatrix,
 } from './frame-fixtures.mjs';
@@ -453,7 +453,32 @@ function ptyViewer({ cols, rows, configDir, args }) {
   const waiters = new Set();
   let buffer = '';
   let raw = '';
+  let flushed = false;
   const notify = () => { for (const waiter of [...waiters]) waiter(); };
+  const decoder = createUtf8Decoder();
+  const consume = text => {
+    raw += text;
+    buffer += text;
+    let end;
+    while ((end = buffer.indexOf('\x1b[J')) >= 0) {
+      const sequence = buffer.slice(0, end);
+      const start = sequence.lastIndexOf('\x1b[H');
+      if (start >= 0) {
+        const frame = sequence.slice(start + 3)
+          .replace(/\x1b\[[0-9;?<>]*[A-Za-z]/g, '')
+          .replace(/\r/g, '');
+        frames.push({ text: frame, at: Date.now() });
+      }
+      buffer = buffer.slice(end + 3);
+    }
+  };
+  const flush = () => {
+    if (flushed) return;
+    flushed = true;
+    const tail = decoder.flush();
+    if (tail) consume(tail);
+    notify();
+  };
   const child = Bun.spawn([
     process.execPath, 'src/viewer.mjs', ...args,
   ], {
@@ -463,25 +488,12 @@ function ptyViewer({ cols, rows, configDir, args }) {
       cols,
       rows,
       data(_terminal, chunk) {
-        const text = new TextDecoder().decode(chunk);
-        raw += text;
-        buffer += text;
-        let end;
-        while ((end = buffer.indexOf('\x1b[J')) >= 0) {
-          const sequence = buffer.slice(0, end);
-          const start = sequence.lastIndexOf('\x1b[H');
-          if (start >= 0) {
-            const frame = sequence.slice(start + 3)
-              .replace(/\x1b\[[0-9;?<>]*[A-Za-z]/g, '')
-              .replace(/\r/g, '');
-            frames.push({ text: frame, at: Date.now() });
-          }
-          buffer = buffer.slice(end + 3);
-        }
+        consume(decoder.decode(chunk));
         notify();
       },
     },
   });
+  child.exited.then(flush);
 
   const waitForFrame = ({ after = 0, predicate = () => true, timeoutMs = 6_000, label = 'frame' } = {}) =>
     new Promise((resolve, reject) => {
@@ -580,10 +592,25 @@ function ptyViewer({ cols, rows, configDir, args }) {
           await withTestTimeout(this.exited(child), 2_000, 'PTY viewer SIGKILL').catch(() => undefined);
         }
       }
+      flush();
       return child.exitCode;
     },
   };
 }
+
+test('stream UTF-8 decoding preserves box-drawing glyphs split across PTY chunks', () => {
+  const decoder = createUtf8Decoder();
+  const expected = '│ ──────────── │';
+  const bytes = new TextEncoder().encode(expected);
+  let decoded = '';
+  for (let index = 0; index < bytes.length; index += 1) {
+    decoded += decoder.decode(bytes.subarray(index, index + 1));
+  }
+  decoded += decoder.flush();
+  assert.equal(decoded, expected);
+  assert.equal(decoded.includes('\uFFFD'), false);
+  assert.equal(textWidth(decoded), textWidth(expected));
+});
 
 async function frozenPair(pty, label) {
   let last = null;
