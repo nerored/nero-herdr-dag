@@ -14,7 +14,7 @@ import {
 import { runSummarySection, runWarningCount } from './render-summary.mjs';
 import { nodeSubject, renderSubjectBody, taskSubject } from './render-subject.mjs';
 import {
-  FOOTER_H, HEADER_H, bindGraphLayout, dashboardLayout, detailsSubjectKey, displayRunName,
+  FOOTER_H, HEADER_H, agentDashboardLayout, bindGraphLayout, dashboardLayout, detailsSubjectKey, displayRunName,
   entityState, fixedSectionRows, isActiveSnapshot, meaningfulReply, navTasks, percentInfo,
   progressCounts, resolveSelection, runColor, runListLayout, scrollOffset, selectionResolution,
   snapshotFreshness, summaryTime, taskListLayout,
@@ -24,6 +24,7 @@ import { criticalNodeIds, filterCounts, focusSubgraph, nodeMatchesFilter } from 
 import { computeLayout, drawGraph, graphLayoutMatches, nodeScrollTarget, spinnerFrame } from './graph.mjs';
 import { graphScene, buildGraphOverlay } from './graph-scene.mjs';
 import { paintStationCell } from './graph-cells.mjs';
+import { renderAgentHistoryRail, renderAgentsWorkspace, renderAgentTasksPanel } from './render-agent.mjs';
 import { statusLabel, t } from './i18n.mjs';
 import {
   activitySummary, elapsedLabel, incoming, isActiveRun, nodeActivity, nodeForTask, nodeMap, outgoing,
@@ -220,18 +221,13 @@ function graphPanel(canvas, rect, snapshot, run, ui, {
     return parts.join(' · ');
   };
   const graphRun = focusSubgraph(run, ui.graphFocus);
-  const perspective = ui.graphPerspective ?? 'task';
+  const perspective = 'task';
   const filter = ui.graphFilter ?? 'all';
   const graphSummary = filter === 'all' ? undefined : runSummary(run, { now: viewNow });
   const criticalIds = filter === 'all' ? undefined : criticalNodeIds(graphSummary);
   const currentRunFoldedStations = ui.foldedStationsByRun?.get(run?.id) ?? new Set();
   const scene = graphRun ? graphScene(graphRun, perspective) : null;
-  const overlay = perspective === 'agent' && scene
-    ? buildGraphOverlay(scene, {
-      selectedNodeId: ui.selectedNodeId, selectedTaskId: ui.selectedTaskId,
-      graphFilter: filter, criticalIds, foldedStations: currentRunFoldedStations,
-    })
-    : null;
+  const overlay = null;
   const filteredIds = new Set((graphRun?.nodes ?? [])
     .filter(node => nodeMatchesFilter(node, filter, criticalIds))
     .map(node => node.id));
@@ -270,12 +266,6 @@ function graphPanel(canvas, rect, snapshot, run, ui, {
     renderEmptyState(canvas, rect.x + 2, rect.y + 2, rect.w - 4, rect.h - 3, snapshot, {
       palette, language, now, freshness,
     });
-    let tabX = rect.x + 2 + textWidth(`${ui.focus === 'graph' ? '▸ ' : ''}${t(language, 'graph')}`) + 1;
-    for (const [key, label] of [['task', t(language, 'graphViewTask')], ['agent', t(language, 'graphViewAgent')]]) {
-      const text = `${key === perspective ? '▸' : ' '}${label}`; const tab = { x: tabX, y: rect.y, w: textWidth(text), h: 1 };
-      canvas.put(tab.x, tab.y, text, { fg: key === perspective ? palette.accent : palette.faint, bg: palette.panel, bold: key === perspective });
-      hitboxes?.graphTabs?.set(key, tab); tabX += tab.w + 1;
-    }
     return { layout: null, scroll: 0, maxScroll: 0, viewportH: 1, nodeRects: new Map(), stationRects: new Map(), contentH: 0, bar: null };
   }
   const graphTitle = `${ui.focus === 'graph' ? '▸ ' : ''}${t(language, 'graph')}`;
@@ -292,13 +282,7 @@ function graphPanel(canvas, rect, snapshot, run, ui, {
     : t(language, 'graphBadgeCounts', {
       nodes: stats.total, running: stats.counts.running ?? 0, done: stats.done, total: stats.total,
     }));
-  const agentBadge = perspective === 'agent'
-    ? t(language, 'graphStationBadge', {
-      stationsLabel: `${scene.stations.length} ${scene.stations.length === 1 ? t(language, 'graphStationUnit') : t(language, 'graphStationUnits')}`,
-      tasksLabel: (() => { const count = new Set(graphRun.nodes.map(node => node.taskId ?? node.task?.id).filter(Boolean)).size; return `${count} ${count === 1 ? t(language, 'graphTaskUnit') : t(language, 'graphTaskUnits')}`; })(),
-      handoffs: scene.handoffs.reduce((total, handoff) => total + handoff.count, 0),
-    })
-    : statsBadge();
+  const agentBadge = statsBadge();
   let layout;
   try {
     layout = !ui.graphFocus && graphLayout && graphLayoutMatches(graphLayout, graphRun, contentW, ui.folded, {
@@ -324,25 +308,9 @@ function graphPanel(canvas, rect, snapshot, run, ui, {
     focused: ui.focus === 'graph',
     badge: graphBadge(agentBadge, layout),
   });
-  const tabY = rect.y;
   const badgeText = graphBadge(agentBadge, layout ?? { fallbackEdges: 0 });
-  const tabStart = rect.x + 2 + textWidth(graphTitle) + 1;
-  const tabTexts = [['task', t(language, 'graphViewTask')], ['agent', t(language, 'graphViewAgent')]].map(([key, label]) => [key, `${key === perspective ? '▸' : ' '}${label}`]);
-  const tabEnd = tabStart + textWidth(tabTexts[0][1]) + 1 + textWidth(tabTexts[1][1]);
-  const badgeMaxW = Math.max(0, rect.x + rect.w - 4 - tabEnd);
+  const badgeMaxW = Math.max(0, rect.w - 8);
   const badgeShown = badgeText.startsWith('⚠') ? `⚠${fit(badgeText.slice(1), Math.max(0, badgeMaxW - 1))}` : fit(badgeText, badgeMaxW);
-  const badgeStart = rect.x + rect.w - 2 - textWidth(` ${badgeShown} `);
-  let tabX = tabStart;
-  for (const [key, text] of tabTexts) {
-    const tab = { x: tabX, y: tabY, w: textWidth(text), h: 1 };
-    if (tab.x + tab.w <= badgeStart) {
-      canvas.put(tab.x, tab.y, text, { fg: key === perspective ? palette.accent : palette.faint, bg: palette.panel, bold: key === perspective });
-      // graphTabs is initialized by renderApp; the panel painter intentionally
-      // does not own interaction state.
-      if (hitboxes?.graphTabs) hitboxes.graphTabs.set(key, tab);
-    }
-    tabX += tab.w + 1;
-  }
   const maxScroll = Math.max(0, layout.height - viewportH);
   const scroll = scrollOffset(ui.graphScroll, maxScroll);
   const offset = layout.height <= viewportH ? Math.floor((viewportH - layout.height) / 2) : -scroll;
@@ -360,20 +328,6 @@ function graphPanel(canvas, rect, snapshot, run, ui, {
     filteredIds,
     clip: viewportClip,
   });
-  if (perspective === 'agent') {
-    for (const box of layout.boxes.values()) {
-      if (box.y + box.h <= clipTop || box.y >= clipBottom) continue;
-      const station = box.station ?? scene.stations.find(item => item.key === box.stationKey);
-      const node = overlay.displayByStation.get(box.stationKey);
-      paintStationCell(graphCanvas, box, station, node, {
-        time, motion, palette, selected: overlay.selectedStationKey === box.stationKey,
-        folded: currentRunFoldedStations.has(box.stationKey), now: viewNow,
-        connected: isActiveSnapshot(snapshot), fresh: isActiveSnapshot(snapshot) && !freshness.stale, language,
-        matchCount: overlay.matchCounts.get(box.stationKey),
-        filtered: (overlay.matchCounts.get(box.stationKey)?.matched ?? 0) === 0,
-      });
-    }
-  }
   if (filter !== 'all') {
     for (const box of layout.boxes.values()) {
       if (box.y + box.h <= clipTop || box.y >= clipBottom) continue;
@@ -394,12 +348,7 @@ function graphPanel(canvas, rect, snapshot, run, ui, {
     const visibleTop = Math.max(innerY, top);
     const visibleBottom = Math.min(innerY + viewportH, bottom);
     if (visibleBottom <= visibleTop) continue;
-    if (perspective === 'agent') {
-      stationRects.set(box.stationKey, {
-        x: contentX + box.x, y: visibleTop, w: box.w, h: visibleBottom - visibleTop,
-        nodeId: overlay.displayByStation.get(box.stationKey)?.id,
-      });
-    } else nodeRects.set(box.node.id, {
+    nodeRects.set(box.node.id, {
       x: contentX + box.x,
       y: visibleTop,
       w: box.w,
@@ -408,9 +357,7 @@ function graphPanel(canvas, rect, snapshot, run, ui, {
   }
   const separatorY = rect.y + rect.h - depsH - 1;
   canvas.hline(rect.x + 1, separatorY, rect.w - 2, { fg: palette.border, bg: palette.panel });
-  const selected = perspective === 'agent'
-    ? graphRun.nodes.find(node => node.id === overlay?.displayByStation?.get(overlay.selectedStationKey)?.id)
-    : run.nodes.find(node => node.id === ui.selectedNodeId);
+  const selected = run.nodes.find(node => node.id === ui.selectedNodeId);
   const names = id => nodeMap(run).get(id)?.label ?? id;
   let dependencyLine = isVirtualRun(run)
     ? [
@@ -790,9 +737,12 @@ export function renderApp(viewOrSnapshot, uiOrOptions, options = {}) {
   const language = ui.language ?? 'en';
   const canvas = new Canvas(width, height, { fg: palette.text, bg: palette.bg });
   canvas.fill(0, 0, width, height, { bg: palette.bg, fg: palette.text });
-  const layout = dashboardLayout(width, height, { sidebar, expanded: ui.expanded === true });
+  const layer = ui.viewLayer === 'dag' ? 'dag' : 'agent';
+  const layout = layer === 'agent' && width >= 112 && ui.expanded !== true
+    ? agentDashboardLayout(width, height, { sidebar, expanded: false })
+    : dashboardLayout(width, height, { sidebar, expanded: ui.expanded === true });
   const hitboxes = {
-    nodes: new Map(), stations: new Map(), graphTabs: new Map(), runs: new Map(), tasks: new Map(),
+    nodes: new Map(), stations: new Map(), runs: new Map(), tasks: new Map(),
     settings: null, settingsOptions: new Map(), helpHint: null,
     selectHint: null, clearHint: null, helpPanel: null,
     context: {},
@@ -807,31 +757,69 @@ export function renderApp(viewOrSnapshot, uiOrOptions, options = {}) {
   // itself keeps growing, matching the frozen elapsed labels in details.
   const viewNow = freshness.stale ? freshness.frozenNow : now;
   const viewMotion = ui.motion !== false && isActiveSnapshot(snapshot) && !freshness.stale;
+  const run = snapshot.runs[clamp(ui.runIndex, 0, Math.max(0, snapshot.runs.length - 1))];
   renderHeader(canvas, width, snapshot, ui, {
     time, now, palette, motion: ui.motion !== false, language, freshness,
   }, hitboxes);
   let taskScroll = null;
-  if (layout.sidebar) {
+  let agentPanel = null;
+  let agentRuns = null;
+  let agentTasks = null;
+  let agentDetailsScroll = null;
+  const agentWide = layer === 'agent' && layout.layout === 'investigation';
+  if (agentWide) {
+    const graphFilter = ui.graphFilter ?? 'all';
+    const graphSummary = graphFilter !== 'all' ? runSummary(run, { now: viewNow }) : undefined;
+    const criticalIds = graphFilter !== 'all' ? criticalNodeIds(graphSummary) : undefined;
+    const filterCountsForGraph = graphFilter !== 'all' ? filterCounts(run?.nodes ?? [], graphSummary) : undefined;
+    const graphRun = focusSubgraph(run, ui.graphFocus);
+    agentRuns = layout.runs
+      ? renderAgentHistoryRail(canvas, layout.runs, snapshot, ui, { time, now, palette, motion: viewMotion, language }, hitboxes)
+      : null;
+    agentPanel = layout.agents
+      ? renderAgentsWorkspace(canvas, layout.agents, snapshot, run, ui, {
+        time, now, viewNow, palette, motion: viewMotion, language, graphLayout, freshness,
+        buffers: frameBuffers, graphRun, graphSummary, criticalIds, filterCounts: filterCountsForGraph,
+      }, hitboxes)
+      : null;
+    agentTasks = layout.taskList
+      ? renderAgentTasksPanel(canvas, layout.taskList, snapshot, run, ui, {
+        time, now: viewNow, palette, motion: viewMotion, language, freshness, criticalIds,
+      })
+      : null;
+    agentDetailsScroll = renderDetails(canvas, layout.details, snapshot, ui, {
+      now, time, motion: viewMotion, palette, language, freshness, buffers: frameBuffers,
+    });
+    taskScroll = { runs: agentRuns, agents: agentPanel, agentTasks, details: agentDetailsScroll };
+  } else if (layout.sidebar) {
     panel(canvas, layout.sidebar, t(language, 'navigation'), { palette });
     taskScroll = renderSidebar(canvas, layout.sidebar, snapshot, ui, { time, now, palette, motion: viewMotion, language }, hitboxes);
   }
-  const run = snapshot.runs[clamp(ui.runIndex, 0, Math.max(0, snapshot.runs.length - 1))];
-  const graph = layout.graph
+  const graph = agentWide
+    ? {
+      layout: agentPanel?.layout ?? null,
+      scroll: agentPanel?.scroll ?? 0,
+      maxScroll: agentPanel?.maxScroll ?? 0,
+      viewportH: agentPanel?.viewportH ?? 0,
+      nodeRects: new Map(),
+      stationRects: agentPanel?.stationRects ?? new Map(),
+      contentH: agentPanel?.contentH ?? 0,
+      bar: null,
+    }
+    : layout.graph
     ? graphPanel(canvas, layout.graph, snapshot, run, ui, {
       time, now, viewNow, palette, motion: viewMotion, language, graphLayout, freshness,
       buffers: frameBuffers, hitboxes,
     })
     : { layout: null, scroll: 0, maxScroll: 0, viewportH: 0, nodeRects: new Map(), stationRects: new Map(), contentH: 0, bar: null };
-  if (ui.graphPerspective === 'agent') {
-    for (const [key, rect] of graph.stationRects ?? []) hitboxes.stations.set(key, rect);
-  } else for (const [id, rect] of graph.nodeRects ?? []) hitboxes.nodes.set(id, rect);
+  for (const [id, rect] of graph.nodeRects ?? []) hitboxes.nodes.set(id, rect);
   const motion = viewMotion;
-  const narrow = layout.layout === 'duty' && layout.details.h >= 12
+  const narrow = !agentWide && layout.layout === 'duty' && layout.details.h >= 12
     ? renderNarrowDuty(canvas, layout.details, snapshot, ui, {
       now, time, motion, palette, language, freshness, buffers: frameBuffers,
     }, hitboxes)
     : null;
-  const detailsScroll = narrow
+  const detailsScroll = agentWide ? agentDetailsScroll : (taskScroll?.details ?? (narrow
     ? narrow.details
     : layout.layout === 'duty'
       ? renderDuty(canvas, layout.details, snapshot, ui, {
@@ -839,7 +827,7 @@ export function renderApp(viewOrSnapshot, uiOrOptions, options = {}) {
       })
       : renderDetails(canvas, layout.details, snapshot, ui, {
         now, time, motion, palette, language, freshness, buffers: frameBuffers,
-      });
+      })));
   renderFooter(canvas, width, height, snapshot, ui, {
     palette, time, now, language, freshness,
   }, hitboxes);
@@ -883,25 +871,57 @@ export function renderApp(viewOrSnapshot, uiOrOptions, options = {}) {
     if (clipped.w > 0 && clipped.h > 0) hitboxes.regions.set(id, clipped);
   };
   if (!ui.settingsMenu && !ui.help && !ui.switcher) {
-    if (layout.graph) addRegion('graph', layout.graph);
-    if (taskScroll?.region) addRegion('tasks', taskScroll.region);
-    if (narrow) {
-      addRegion('runs', narrow.runs.region);
-      addRegion('cells', narrow.cells.region);
-      if (narrow.tasks?.region) addRegion('tasks', narrow.tasks.region);
-      addRegion('details', narrow.detailsRect);
-      if (narrow.runs.bar) hitboxes.scrollbars.set('runs', narrow.runs.bar);
-      if (narrow.cells.bar) hitboxes.scrollbars.set('cells', narrow.cells.bar);
-      if (narrow.tasks?.bar) hitboxes.scrollbars.set('tasks', narrow.tasks.bar);
-    } else {
-      if (taskScroll?.runs?.region) addRegion('runs', taskScroll.runs.region);
+    if (agentWide) {
+      if (layout.runs) addRegion('runs', layout.runs);
+      if (layout.agents) addRegion('agents', layout.agents);
+      if (layout.taskList) addRegion('agentTasks', layout.taskList);
       addRegion('details', layout.details);
+      if (agentRuns?.bar) hitboxes.scrollbars.set('runs', agentRuns.bar);
+      if (agentPanel?.bar) hitboxes.scrollbars.set('agents', agentPanel.bar);
+      if (agentTasks?.bar) hitboxes.scrollbars.set('agentTasks', agentTasks.bar);
+      if (detailsScroll?.bar) hitboxes.scrollbars.set('details', detailsScroll.bar);
+    } else {
+      if (layout.graph && layer !== 'agent') addRegion('graph', layout.graph);
+      if (taskScroll?.region) addRegion('tasks', taskScroll.region);
+      if (narrow) {
+        addRegion('runs', narrow.runs.region);
+        addRegion('cells', narrow.cells.region);
+        if (narrow.tasks?.region) addRegion('tasks', narrow.tasks.region);
+        addRegion('details', narrow.detailsRect);
+        if (narrow.runs.bar) hitboxes.scrollbars.set('runs', narrow.runs.bar);
+        if (narrow.cells.bar) hitboxes.scrollbars.set('cells', narrow.cells.bar);
+        if (narrow.tasks?.bar) hitboxes.scrollbars.set('tasks', narrow.tasks.bar);
+      } else {
+        if (taskScroll?.runs?.region) addRegion('runs', taskScroll.runs.region);
+        addRegion('details', layout.details);
+      }
+      if (graph.bar) hitboxes.scrollbars.set('graph', graph.bar);
+      if (taskScroll?.bar) hitboxes.scrollbars.set('tasks', taskScroll.bar);
+      if (narrow?.tasks?.bar) hitboxes.scrollbars.set('tasks', narrow.tasks.bar);
+      if (detailsScroll?.bar) hitboxes.scrollbars.set('details', detailsScroll.bar);
     }
-    if (graph.bar) hitboxes.scrollbars.set('graph', graph.bar);
-    if (taskScroll?.bar) hitboxes.scrollbars.set('tasks', taskScroll.bar);
-    if (narrow?.tasks?.bar) hitboxes.scrollbars.set('tasks', narrow.tasks.bar);
-    if (detailsScroll.bar) hitboxes.scrollbars.set('details', detailsScroll.bar);
   }
+  const emptyScroll = { viewportH: 0, contentH: 0, offset: 0, maxScroll: 0, bar: null };
+  const agentScrollBucket = agentWide
+    ? {
+      viewportH: agentPanel?.viewportH ?? 0,
+      contentH: agentPanel?.contentH ?? 0,
+      offset: agentPanel?.scroll ?? 0,
+      maxScroll: agentPanel?.maxScroll ?? 0,
+      bar: agentPanel?.bar ?? null,
+      region: agentPanel?.region ?? null,
+    }
+    : emptyScroll;
+  const agentTasksScrollBucket = agentWide
+    ? {
+      viewportH: agentTasks?.viewportH ?? 0,
+      contentH: agentTasks?.contentH ?? 0,
+      offset: agentTasks?.scroll ?? 0,
+      maxScroll: agentTasks?.maxScroll ?? 0,
+      bar: agentTasks?.bar ?? null,
+      region: agentTasks?.region ?? null,
+    }
+    : emptyScroll;
   return {
     canvas,
     text: canvas.toString(theme),
@@ -910,19 +930,31 @@ export function renderApp(viewOrSnapshot, uiOrOptions, options = {}) {
     run,
     selectedNode: run?.nodes.find(node => node.id === ui.selectedNodeId),
     hitboxes,
-    scroll: {
-      graph: {
-        viewportH: graph.viewportH,
-        contentH: graph.contentH ?? 0,
-        offset: graph.scroll,
-        maxScroll: graph.maxScroll,
-        bar: graph.bar ?? null,
+    scroll: agentWide
+      ? {
+        graph: emptyScroll,
+        tasks: emptyScroll,
+        runs: agentRuns ?? emptyScroll,
+        cells: emptyScroll,
+        details: detailsScroll,
+        agents: agentScrollBucket,
+        agentTasks: agentTasksScrollBucket,
+      }
+      : {
+        graph: {
+          viewportH: graph.viewportH,
+          contentH: graph.contentH ?? 0,
+          offset: graph.scroll,
+          maxScroll: graph.maxScroll,
+          bar: graph.bar ?? null,
+        },
+        tasks: narrow?.tasks ?? taskScroll ?? emptyScroll,
+        runs: narrow?.runs ?? taskScroll?.runs ?? emptyScroll,
+        cells: narrow?.cells ?? emptyScroll,
+        details: detailsScroll,
+        agents: emptyScroll,
+        agentTasks: emptyScroll,
       },
-      tasks: narrow?.tasks ?? taskScroll ?? { viewportH: 0, contentH: 0, offset: 0, maxScroll: 0, bar: null },
-      runs: narrow?.runs ?? taskScroll?.runs ?? { viewportH: 0, contentH: 0, offset: 0, maxScroll: 0, bar: null },
-      cells: narrow?.cells ?? { viewportH: 0, contentH: 0, offset: 0, maxScroll: 0, bar: null },
-      details: detailsScroll,
-    },
     detailsKey: detailsSubjectKey(snapshot, ui),
     help: helpInfo,
   };

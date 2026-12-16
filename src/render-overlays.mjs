@@ -16,7 +16,6 @@ import { capturedDisplay, modeName, navTasks, scrollOffset } from './render-view
 export function invalidateOverlayHitboxes(hitboxes, { hints = false } = {}) {
   hitboxes.nodes.clear();
   hitboxes.stations?.clear();
-  hitboxes.graphTabs?.clear();
   hitboxes.runs.clear();
   hitboxes.regions.clear();
   hitboxes.scrollbars.clear();

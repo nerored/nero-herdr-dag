@@ -230,8 +230,9 @@ const makeViewer = async ({ columns = 140, rows = 42 } = {}) => {
     },
   });
   // Follow is exercised by the fresh-run test; the navigation/click tests pin
-  // the subject explicitly.
+  // the subject explicitly. These legacy DAG interactions render the DAG layer.
   viewer.ui.follow = false;
+  viewer.ui.viewLayer = 'dag';
   viewer.writes = written;
   return viewer;
 };

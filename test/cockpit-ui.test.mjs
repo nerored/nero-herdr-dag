@@ -61,9 +61,9 @@ test('the run cockpit exposes attention counts, grouped metrics, and filter chip
 });
 
 test('summary filter keys drive the graph filter line', () => {
-  const failed = render({ graphFilter: 'failed' });
+  const failed = render({ graphFilter: 'failed', viewLayer: 'dag' });
   assert.match(failed.text, /filter: Failed/);
-  const critical = render({ graphFilter: 'critical' });
+  const critical = render({ graphFilter: 'critical', viewLayer: 'dag' });
   assert.match(critical.text, /path: alpha → gamma/);
 });
 
@@ -126,6 +126,7 @@ test('every tour step paints its localized copy as a modal overlay', () => {
 test('task scope and completed collapse shrink the navigation list', () => {
   const node = render({
     runOverview: false, selectedNodeId: 'c', selectedTaskId: 't_c', focus: 'graph',
+    viewLayer: 'dag',
   });
   assert.match(node.text, /TASKS\s+4\s+· run/);
   assert.match(node.text, /✓1/);
@@ -134,20 +135,21 @@ test('task scope and completed collapse shrink the navigation list', () => {
 
   const expanded = render({
     runOverview: false, selectedNodeId: 'c', selectedTaskId: 't_c', focus: 'graph',
-    completedCollapsed: false,
+    completedCollapsed: false, viewLayer: 'dag',
   });
   assert.equal(expanded.hitboxes.tasks.size, 0);
   assert.equal(expanded.scroll.tasks.contentH, 4);
 });
 
 test('graph focus keeps only the selected node and its direct neighbors', () => {
-  const focused = render({ graphFocus: 'c' });
+  const focused = render({ graphFocus: 'c', viewLayer: 'dag' });
   assert.deepEqual([...focused.graph.layout.boxes.keys()].sort(), ['a', 'b', 'c']);
 });
 
 test('node details show a why line when there is room', () => {
   const detail = render({
     runOverview: false, selectedNodeId: 'c', selectedTaskId: 't_c', focus: 'details',
+    viewLayer: 'dag',
   });
   assert.match(detail.text, /why/);
 });

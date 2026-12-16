@@ -28,6 +28,7 @@ const uiDefaults = {
   graphScrollTarget: 0,
   manualScroll: false,
   sidebar: true,
+  viewLayer: 'dag',
   language: 'en',
   fps: 12,
   toasts: [],

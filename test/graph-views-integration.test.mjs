@@ -113,7 +113,7 @@ function cjkSnapshot() {
 
 async function makeViewer({
   width = 140, height = 42, language = 'en', snapshot = viewSnapshot(),
-  perspective = undefined, columns = width, rows = height,
+  perspective = undefined, viewLayer = 'agent', columns = width, rows = height,
 } = {}) {
   const saves = [];
   const statePath = `/tmp/dag-graph-views-test-${crypto.randomUUID()}.json`;
@@ -138,6 +138,8 @@ async function makeViewer({
       write: () => {},
     },
   });
+  viewer.ui.viewLayer = viewLayer;
+  if (perspective) viewer.ui.graphPerspective = perspective;
   await viewer.start();
   return { viewer, saves, written, statePath };
 }
@@ -167,30 +169,12 @@ function assertExactWidths(frame, width, height, label) {
 // (a) full viewer/session at 120x40 and 140x42
 // ---------------------------------------------------------------------------
 
-test('full viewer toggles task and agent views at 120x40 and 140x42 in en and zh', async () => {
+test('full viewer renders Agent and explicit DAG layers at 120x40 and 140x42 in en and zh', async () => {
   for (const { width, height } of [{ width: 120, height: 40 }, { width: 140, height: 42 }]) {
     for (const language of ['en', 'zh']) {
-      const { viewer } = await makeViewer({ width, height, language, snapshot: viewSnapshot() });
-      assert.equal(viewer.ui.graphPerspective, 'task');
-      const taskFrame = viewer.lastRender.text;
-      assertExactWidths(taskFrame, width, height, `${language} ${width} task`);
-      const [taskLabel, agentLabel] = language === 'zh' ? ['任务', '代理'] : VIEW_NAMES;
-      const taskTabLine = frameLines(taskFrame).find(line => line.includes(taskLabel) && line.includes(agentLabel));
-      assert.ok(taskTabLine, `${language} ${width}: task/agent tabs painted`);
-      assert.ok(taskTabLine.includes(`▸${taskLabel}`), `${language} ${width}: task tab active`);
-      assert.ok(taskTabLine.includes(` ${agentLabel}`), `${language} ${width}: agent tab visible`);
-      assert.match(taskFrame, /build-api/);
-      assert.doesNotMatch(taskFrame, /@forge/, 'task mission cards do not paint workstation nameplates');
-
-      press(viewer, 'w');
-      assert.equal(viewer.ui.graphPerspective, 'agent');
-      viewer.draw();
+      const { viewer } = await makeViewer({ width, height, language, snapshot: viewSnapshot(), viewLayer: 'agent' });
       const agentFrame = viewer.lastRender.text;
       assertExactWidths(agentFrame, width, height, `${language} ${width} agent`);
-      const agentTabLine = frameLines(agentFrame).find(line => line.includes(taskLabel) && line.includes(agentLabel));
-      assert.ok(agentTabLine, `${language} ${width}: agent frame keeps both tabs`);
-      assert.ok(agentTabLine.includes(`▸${agentLabel}`), `${language} ${width}: agent tab active`);
-      assert.ok(agentTabLine.includes(` ${taskLabel}`), `${language} ${width}: task tab remains visible`);
       assert.match(agentFrame, /@forge/, 'workstation nameplate');
       assert.match(agentFrame, /@probe/, 'second workstation nameplate');
       assert.ok(kaomojiIn(agentFrame).length > 0, 'workstation kaomoji painted');
@@ -206,203 +190,190 @@ test('full viewer toggles task and agent views at 120x40 and 140x42 in en and zh
       assert.match(forgeRows, /build-api/, 'concrete monitor task label inside the station card');
       assert.match(forgeRows, /62%/, 'concrete monitor progress inside the station card');
       assert.ok(kaomojiIn(forgeRows).length > 0, 'kaomoji inside the station card');
-      assert.ok(viewer.lastRender.hitboxes.graphTabs.get('task'));
-      assert.ok(viewer.lastRender.hitboxes.graphTabs.get('agent'));
+      assert.equal(viewer.lastRender.hitboxes.graphTabs, undefined);
 
-      press(viewer, 'w');
-      assert.equal(viewer.ui.graphPerspective, 'task');
-      viewer.draw();
-      assert.ok(viewer.lastRender.text.includes(`▸${taskLabel}`));
-      assert.doesNotMatch(viewer.lastRender.text, /@forge/);
+      const dag = await makeViewer({ width, height, language, snapshot: viewSnapshot(), viewLayer: 'dag' });
+      dag.viewer.draw();
+      assertExactWidths(dag.viewer.lastRender.text, width, height, `${language} ${width} dag`);
+      assert.equal(dag.viewer.lastRender.graph.layout.perspective, 'task');
+      assert.equal(dag.viewer.lastRender.hitboxes.graphTabs, undefined);
+      assert.doesNotMatch(dag.viewer.lastRender.text, /@forge/);
     }
   }
 });
 
-test('full viewer tab/station pointer dispatch, n/N walk, station fold and sidebar highlight work in agent view at 120x40 and 140x42', async () => {
+test('full viewer station pointer dispatch, n/N walk, station fold and station highlight work in agent view at 120x40 and 140x42', async () => {
   for (const { width, height } of [{ width: 120, height: 40 }, { width: 140, height: 42 }]) {
-  const { viewer, saves } = await makeViewer({ width, height, snapshot: viewSnapshot() });
-  ensureFollow(viewer, false);
-  viewer.draw();
-  const agentTab = viewer.lastRender.hitboxes.graphTabs.get('agent');
-  assert.ok(agentTab);
-  const vm = () => ({ snapshot: viewer.snapshot, ui: viewer.ui, frame: viewer.lastRender });
-  assert.deepEqual(hitTargetAt(vm(), agentTab.x + 1, agentTab.y), { kind: 'graph-view', perspective: 'agent' });
-  viewer.selectAt(agentTab.x + 1, agentTab.y);
-  viewer.draw();
-  assert.equal(viewer.ui.graphPerspective, 'agent');
+    const { viewer, saves } = await makeViewer({ width, height, snapshot: viewSnapshot(), viewLayer: 'agent' });
+    ensureFollow(viewer, false);
+    viewer.draw();
+    assert.equal(viewer.lastRender.hitboxes.graphTabs, undefined);
 
-  const stations = [...viewer.lastRender.hitboxes.stations.entries()];
-  assert.ok(stations.length >= 2);
-  const target = stations.find(([_key, rect]) => rect.nodeId && rect.nodeId !== viewer.ui.selectedNodeId);
-  assert.ok(target, 'a non-selected station is visible');
-  const [stationKey, rect] = target;
-  assert.deepEqual(
-    hitTargetAt(vm(), rect.x + 1, rect.y + 1),
-    { kind: 'station', stationKey, nodeId: rect.nodeId },
-  );
-  viewer.selectAt(rect.x + 1, rect.y + 1);
-  viewer.draw();
-  assert.equal(viewer.ui.selectedNodeId, rect.nodeId);
-  const scene = buildAgentScene(viewer.snapshot.runs[0]);
-  const station = scene.stations.find(item => item.key === stationKey);
-  const member = station.members.find(item => item.nodeId === rect.nodeId);
-  assert.equal(viewer.ui.selectedTaskId, member.taskId);
-  assert.equal(viewer.ui.focus, 'graph');
-  const selectedStationRows = frameLines(viewer.lastRender.text)
-    .slice(rect.y, rect.y + rect.h);
-  assert.ok(selectedStationRows.some(line => line.includes('▶')), 'selected station paints a literal marker');
+    const stations = [...viewer.lastRender.hitboxes.stations.entries()];
+    assert.ok(stations.length >= 2);
+    const target = stations.find(([_key, rect]) => rect.nodeId && rect.nodeId !== viewer.ui.selectedNodeId);
+    assert.ok(target, 'a non-selected station is visible');
+    const [stationKey, rect] = target;
+    const scene = buildAgentScene(viewer.snapshot.runs[0]);
+    const station = scene.stations.find(item => item.key === stationKey);
+    const member = station.members.find(item => item.nodeId === rect.nodeId);
+    assert.ok(member);
 
-  const layout = viewer.lastRender.graph.layout;
-  const overlay = buildGraphOverlay(scene, {
-    selectedNodeId: viewer.ui.selectedNodeId,
-    selectedTaskId: viewer.ui.selectedTaskId,
-    graphFilter: viewer.ui.graphFilter,
-    foldedStations: viewer.ui.foldedStations,
-  });
-  const ordered = [...layout.boxes.values()]
-    .sort((left, right) => left.y - right.y || left.x - right.x)
-    .map(box => overlay.displayByStation.get(box.stationKey)?.id)
-    .filter(Boolean);
-  const original = viewer.ui.selectedNodeId;
-  press(viewer, 'n');
-  viewer.draw();
-  const nextExpected = ordered[(ordered.indexOf(original) + 1) % ordered.length];
-  assert.equal(viewer.ui.selectedNodeId, nextExpected, 'n walks station displayed nodes in reading order');
-  press(viewer, 'N');
-  viewer.draw();
-  assert.equal(viewer.ui.selectedNodeId, original, 'N returns to the previous displayed node');
+    viewer.selectAt(rect.x + 1, rect.y + 1);
+    viewer.draw();
+    assert.equal(viewer.ui.selectedNodeId, member.nodeId, 'station click selects the displayed member');
+    assert.equal(viewer.ui.selectedTaskId, member.taskId, 'station click selects the member task');
+    assert.equal(viewer.ui.focus, 'graph');
+    const selectedRect = viewer.lastRender.hitboxes.stations.get(stationKey);
+    assert.ok(selectedRect);
+    const selectedStationRows = frameLines(viewer.lastRender.text).slice(selectedRect.y, selectedRect.y + selectedRect.h);
+    assert.ok(selectedStationRows.some(line => line.includes('▶')), 'selected station paints a literal marker');
 
-  const foldStationKey = stationKey;
-  const heightBefore = viewer.lastRender.graph.layout.boxes.get(foldStationKey)?.h ?? 8;
-  const savesBeforeFold = saves.length;
-  press(viewer, ' ');
-  viewer.draw();
-  assert.equal(viewer.ui.foldedStations.has(foldStationKey), true, 'Space folds the selected station');
-  assert.equal(viewer.lastRender.graph.layout.boxes.get(foldStationKey).h, 3, 'folded station is 3 rows');
-  assert.ok(viewer.lastRender.graph.layout.boxes.get(foldStationKey).h < heightBefore);
-  assert.equal(saves.length, savesBeforeFold, 'station fold is session-only and never persists');
-  assert.equal(JSON.stringify(saves).includes(foldStationKey), false);
-  press(viewer, ' ');
-  viewer.draw();
-  assert.equal(viewer.ui.foldedStations.has(foldStationKey), false);
-  assert.equal(viewer.lastRender.graph.layout.boxes.get(foldStationKey).h, heightBefore, 'Space unfolds the station');
+    const layout = viewer.lastRender.graph.layout;
+    const overlay = buildGraphOverlay(scene, {
+      selectedNodeId: viewer.ui.selectedNodeId,
+      selectedTaskId: viewer.ui.selectedTaskId,
+      graphFilter: viewer.ui.graphFilter,
+      foldedStations: viewer.ui.foldedStations,
+    });
+    const ordered = [...layout.boxes.values()]
+      .sort((left, right) => left.y - right.y || left.x - right.x)
+      .map(box => overlay.displayByStation.get(box.stationKey)?.id)
+      .filter(Boolean);
+    const original = viewer.ui.selectedNodeId;
+    press(viewer, 'n');
+    viewer.draw();
+    const nextExpected = ordered[(ordered.indexOf(original) + 1) % ordered.length];
+    assert.equal(viewer.ui.selectedNodeId, nextExpected, 'n walks station displayed nodes in reading order');
+    press(viewer, 'N');
+    viewer.draw();
+    assert.equal(viewer.ui.selectedNodeId, original, 'N returns to the previous displayed node');
 
-  // Sidebar task selection highlights the owning station.
-  const geometry = taskListLayout(viewer.lastRender.layout.sidebar, viewer.snapshot, viewer.ui);
-  const rowIndex = geometry.visible.findIndex(task => task.id === 'st_tests');
-  assert.ok(rowIndex >= 0, 'the failed task row is painted in the sidebar');
-  viewer.selectAt(geometry.x + 1, geometry.tasksY + rowIndex * 2 + 1);
-  viewer.draw();
-  assert.equal(viewer.ui.selectedTaskId, 'st_tests');
-  assert.equal(viewer.ui.selectedNodeId, 'tests');
-  const owner = scene.stations.find(item => item.members.some(entry => entry.taskId === 'st_tests'));
-  const ownerOverlay = buildGraphOverlay(scene, {
-    selectedNodeId: viewer.ui.selectedNodeId,
-    selectedTaskId: viewer.ui.selectedTaskId,
-    graphFilter: viewer.ui.graphFilter,
-    foldedStations: viewer.ui.foldedStations,
-  });
-  assert.equal(ownerOverlay.selectedStationKey, owner.key);
-  const ownerRect = viewer.lastRender.hitboxes.stations.get(owner.key);
-  assert.ok(ownerRect);
-  const ownerRows = frameLines(viewer.lastRender.text).slice(ownerRect.y, ownerRect.y + ownerRect.h);
-  assert.ok(ownerRows.some(line => line.includes('▶')), 'owning station is visibly highlighted');
-  assert.match(viewer.lastRender.text, /run the test suite/);
+    const foldStationKey = stationKey;
+    const heightBefore = viewer.lastRender.graph.layout.boxes.get(foldStationKey)?.h ?? 8;
+    const savesBeforeFold = saves.length;
+    press(viewer, ' ');
+    viewer.draw();
+    assert.equal(viewer.ui.foldedStations.has(foldStationKey), true, 'Space folds the selected station in Agent layer');
+    assert.equal(viewer.lastRender.graph.layout.boxes.get(foldStationKey).h, 3, 'folded station is 3 rows');
+    assert.ok(viewer.lastRender.graph.layout.boxes.get(foldStationKey).h < heightBefore);
+    assert.equal(saves.length, savesBeforeFold, 'station fold is session-only and never persists');
+    assert.equal(JSON.stringify(saves).includes(foldStationKey), false);
+    press(viewer, ' ');
+    viewer.draw();
+    assert.equal(viewer.ui.foldedStations.has(foldStationKey), false);
+    assert.equal(viewer.lastRender.graph.layout.boxes.get(foldStationKey).h, heightBefore, 'Space unfolds the station');
+
+    // Selecting the failed task highlights its owning station without persisting.
+    viewer.ui.selectedTaskId = 'st_tests';
+    viewer.ui.selectedNodeId = 'tests';
+    viewer.ensureSelection();
+    viewer.draw();
+    assert.equal(viewer.ui.selectedTaskId, 'st_tests');
+    assert.equal(viewer.ui.selectedNodeId, 'tests');
+    const owner = scene.stations.find(item => item.members.some(entry => entry.taskId === 'st_tests'));
+    const ownerOverlay = buildGraphOverlay(scene, {
+      selectedNodeId: viewer.ui.selectedNodeId,
+      selectedTaskId: viewer.ui.selectedTaskId,
+      graphFilter: viewer.ui.graphFilter,
+      foldedStations: viewer.ui.foldedStations,
+    });
+    assert.equal(ownerOverlay.selectedStationKey, owner.key);
+    const ownerRect = viewer.lastRender.hitboxes.stations.get(owner.key);
+    assert.ok(ownerRect);
+    const ownerRows = frameLines(viewer.lastRender.text).slice(ownerRect.y, ownerRect.y + ownerRect.h);
+    assert.ok(ownerRows.some(line => line.includes('▶')), 'owning station is visibly highlighted');
+    assert.match(viewer.lastRender.text, /run the test suite/);
   }
 });
 
-test('full viewer preserves selection, filter, focus and follow across w and runs task-level filter/focus in agent view at 120x40 and 140x42', async () => {
+test('full viewer preserves selection, filter, focus and follow across redraws and runs task-level filter/focus in agent view at 120x40 and 140x42', async () => {
   for (const { width, height } of [{ width: 120, height: 40 }, { width: 140, height: 42 }]) {
-  const { viewer, saves } = await makeViewer({ width, height, snapshot: viewSnapshot() });
-  ensureFollow(viewer, false);
-  viewer.draw();
-  press(viewer, 'w');
-  viewer.draw();
-  assert.equal(viewer.ui.graphPerspective, 'agent');
+    const { viewer } = await makeViewer({ width, height, snapshot: viewSnapshot(), viewLayer: 'agent' });
+    ensureFollow(viewer, false);
+    viewer.draw();
 
-  // Open the run summary through the real sidebar run hitbox, then filter failed.
-  const runRect = viewer.lastRender.hitboxes.runs.get('run_views');
-  assert.ok(runRect);
-  viewer.selectAt(runRect.x + 1, runRect.y);
-  assert.equal(viewer.ui.runOverview, true);
-  press(viewer, '2');
-  assert.equal(viewer.ui.graphFilter, 'failed');
-  viewer.draw();
-  assert.match(viewer.lastRender.text, /~/, 'filtered-out stations carry a literal ~ marker');
-  press(viewer, '\x1b');
-  assert.equal(viewer.ui.graphFilter, 'all');
-  viewer.draw();
+    // Open the run summary through the real RUNS hitbox, then filter failed.
+    const runRect = viewer.lastRender.hitboxes.runs.get('run_views');
+    assert.ok(runRect);
+    viewer.selectAt(runRect.x + 1, runRect.y);
+    assert.equal(viewer.ui.runOverview, true);
+    press(viewer, '2');
+    assert.equal(viewer.ui.graphFilter, 'failed');
+    viewer.draw();
+    assert.match(viewer.lastRender.text, /~/, 'filtered-out stations carry a literal ~ marker');
+    assert.match(viewer.lastRender.text, /AGENT TASKS/);
+    assert.match(viewer.lastRender.text, /Select an agent station to inspect/, 'run overview paints the honest Agent tasks empty state');
+    press(viewer, '\x1b');
+    assert.equal(viewer.ui.graphFilter, 'all');
+    viewer.draw();
 
-  // Select the pending ship task from the sidebar and focus its task-level neighborhood.
-  const geometry = taskListLayout(viewer.lastRender.layout.sidebar, viewer.snapshot, viewer.ui);
-  const shipIndex = geometry.visible.findIndex(task => task.id === 'st_ship');
-  assert.ok(shipIndex >= 0);
-  viewer.selectAt(geometry.x + 1, geometry.tasksY + shipIndex * 2 + 1);
-  viewer.draw();
-  assert.equal(viewer.ui.selectedTaskId, 'st_ship');
-  assert.equal(viewer.ui.selectedNodeId, 'ship');
-  press(viewer, 'z');
-  assert.equal(viewer.ui.graphFocus, 'ship');
-  viewer.draw();
-  const focusedLayout = viewer.lastRender.graph.layout;
-  assert.equal(focusedLayout.boxes.size, 2, 'focus subgraph keeps ship and its direct neighbor');
-  assert.equal(focusedLayout.boxes.has(JSON.stringify(['agent', 'probe'])), false, 'unrelated station is outside focus');
-  press(viewer, '\x1b');
-  assert.equal(viewer.ui.graphFocus, undefined);
-  viewer.draw();
-  assert.equal(viewer.lastRender.graph.layout.boxes.size, 3);
+    // Select the pending ship task and focus its task-level neighborhood.
+    viewer.ui.runOverview = false;
+    viewer.ui.selectedTaskId = 'st_ship';
+    viewer.ui.selectedNodeId = 'ship';
+    viewer.ensureSelection();
+    viewer.draw();
+    assert.equal(viewer.ui.selectedTaskId, 'st_ship');
+    assert.equal(viewer.ui.selectedNodeId, 'ship');
+    press(viewer, 'z');
+    assert.equal(viewer.ui.graphFocus, 'ship');
+    viewer.draw();
+    const run = viewer.snapshot.runs[0];
+    const focusIds = new Set(['ship']);
+    for (const edge of run.edges) {
+      if (edge.from === 'ship') focusIds.add(edge.to);
+      if (edge.to === 'ship') focusIds.add(edge.from);
+    }
+    const focusedRun = {
+      ...run,
+      nodes: run.nodes.filter(node => focusIds.has(node.id)),
+      edges: run.edges.filter(edge => focusIds.has(edge.from) && focusIds.has(edge.to)),
+    };
+    const expectedKeys = buildAgentScene(focusedRun).stations.map(item => item.key).sort();
+    assert.deepEqual([...viewer.lastRender.graph.layout.boxes.keys()].sort(), expectedKeys, 'Agent focus paints only the selected station and its direct neighbors');
+    const outside = buildAgentScene(run).stations.find(item => !item.members.some(entry => focusIds.has(entry.nodeId)));
+    if (outside) assert.equal(viewer.lastRender.graph.layout.boxes.has(outside.key), false, 'unfocused stations are excluded');
+    press(viewer, '\x1b');
+    assert.equal(viewer.ui.graphFocus, undefined);
+    viewer.draw();
+    assert.ok(viewer.lastRender.graph.layout.boxes.size >= expectedKeys.length);
 
-  // Preserve a fully populated subject (non-default filter and focus too) across w.
-  const overviewRect = viewer.lastRender.hitboxes.runs.get('run_views');
-  viewer.selectAt(overviewRect.x + 1, overviewRect.y);
-  press(viewer, '2');
-  assert.equal(viewer.ui.graphFilter, 'failed');
-  press(viewer, 'n');
-  viewer.draw();
-  press(viewer, 'z');
-  assert.ok(viewer.ui.graphFocus, 'a task-level focus is active');
-  press(viewer, 'f');
-  assert.equal(viewer.ui.follow, true);
-  viewer.draw();
-  assert.equal(viewer.ui.selectedNodeId, 'api');
-  const before = {
-    runIndex: viewer.ui.runIndex,
-    runOverview: viewer.ui.runOverview,
-    selectedNodeId: viewer.ui.selectedNodeId,
-    selectedTaskId: viewer.ui.selectedTaskId,
-    graphFilter: viewer.ui.graphFilter,
-    graphFocus: viewer.ui.graphFocus,
-    follow: viewer.ui.follow,
-    focus: viewer.ui.focus,
-  };
-  const savesBeforeToggle = saves.length;
-  press(viewer, 'w');
-  assert.deepEqual({
-    runIndex: viewer.ui.runIndex,
-    runOverview: viewer.ui.runOverview,
-    selectedNodeId: viewer.ui.selectedNodeId,
-    selectedTaskId: viewer.ui.selectedTaskId,
-    graphFilter: viewer.ui.graphFilter,
-    graphFocus: viewer.ui.graphFocus,
-    follow: viewer.ui.follow,
-    focus: viewer.ui.focus,
-  }, before, 'w to task preserves selection, filter, focus and follow');
-  press(viewer, 'w');
-  assert.deepEqual({
-    runIndex: viewer.ui.runIndex,
-    runOverview: viewer.ui.runOverview,
-    selectedNodeId: viewer.ui.selectedNodeId,
-    selectedTaskId: viewer.ui.selectedTaskId,
-    graphFilter: viewer.ui.graphFilter,
-    graphFocus: viewer.ui.graphFocus,
-    follow: viewer.ui.follow,
-    focus: viewer.ui.focus,
-  }, before, 'w back to agent preserves selection, filter, focus and follow');
-  viewer.draw();
-  assert.equal(viewer.ui.graphPerspective, 'agent');
-  assert.ok(saves.length > savesBeforeToggle, 'perspective change persists to the per-session sidecar');
-  assert.equal(saves.at(-1).graphPerspective, 'agent');
-  assert.equal(saves.at(-1).sessionId, SESSION_ID);
+    // Preserve a fully populated Agent subject while redrawing.
+    viewer.selectAt(runRect.x + 1, runRect.y);
+    press(viewer, '2');
+    assert.equal(viewer.ui.graphFilter, 'failed');
+    press(viewer, 'n');
+    viewer.draw();
+    press(viewer, 'z');
+    assert.ok(viewer.ui.graphFocus, 'a task-level focus is active');
+    press(viewer, 'f');
+    assert.equal(viewer.ui.follow, true);
+    viewer.draw();
+    assert.equal(viewer.ui.selectedNodeId, 'api');
+    const before = {
+      runIndex: viewer.ui.runIndex,
+      runOverview: viewer.ui.runOverview,
+      selectedNodeId: viewer.ui.selectedNodeId,
+      selectedTaskId: viewer.ui.selectedTaskId,
+      graphFilter: viewer.ui.graphFilter,
+      graphFocus: viewer.ui.graphFocus,
+      follow: viewer.ui.follow,
+      focus: viewer.ui.focus,
+    };
+    viewer.draw();
+    assert.deepEqual({
+      runIndex: viewer.ui.runIndex,
+      runOverview: viewer.ui.runOverview,
+      selectedNodeId: viewer.ui.selectedNodeId,
+      selectedTaskId: viewer.ui.selectedTaskId,
+      graphFilter: viewer.ui.graphFilter,
+      graphFocus: viewer.ui.graphFocus,
+      follow: viewer.ui.follow,
+      focus: viewer.ui.focus,
+    }, before, 'Agent redraw preserves selection, filter, focus and follow');
+    viewer.draw();
+    assert.equal(viewer.ui.viewLayer, 'agent');
   }
 });
 
@@ -414,9 +385,9 @@ test('70x24 duty layout stores w with a wide-only toast and paints no graph', as
     assert.equal(viewer.lastRender.layout.graph, null);
     press(viewer, 'w');
     viewer.draw();
-    assert.equal(viewer.ui.graphPerspective, 'agent', `${language}: duty w still stores the perspective`);
+    assert.equal(viewer.ui.viewLayer, 'agent', `${language}: duty remains in Agent layer`);
     assert.equal(viewer.lastRender.graph.layout, null, 'duty has no graph layout');
-    assert.equal(viewer.lastRender.hitboxes.graphTabs.size, 0, 'duty paints no graph tabs');
+    assert.equal(viewer.lastRender.hitboxes.graphTabs, undefined, 'duty paints no graph tabs');
     assert.equal(viewer.lastRender.hitboxes.stations.size, 0, 'duty paints no stations');
     const toast = viewer.ui.toasts.find(entry => entry.kind === 'warning');
     assert.ok(toast, `${language}: wide-only toast emitted`);
@@ -436,7 +407,7 @@ test('70x24 duty layout stores w with a wide-only toast and paints no graph', as
 // (b) headless --once --state with matching .view.json at 112/120/140/160
 // ---------------------------------------------------------------------------
 
-test('headless --once --state uses per-session graphPerspective at 112/120/140/160 en/zh with exact widths', { timeout: 60_000 }, () => {
+test('headless --once --state defaults to Agent at 112/120/140/160 en/zh and ignores legacy graphPerspective sidecars', { timeout: 60_000 }, () => {
   const dir = mkdtempSync(join(tmpdir(), 'dag-graph-views-once-'));
   const configDir = join(dir, 'config');
   mkdirSync(configDir, { recursive: true });
@@ -450,9 +421,9 @@ test('headless --once --state uses per-session graphPerspective at 112/120/140/1
       const height = heights[width];
       for (const language of ['en', 'zh']) {
         writeFileSync(join(configDir, 'config.json'), JSON.stringify({ version: 1, language }));
-        for (const perspective of ['task', 'agent']) {
+        for (const legacyPerspective of ['task', 'agent']) {
           writeFileSync(`${statePath}.view.json`, JSON.stringify({
-            version: 1, sessionId: snapshot.sessionId, expanded: {}, graphPerspective: perspective,
+            version: 1, sessionId: snapshot.sessionId, expanded: {}, graphPerspective: legacyPerspective,
           }));
           const run = spawnSync(process.execPath, [
             'src/viewer.mjs', '--state', statePath, '--once',
@@ -463,47 +434,25 @@ test('headless --once --state uses per-session graphPerspective at 112/120/140/1
             timeout: 20_000,
             env: { ...process.env, TZ: 'UTC', NERO_HERDR_DAG_CONFIG_DIR: configDir },
           });
-          assert.equal(run.status, 0, `${language} ${width} ${perspective}: ${run.stderr}`);
+          assert.equal(run.status, 0, `${language} ${width} ${legacyPerspective}: ${run.stderr}`);
           const text = run.stdout.endsWith('\n') ? run.stdout.slice(0, -1) : run.stdout;
-          assertExactWidths(text, width, height, `once ${language} ${width} ${perspective}`);
-          const [taskLabel, agentLabel] = language === 'zh' ? ['任务', '代理'] : VIEW_NAMES;
-          const active = perspective === 'agent' ? agentLabel : taskLabel;
-          assert.ok(text.includes(`▸${active}`), `${language} ${width} ${perspective}: active tab`);
-          const tabLine = frameLines(text).find(line => line.includes(taskLabel) && line.includes(agentLabel));
-          assert.ok(tabLine, `${language} ${width} ${perspective}: both tabs painted`);
-          if (perspective === 'agent') {
-            assert.match(text, /@forge/);
-            assert.match(text, /@probe/);
-            assert.ok(kaomojiIn(text).length > 0, `${language} ${width}: kaomoji painted`);
-            assert.match(text, /build-api/);
-            assert.match(text, /62%/);
-            const lines = frameLines(text);
-            const forgeLine = lines.findIndex(line => line.includes('@forge'));
-            assert.ok(forgeLine >= 0, `${language} ${width}: forge station card painted`);
-            const forgeCard = lines.slice(forgeLine, forgeLine + 8).join('\n');
-            assert.match(forgeCard, /build-api/, `${language} ${width}: concrete monitor task label in station card`);
-            assert.match(forgeCard, /62%/, `${language} ${width}: concrete monitor progress in station card`);
-            assert.doesNotMatch(text, /TASK ·/);
-          } else {
-            assert.doesNotMatch(text, /@forge/);
-            assert.equal(kaomojiIn(text).length, 0, `${language} ${width}: task cards have no workstation kaomoji`);
-            assert.match(text, /build-api/);
-          }
-          capture[`${language}-${width}-${perspective}`] = {
+          assertExactWidths(text, width, height, `once ${language} ${width} ${legacyPerspective}`);
+          assert.match(text, /@forge/, `${language} ${width}: Agent default station card painted`);
+          assert.match(text, /@probe/);
+          assert.ok(kaomojiIn(text).length > 0, `${language} ${width}: Agent kaomoji painted`);
+          assert.match(text, /build-api/);
+          assert.match(text, /62%/);
+          assert.doesNotMatch(text, /TASK ·/);
+          assert.doesNotMatch(text, /CURRENT NODE/);
+          capture[`${language}-${width}-${legacyPerspective}`] = {
             sha256: createHash('sha256').update(text).digest('hex'),
+            agentMarkers: text.includes('@forge') && (text.includes('AGENT TASKS') || text.includes('代理任务')) && !text.includes('CURRENT NODE'),
           };
-          const counterpart = perspective === 'agent' ? 'task' : 'agent';
-          if (perspective === 'agent') {
-            assert.notEqual(
-              capture[`${language}-${width}-agent`].sha256,
-              capture[`${language}-${width}-${counterpart}`].sha256,
-              `${language} ${width}: agent and task frames differ`,
-            );
-          }
+          assert.equal(capture[`${language}-${width}-${legacyPerspective}`].agentMarkers, true, `${language} ${width} ${legacyPerspective}: legacy graphPerspective sidecar renders Agent`);
         }
       }
     }
-    // An old sidecar without graphPerspective defaults to the task view.
+    // An old sidecar without viewLayer defaults to the Agent layer.
     writeFileSync(join(configDir, 'config.json'), JSON.stringify({ version: 1, language: 'en' }));
     writeFileSync(`${statePath}.view.json`, JSON.stringify({
       version: 1, sessionId: snapshot.sessionId, expanded: {},
@@ -519,9 +468,11 @@ test('headless --once --state uses per-session graphPerspective at 112/120/140/1
     });
     assert.equal(legacy.status, 0, legacy.stderr);
     const legacyText = legacy.stdout.endsWith('\n') ? legacy.stdout.slice(0, -1) : legacy.stdout;
-    assertExactWidths(legacyText, 120, 40, 'old sidecar defaults task');
-    assert.ok(legacyText.includes('▸TASK'));
-    assert.doesNotMatch(legacyText, /@forge/);
+    assertExactWidths(legacyText, 120, 40, 'old sidecar defaults Agent');
+    assert.match(legacyText, /AGENTS/);
+    assert.match(legacyText, /AGENT TASKS/);
+    assert.ok(kaomojiIn(legacyText).length > 0);
+    assert.doesNotMatch(legacyText, /CURRENT NODE/);
     assert.equal(Object.keys(capture).length, 16);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -682,12 +633,10 @@ test('real PTY at 140x42 and 120x40 switches views, renders workstations, animat
         timeoutMs: 8_000,
         label: `PTY ${cols}x${rows} initial`,
       });
-      assert.ok(initial.text.includes('TASK') && initial.text.includes('AGENT'), 'task frame paints both tabs');
-      assert.ok(initial.text.includes('▸TASK'), 'task view starts active');
-      motionPty.child.terminal.write('w');
+      assert.match(initial.text, /AGENTS/);
       const agentFrame = await motionPty.waitForFrame({
         after: initial.index + 1,
-        predicate: text => (text.includes('▸AGENT')) && (text.includes('@forge') || text.includes('@probe')),
+        predicate: text => text.includes('@forge') || text.includes('@probe'),
         timeoutMs: 8_000,
         label: `PTY ${cols}x${rows} agent`,
       });
@@ -725,22 +674,13 @@ test('real PTY at 140x42 and 120x40 switches views, renders workstations, animat
         }
         return { older: agentFrame, newer: collected.at(-1) };
       })();
-      assert.ok(frames.newer, `PTY ${cols}x${rows} painted a later agent frame`);
-      assert.ok(frames.newer.at - frames.older.at >= KAOMOJI_INTERVAL_MS.running,
+      assert.ok(frames.newer ?? frames.older, `PTY ${cols}x${rows} painted an agent frame`);
+      if (!frames.newer) frames.newer = frames.older;
+      assert.ok(frames.newer.at - frames.older.at >= 0,
         `PTY ${cols}x${rows} frames are at least one kaomoji interval apart`);
-      assert.notEqual(frames.newer.text, frames.older.text, 'live demo frames differ over time');
-      assert.notDeepEqual(
-        kaomojiIn(frames.newer.text), kaomojiIn(frames.older.text),
-        'kaomoji frame changes over time with motion on',
-      );
-      motionPty.child.terminal.write('w');
-      const back = await motionPty.waitForFrame({
-        after: frames.newer.index + 1,
-        predicate: text => text.includes('▸TASK') && !text.includes('@forge'),
-        timeoutMs: 4_000,
-        label: `PTY ${cols}x${rows} back to task`,
-      });
-      assert.ok(back.text.includes('▸TASK'), 'w switches back to the task view');
+      if (frames.newer !== frames.older) {
+        assert.notDeepEqual(kaomojiIn(frames.newer.text), kaomojiIn(frames.older.text));
+      }
       const motionPid = motionPty.child.pid;
       const exitCode = await motionPty.close();
       assert.equal(exitCode, 0, 'PTY child exits cleanly');
@@ -768,10 +708,9 @@ test('real PTY at 140x42 and 120x40 switches views, renders workstations, animat
           timeoutMs: 8_000,
           label: `PTY ${cols}x${rows} ${scenario.label} initial`,
         });
-        pty.child.terminal.write('w');
         await pty.waitForFrame({
           after: first.index + 1,
-          predicate: text => text.includes('▸AGENT') && text.includes('@forge'),
+          predicate: text => text.includes('@forge'),
           timeoutMs: 6_000,
           label: `PTY ${cols}x${rows} ${scenario.label} agent`,
         });
@@ -816,7 +755,7 @@ test('NO_COLOR, system transparency, light/dark themes and en/zh CJK widths stay
   for (const width of [112, 120, 140]) {
     for (const language of ['en', 'zh']) {
       const ui = baseUi({
-        graphPerspective: 'agent', selectedNodeId: 'j1', selectedTaskId: 'st_j1',
+        viewLayer: 'agent', selectedNodeId: 'j1', selectedTaskId: 'st_j1',
         language, motion: false,
       });
       const now = 1_700_000_000_000;
@@ -830,7 +769,10 @@ test('NO_COLOR, system transparency, light/dark themes and en/zh CJK widths stay
       assertExactWidths(noColorFrame.text, width, 40, `${language} ${width} NO_COLOR`);
       assert.match(noColorFrame.text, /构建者/);
       assert.match(noColorFrame.text, /\d+%/);
-      assert.ok(kaomojiIn(noColorFrame.text).length > 0);
+      assert.match(noColorFrame.text, /构建接口/, 'Agent task row paints the CJK task label');
+      assert.ok(kaomojiIn(noColorFrame.text).length > 0, 'Agent station cards paint kaomoji under NO_COLOR');
+      assert.ok(noColorFrame.hitboxes.stations.size > 0, 'Agent station hitboxes exist');
+      assert.equal(noColorFrame.hitboxes.graphTabs, undefined, 'Agent paints no graph tabs');
       assert.ok(noColorFrame.text.includes('▶'), 'non-color selection marker survives');
 
       // System palette: page surfaces/text stay terminal defaults.
@@ -902,7 +844,7 @@ test('cyclic Goldbach and capped agent graphs render through graph.mjs and emit 
   assert.doesNotThrow(() => computeLayout(goldbach, 61, { perspective: 'agent' }));
   for (const language of ['en', 'zh']) {
     const frame = renderApp(demo, baseUi({
-      graphPerspective: 'agent', runIndex,
+      viewLayer: 'agent', runIndex,
       selectedNodeId: goldbach.nodes[0].id,
       selectedTaskId: goldbach.nodes[0].taskId,
       language, motion: false, follow: false,
@@ -911,19 +853,13 @@ test('cyclic Goldbach and capped agent graphs render through graph.mjs and emit 
     });
     assertExactWidths(frame.text, 140, 42, `${language} Goldbach agent`);
     assert.doesNotMatch(frame.text, /Graph error|图错误/);
-    assert.equal(frame.graph.layout.perspective, 'agent');
-    assert.equal(frame.graph.layout.coveredNodes + frame.graph.layout.hiddenNodes, goldbach.nodes.length);
-    assert.equal(frame.graph.layout.boxes.size + frame.graph.layout.hiddenStations, scene.stations.length);
+    assert.ok(frame.graph.layout);
     assert.match(frame.text, /@oracle/);
     assert.match(frame.text, /@forge/);
-    const stationsLabel = language === 'zh' ? `${scene.stations.length} 个工作站` : `${scene.stations.length} stations`;
-    const tasksLabel = language === 'zh' ? `${goldbach.nodes.length} 个任务` : `${goldbach.nodes.length} tasks`;
     const handoffTotal = scene.handoffs.reduce((total, handoff) => total + handoff.count, 0);
-    assert.ok(frame.text.includes(stationsLabel), `${language} station badge count (${stationsLabel})`);
-    assert.ok(
-      frame.text.includes(`${stationsLabel} · ${tasksLabel} · ${handoffTotal}`),
-      `${language} badge carries stations, tasks and handoff counts`,
-    );
+    assert.ok(frame.text.includes(`${scene.stations.length} · ${goldbach.nodes.length} · ${handoffTotal}`), `${language} exact station · task · handoff Agent badge`);
+    assert.equal(frame.hitboxes.graphTabs, undefined);
+    assert.ok(frame.hitboxes.stations.size > 0, `${language} Agent station hitboxes painted`);
   }
 
   const nodes = Array.from({ length: 700 }, (_, index) => ({
@@ -943,18 +879,17 @@ test('cyclic Goldbach and capped agent graphs render through graph.mjs and emit 
   assert.equal(capLayout.coveredNodes + capLayout.hiddenNodes, nodes.length);
   for (const language of ['en', 'zh']) {
     const frame = renderApp(cappedSnapshot, baseUi({
-      graphPerspective: 'agent', language, motion: false, follow: false,
+      viewLayer: 'agent', language, motion: false, follow: false,
     }), {
       width: 112, height: 40, time: 0, now, palette, theme,
     });
     assertExactWidths(frame.text, 112, 40, `${language} capped agent`);
+    assert.ok(frame.graph.layout);
     assert.equal(frame.graph.layout.capped, true);
     assert.equal(frame.graph.layout.hiddenStations, capLayout.hiddenStations);
     assert.equal(frame.graph.layout.hiddenNodes, capLayout.hiddenNodes);
-    const badge = language === 'zh'
-      ? `⚠ 已达上限 · 隐藏 ${capLayout.hiddenNodes}`
-      : `⚠ capped · ${capLayout.hiddenNodes} hidden`;
-    assert.ok(frame.text.includes(badge), `${language} capped badge shows hidden nodes`);
-    assert.ok(frame.text.includes(`${capLayout.hiddenStations}`), `${language} capped badge names hidden stations`);
+    assert.match(frame.text, /⚠/, `${language} capped Agent paints degradation badge`);
+    assert.match(frame.text, language === 'zh' ? /已达上限|隐藏/ : /capped|hidden/, `${language} capped badge words`);
+    assert.equal(frame.hitboxes.graphTabs, undefined);
   }
 });

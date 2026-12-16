@@ -235,7 +235,7 @@ test('virtual painted surfaces prove labels, scope, hitboxes, switcher, and Chin
     runIndex: 1, selectedRunId: virtual.id, focus: 'graph', selectedNodeId: 'orphan-a',
     selectedTaskId: 'orphan-a', selectedTaskUnlinked: false, taskScope: 'all',
     follow: false, motion: false, help: false, verbose: false, folded: new Set(),
-    sidebar: true, fps: 10, toasts: [], completedCollapsed: false,
+    sidebar: true, fps: 10, toasts: [], completedCollapsed: false, viewLayer: 'dag',
   };
   for (const [width, height] of [[120, 40], [70, 24]]) {
     const frame = renderApp(snapshot, width < 112 ? { ...baseUi, runsScroll: 1, runIndex: 1 } : baseUi, { width, height, now: 1_000_000, palette, theme });
@@ -285,6 +285,7 @@ test('normal indexed run never paints an appended virtual run', () => {
     runIndex: 0, selectedRunId: 'run_build', focus: 'graph', selectedNodeId: 'api',
     selectedTaskId: 'st_api', selectedTaskUnlinked: false, follow: false, motion: false,
     folded: new Set(), sidebar: true, help: false, verbose: false, toasts: [], language: 'en',
+    viewLayer: 'dag',
   }, { width: 120, height: 40, now: 1_000_000, palette, theme });
   assert.equal(frame.run.id, 'run_build');
   assert.equal(frame.run.virtual, undefined);
@@ -473,6 +474,7 @@ const sessionViewer = async ({ width = 120, height = 40 } = {}) => {
     },
   });
   viewer.ui.follow = false;
+  viewer.ui.viewLayer = 'dag';
   return viewer;
 };
 
@@ -872,6 +874,7 @@ test('a virtual fold attempt never writes a view-side fold key', async () => {
   assert.deepEqual(view.expanded, {}, 'the stale virtual key is purged in memory');
 
   // A real fold still writes, and the persisted object carries no virtual key.
+  session.ui.viewLayer = 'dag';
   session.ui.runIndex = 0;
   session.ui.selectedRunId = 'run_live';
   session.ui.selectedNodeId = 'api';

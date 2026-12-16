@@ -68,6 +68,7 @@ test('selecting the virtual run through right-arrow reveals its wide RUNS row', 
     },
   });
   viewer.ui.follow = false;
+  viewer.ui.viewLayer = 'dag';
   viewer.acceptSnapshot(manyRunsBase(), { silent: true });
   viewer.draw();
   const virtualIndex = viewer.snapshot.runs.findIndex(run => run.virtual?.kind === 'orphans');
@@ -122,6 +123,7 @@ test('a wheel over wide RUNS scrolls RUNS, not the details pane', async () => {
     },
   });
   viewer.ui.follow = false;
+  viewer.ui.viewLayer = 'dag';
   viewer.acceptSnapshot(manyRunsBase(), { silent: true });
   viewer.draw();
   const region = viewer.lastRender.hitboxes.regions.get('runs');

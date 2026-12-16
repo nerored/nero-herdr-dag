@@ -135,7 +135,7 @@ export function toggleFold(vm, { persist } = {}) {
   if (!run || isVirtualRun(run) || vm.ui.focus !== 'graph') return false;
   const nodeId = vm.ui.selectedNodeId;
   if (!nodeId) return false;
-  if (vm.ui.graphPerspective === 'agent') {
+  if ((vm.ui.viewLayer ?? 'agent') === 'agent') {
     const scene = buildAgentScene(run);
     const station = scene.stations.find(item => item.members.some(member => member.nodeId === nodeId));
     if (!station) return false;
@@ -251,15 +251,11 @@ export function hitTargetAt(vm, x, y) {
   const currentRun = id => (vm.snapshot.runs ?? []).find(run => run.id === id);
   const currentTask = id => navTasks(vm.snapshot).some(task => task.id === id);
   const currentNode = (runId, nodeId) => currentRun(runId)?.nodes?.some(node => node.id === nodeId);
-  for (const perspective of ['task', 'agent']) {
-    const tab = hitboxes.graphTabs?.get?.(perspective);
-    if (inside(tab, x, y)) return { kind: 'graph-view', perspective };
-  }
   if (hitboxes.stations) {
     for (const [stationKey, rect] of hitboxes.stations) {
       if (!inside(rect, x, y)) continue;
       const run = currentRun(frame.run?.id);
-      if (!run || ui.graphPerspective !== 'agent') return null;
+      if (!run || ui.viewLayer === 'dag') return null;
       const scene = buildAgentScene(run);
       const station = scene.stations.find(item => item.key === stationKey);
       const node = station?.members.find(member => member.nodeId === rect.nodeId);

@@ -5,10 +5,10 @@
   "language": "en",
   "text": [
     "  DAG STUDIO  v1.0.1      ● LIVE   frame-fixture-0001   captured now  ",
-    "  build pipeline › build-api › st_api · RUNNING                       ",
+    "  build pipeline › build-api › st_api · RUNNING · ↻ 1                 ",
     "──────────────────────────────────────────────────────────────────────",
     "╭─ RUNS ─────────────────────────────────────────────────────────────╮",
-    "│ ▸ ● build pipeline 54%                                            █│",
+    "│ ▸ ● build pipeline 52%                                            █│",
     "╰────────────────────────────────────────────────────────────────────╯",
     "╭─ CELLS · build pipeline ───────────────────────────────────────────╮",
     "│   ✓ intake 100%                                                   █│",
@@ -20,11 +20,11 @@
     "│                                                                    │",
     "│  ● RUNNING   00:02:20  attempt 1                                  █│",
     "│ build-api · api · st_api                                          █│",
-    "│ build pipeline · 1/3 done · 1 running                             ░│",
+    "│ build pipeline · 2/5 done · 1 running                             ░│",
     "│ ██████████████████████████████████████─────────────────────── 62% ░│",
     "│                                                                   ░│",
     "│ error none recorded                                               ░│",
-    "│ coder · provider/model                                            ░│",
+    "│ forge · acme/atlas-code                                           ░│",
     "╰────────────────────────────────────────────────────────────────────╯",
     "──────────────────────────────────────────────────────────────────────",
     " ●run ✓done ×fail ◌wait ? Help m select x clear  z… ● OFF  ⚙ SETTINGS "
@@ -56,7 +56,6 @@
         "h": 1
       }
     },
-    "graphTabs": {},
     "helpHint": {
       "x": 24,
       "y": 23,

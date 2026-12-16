@@ -27,10 +27,11 @@ const options = {
   theme,
 };
 
-function renderPlan(graphFilter) {
+function renderPlan(graphFilter, overrides = {}) {
   return renderApp(snapshot, {
     ...frameUi('plan', 'en'),
     graphFilter,
+    ...overrides,
   }, options);
 }
 
@@ -47,13 +48,13 @@ function renderDetails(graphFilter = 'all') {
 
 test('plan graph filter=all does not compute a graph summary', () => {
   calls.length = 0;
-  renderPlan('all');
+  renderPlan('all', { viewLayer: 'dag' });
   assert.equal(calls.length, 0);
 });
 
 test('filtered plan graph computes exactly one summary', () => {
   calls.length = 0;
-  renderPlan('critical');
+  renderPlan('critical', { viewLayer: 'dag' });
   assert.equal(calls.length, 1);
 });
 

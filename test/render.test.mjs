@@ -14,7 +14,8 @@ import { regionAt } from '../src/scroll.mjs';
 import {
   contrastRatio as themeContrastRatio, createTheme, paletteAt, paletteFor,
 } from '../src/theme.mjs';
-import { width } from '../src/text.mjs';
+import { sparkline, width } from '../src/text.mjs';
+import { withOrphanRun } from '../src/orphan-run.mjs';
 import { invalidateOverlayHitboxes } from '../src/render-overlays.mjs';
 import { kaomojiFrame } from '../src/graph-cells.mjs';
 
@@ -23,11 +24,12 @@ const frameLines = result => result.text.split('\n');
 const snapshot = normalizeSnapshot(new DemoEngine({ now, startOffset: 32_000 }).snapshot(now));
 const palette = paletteAt(0);
 const theme = createTheme({ palette, color: false });
+const themeFor = () => ({ palette, theme });
 const ui = {
   runIndex: 0, focus: 'graph', selectedNodeId: 'api', selectedTaskId: 'st_index',
   follow: false, motion: true, help: false, verbose: false, folded: new Set(),
   graphScroll: 0, graphScrollTarget: 0, manualScroll: false, paletteIndex: 0,
-  sidebar: true, fps: 12, toasts: [],
+  sidebar: true, fps: 12, toasts: [], viewLayer: 'dag',
 };
 
 test('the dashboard fills the requested frame without horizontal overflow', () => {
@@ -84,24 +86,45 @@ test('filtered task cells retain a literal marker without color', () => {
   }
 });
 
-test('agent perspective paints stations, tabs, fresh station hitboxes, and no task node hits', () => {
+test('Agent wide paints stations, fresh station hitboxes, AGENT TASKS, and no graph tabs or task node hits', () => {
   const agent = normalizeSnapshot({ ...snapshot, runs: [{ ...snapshot.runs[0], nodes: [
     { id: 'a', label: 'alpha', state: 'running', agent: 'forge', model: 'acme/code', category: 'builder', percent: 50, task_id: 'st_api', activity: { phase: 'tool', tool: 'bash' } },
     { id: 'b', label: 'beta', state: 'pending', agent: 'reviewer', percent: 0, task_id: 'st_tests' },
   ], edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'a' }] }] });
-  const result = renderApp(agent, { ...ui, graphPerspective: 'agent', selectedNodeId: 'a', graphFilter: 'all', motion: false }, { width: 120, height: 40, now, palette, theme });
-  assert.match(result.text, /forge/);
-  assert.match(result.text, /reviewer/);
-  assert.match(result.text, /TASK/);
-  assert.ok(result.hitboxes.graphTabs.has('agent'));
-  assert.match(result.text, /▸ GRAPH/);
+  const result = renderApp(agent, { ...ui, viewLayer: 'agent', selectedNodeId: 'a', graphFilter: 'all', motion: false }, { width: 120, height: 40, now, palette, theme });
+  assert.match(result.text, /@forge/);
+  assert.match(result.text, /@review/);
+  assert.match(result.text, /AGENT TASKS/);
+  assert.match(result.text, /AGENTS/);
+  assert.doesNotMatch(result.text, /▸ GRAPH/);
+  assert.equal(result.hitboxes.graphTabs, undefined);
   assert.equal(result.hitboxes.nodes.size, 0);
   assert.equal(result.hitboxes.stations.size, 2);
-  assert.deepEqual([...result.hitboxes.graphTabs.keys()], ['task', 'agent']);
-  for (const rect of result.hitboxes.graphTabs.values()) assert.ok(rect.x + rect.w <= 120);
+  assert.equal(result.hitboxes.stations.get(JSON.stringify(['agent', 'forge']))?.nodeId, 'a');
+  assert.equal(result.hitboxes.stations.get(JSON.stringify(['agent', 'reviewer']))?.nodeId, 'b');
+  assert.equal(result.graph.stationRects.size, 2);
   assert.match(result.text, /50%/);
   assert.match(result.text, /⇄/);
   assert.equal(kaomojiFrame({ state: 'running', time: 1000, motion: false }), kaomojiFrame({ state: 'running', time: 0, motion: false }));
+});
+
+test('wide Agent station activity uses injected capture time, not wall clock', () => {
+  const activity = { phase: 'tool', tool: 'bash', since: now - 3000, lastAt: now - 1000 };
+  const snapshot = normalizeSnapshot({ version: 3, mode: 'live', connected: true, updatedAt: new Date(now).toISOString(), runs: [{ id: 'clock-agent', name: 'clock agent', status: 'running', updatedAt: new Date(now).toISOString(), nodes: [{ id: 'n', label: 'job', state: 'running', agent: 'forge', task_id: 't', activity }], edges: [] }], tasks: [{ id: 't', description: 'job', status: 'running', agent: 'forge', activity }] });
+  const result = renderApp(snapshot, { ...ui, viewLayer: 'agent', selectedNodeId: 'n', selectedTaskId: 't', motion: false }, { width: 120, height: 40, now, palette, theme });
+  assert.match(result.text, /bash running 3s/);
+  const shifted = renderApp(snapshot, { ...ui, viewLayer: 'agent', selectedNodeId: 'n', selectedTaskId: 't', motion: false }, { width: 120, height: 40, now: now + 7000, palette, theme });
+  assert.match(shifted.text, /bash running 10s/);
+  assert.doesNotMatch(shifted.text, /714h/);
+});
+
+test('DAG wide graph has no graph tabs or station hitboxes', () => {
+  const result = renderApp(snapshot, { ...ui, viewLayer: 'dag', motion: false }, { width: 120, height: 40, now, palette, theme });
+  assert.equal(result.hitboxes.graphTabs, undefined);
+  assert.equal(result.hitboxes.stations.size, 0);
+  assert.equal(result.hitboxes.nodes.size > 0, true);
+  assert.equal(result.graph.layout.perspective, 'task');
+  assert.doesNotMatch(result.text, /AGENT TASKS|@forge/);
 });
 
 test('same-key agent refresh binds changed station node state and percentage', () => {
@@ -112,43 +135,38 @@ test('same-key agent refresh binds changed station node state and percentage', (
     { ...base.runs[0].nodes[0], state: 'failed', percent: 100, updatedAt: '2026-11-16T12:01:00Z' },
   ] }] });
   const options = { width: 120, height: 40, now, palette, theme, graphLayout: undefined };
-  const first = renderApp(base, { ...ui, graphPerspective: 'agent', motion: false }, options);
-  const second = renderApp(next, { ...ui, graphPerspective: 'agent', motion: false }, { ...options, graphLayout: first.graph.layout });
+  const first = renderApp(base, { ...ui, viewLayer: 'agent', motion: false }, options);
+  const second = renderApp(next, { ...ui, viewLayer: 'agent', motion: false }, { ...options, graphLayout: first.graph.layout });
   assert.match(first.text, /Running/); assert.match(first.text, /27%/);
   assert.match(second.text, /Failed/); assert.match(second.text, /100%/);
   assert.notEqual(second.graph.layout.boxes.get(JSON.stringify(['agent', 'forge']))?.node, first.graph.layout.boxes.get(JSON.stringify(['agent', 'forge']))?.node);
 });
 
 test('overlay invalidation clears agent-only hitboxes', () => {
-  const hitboxes = { nodes: new Map([['n', {}]]), stations: new Map([['s', {}]]), graphTabs: new Map([['agent', {}]]), runs: new Map(), regions: new Map(), scrollbars: new Map(), context: {} };
+  const hitboxes = { nodes: new Map([['n', {}]]), stations: new Map([['s', {}]]), runs: new Map(), regions: new Map(), scrollbars: new Map(), context: {} };
   invalidateOverlayHitboxes(hitboxes);
   assert.equal(hitboxes.stations.size, 0);
-  assert.equal(hitboxes.graphTabs.size, 0);
+  assert.equal(hitboxes.nodes.size, 0);
+  assert.equal(hitboxes.graphTabs, undefined);
 });
 
-test('task and agent tabs are distinct, initialized, and safe without a run', () => {
+test('Agent cockpit is safe without a run and has no perspective tabs', () => {
   for (const language of ['en', 'zh']) for (const width of [112, 120, 140, 160]) {
     const empty = { ...snapshot, runs: [] };
-    const result = renderApp(empty, { ...ui, language, graphPerspective: 'agent', motion: false }, { width, height: 40, now, palette, theme });
-    assert.ok(result.hitboxes.graphTabs instanceof Map);
-    assert.ok(result.hitboxes.stations instanceof Map);
-    const task = result.hitboxes.graphTabs.get('task'); const agent = result.hitboxes.graphTabs.get('agent');
-    assert.ok(task && agent); assert.ok(task.x + task.w <= agent.x);
-    const text = result.text.split('\n')[task.y];
-    assert.notEqual(text.slice(task.x, task.x + task.w), text.slice(agent.x, agent.x + agent.w));
+    const result = renderApp(empty, { ...ui, viewLayer: 'agent', language, motion: false }, { width, height: 40, now, palette, theme });
+    assert.equal(result.hitboxes.graphTabs, undefined);
+    assert.equal(result.hitboxes.stations.size, 0);
   }
 });
 
-test('focused long badge preserves tab separation and badge warning marker', () => {
+test('focused long badge keeps the warning marker in the DAG graph header', () => {
   const warningRun = warningsFixture(Array.from({ length: 8 }, (_, index) => ({ id: `extra-${index}`, label: 'bad', state: 'succeeded' })));
   assert.equal(warningRun.runs[0].warningCount, 9);
   for (const language of ['en', 'zh']) for (const width of [112, 120, 140, 160]) {
-    const result = renderApp(warningRun, { ...ui, language, graphPerspective: 'agent', focus: 'graph', motion: false }, { width, height: 40, now, palette, theme });
-    const task = result.hitboxes.graphTabs.get('task'); const agent = result.hitboxes.graphTabs.get('agent');
-    assert.ok(task && agent);
-    assert.ok(task.x + task.w <= agent.x);
-    assert.match(result.text, /▸/);
-    assert.ok(task.w > 0 && agent.w > 0);
+    const result = renderApp(warningRun, { ...ui, viewLayer: 'dag', language, focus: 'graph', motion: false }, { width, height: 40, now, palette, theme });
+    assert.equal(result.hitboxes.graphTabs, undefined);
+    assert.equal(result.hitboxes.stations.size, 0);
+    assert.match(result.text, /⚠|GRAPH/);
   }
 });
 
@@ -158,14 +176,20 @@ test('agent selection, filtering, and badge units are rendered explicitly', () =
     { id: 'b', label: 'beta', state: 'pending', agent: 'same', percent: 0, task_id: 'shared' },
     { id: 'c', label: 'gamma', state: 'failed', agent: 'other', percent: 100, task_id: 'other' },
   ], edges: [{ from: 'a', to: 'c' }, { from: 'b', to: 'c' }, { from: 'c', to: 'a' }, { from: 'c', to: 'b' }] }] });
-  const result = renderApp(agent, { ...ui, graphPerspective: 'agent', selectedNodeId: 'a', graphFilter: 'failed', motion: false }, { width: 120, height: 40, now, palette, theme });
-  assert.match(result.text, /2 stations · 2 tasks · 4/);
+  const result = renderApp(agent, { ...ui, viewLayer: 'agent', selectedNodeId: 'a', graphFilter: 'failed', motion: false }, { width: 120, height: 40, now, palette, theme });
+  assert.match(result.text, /AGENTS[^\n]*2 · 3 · 4/);
+  const agentsRect = result.layout.agents;
+  assert.match(result.text.split('\n')[agentsRect.y + agentsRect.h - 1].slice(agentsRect.x, agentsRect.x + agentsRect.w), /^╰─+╯$/, 'AGENTS panel keeps an intact bottom border');
+  assert.match(result.text, /AGENT TASKS · @same/);
   assert.match(result.text, /~0\/2 tasks/);
   const selected = [...result.hitboxes.stations.values()].find(rect => rect.nodeId === 'a');
   assert.ok(selected);
   const region = result.text.split('\n').slice(selected.y, selected.y + selected.h).join('\n');
   assert.match(region, /▶/);
   assert.match(region, /╔|╗/);
+  const taskRegion = regionText(result, result.layout.taskList);
+  assert.match(taskRegion, /▸ ~/, 'selected non-matching task row carries literal selected and filter markers under NO_COLOR');
+  assert.equal(result.text.includes('\x1b['), false, 'NO_COLOR frame carries no ANSI');
 });
 
 test('a run todo title is the primary displayed run title', () => {
@@ -1161,7 +1185,7 @@ test('live fresh --no-motion keeps now and live activity while spinner/kaomoji/w
     tasks: [{ id: 'st_live', description: 'live task', status: 'running', activity }],
   });
   const liveUi = {
-    ...ui, graphPerspective: 'agent', graphFilter: 'all',
+    ...ui, viewLayer: 'agent', graphFilter: 'all',
     selectedNodeId: 'live', selectedTaskId: 'st_live', motion: false,
   };
   const options = { width: 120, height: 40, now, palette, theme };
@@ -1175,14 +1199,14 @@ test('live fresh --no-motion keeps now and live activity while spinner/kaomoji/w
   assert.equal(regionSignature(first, rect), regionSignature(later, rect),
     'spinner, kaomoji and border stay frozen under no-motion');
   assert.equal(
-    regionSignature(first, first.layout.graph), regionSignature(later, later.layout.graph),
+    regionSignature(first, first.layout.agents), regionSignature(later, later.layout.agents),
     'wire shimmer stays frozen under no-motion',
   );
   const animatedUi = { ...liveUi, motion: true };
   const animated0 = renderApp(liveSnapshot, animatedUi, { ...options, time: 0 });
   const animated360 = renderApp(liveSnapshot, animatedUi, { ...options, time: 360 });
   assert.notEqual(
-    regionSignature(animated0, animated0.layout.graph), regionSignature(animated360, animated360.layout.graph),
+    regionSignature(animated0, animated0.layout.agents), regionSignature(animated360, animated360.layout.agents),
     'motion on still animates the fresh frame',
   );
 });
@@ -1213,7 +1237,7 @@ test('stale, saved and disconnected agent stations show seen without live activi
   ];
   for (const [label, snapshot] of cases) {
     const result = renderApp(snapshot, {
-      ...ui, graphPerspective: 'agent', graphFilter: 'all',
+      ...ui, viewLayer: 'agent', graphFilter: 'all',
       selectedNodeId: 'live', selectedTaskId: 'st_live', motion: false,
     }, { width: 120, height: 40, time: 0, now, palette, theme });
     const rect = result.hitboxes.stations.get(JSON.stringify(['agent', 'forge']));
@@ -1252,7 +1276,7 @@ test('render surfaces recorded node error and completion age in task and station
     ],
   });
   const taskView = renderApp(snap, {
-    ...ui, sidebar: false, graphPerspective: 'task', graphFilter: 'all', focus: 'graph',
+    ...ui, viewLayer: 'dag', sidebar: false, graphFilter: 'all', focus: 'graph',
     selectedNodeId: 'failed', motion: false,
   }, { width: 140, height: 42, time: 0, now, palette, theme });
   const failedRect = taskView.hitboxes.nodes.get('failed');
@@ -1264,7 +1288,7 @@ test('render surfaces recorded node error and completion age in task and station
   assert.match(doneText, /evidence captured/, 'task card shows completion evidence');
   assert.match(doneText, /2m ago/, 'task card shows recorded completion age');
   const agentView = renderApp(snap, {
-    ...ui, sidebar: false, graphPerspective: 'agent', graphFilter: 'all', selectedNodeId: 'failed', motion: false,
+    ...ui, viewLayer: 'agent', sidebar: false, graphFilter: 'all', selectedNodeId: 'failed', motion: false,
   }, { width: 140, height: 42, time: 0, now, palette, theme });
   const forgeRect = agentView.hitboxes.stations.get(JSON.stringify(['agent', 'forge']));
   assert.ok(forgeRect);
@@ -1299,7 +1323,7 @@ test('folded filtered agent station shows ~ and matched/total without color', ()
   });
   const stationKey = JSON.stringify(['agent', 'forge']);
   const result = renderApp(snap, {
-    ...ui, graphPerspective: 'agent', graphFilter: 'failed',
+    ...ui, viewLayer: 'agent', graphFilter: 'failed',
     selectedNodeId: undefined, motion: false,
     foldedStationsByRun: new Map([['run_fold', new Set([stationKey])]]),
   }, { width: 120, height: 40, time: 0, now, palette, theme });
@@ -1838,4 +1862,239 @@ test('dropped edges render their endpoints and a bounded reason', () => {
   const details = regionText(result, result.layout.details);
   assert.match(details, /WARNINGS 1/);
   assert.match(details, /unknown node · edge kept → ghost dropped/);
+});
+
+test('Agent wide task rows paint dependency counts and subtask progress/failure cues', () => {
+  const rowSnapshot = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'agent-row-cues',
+    updatedAt: iso(now), generatedAt: iso(now),
+    runs: [{
+      id: 'run_row_cues', name: 'row cues', status: 'running',
+      createdAt: iso(now - 10_000), updatedAt: iso(now),
+      nodes: [
+        { id: 'up', label: 'upstream', state: 'completed', agent: 'forge', task_id: 't_up', percent: 100 },
+        { id: 'mid', label: 'middle', state: 'running', agent: 'forge', task_id: 't_mid', percent: 50, model: 'm/x', tokensIn: 10, tokensOut: 2, turns: 2, toolCalls: 1, retries: 1 },
+        { id: 'down', label: 'downstream', state: 'pending', agent: 'other', task_id: 't_down' },
+      ],
+      edges: [{ from: 'up', to: 'mid' }, { from: 'mid', to: 'down' }],
+    }],
+    tasks: [
+      { id: 't_up', description: 'up task', status: 'completed', percent: 100 },
+      { id: 't_mid', description: 'middle task', status: 'running', percent: 50, agent: 'forge', model: 'm/x', tokensIn: 10, tokensOut: 2, turns: 2, toolCalls: 1, retries: 1,
+        children: [{ id: 'c1', description: 'child one', status: 'completed' }, { id: 'c2', description: 'child two', status: 'failed' }] },
+      { id: 't_down', description: 'down task', status: 'pending' },
+    ],
+  });
+  const result = renderApp(rowSnapshot, { ...ui, viewLayer: 'agent', focus: 'agents', runIndex: 0, selectedNodeId: 'mid', selectedTaskId: 't_mid', graphFilter: 'all' }, {
+    width: 140, height: 42, time: 0, now, palette, theme,
+  });
+  const tasks = regionText(result, result.layout.taskList);
+  assert.match(tasks, /middle task/);
+  assert.match(tasks, /←1 →1 · 2\/2 subtasks ×/, 'Agent task rows carry dependency counts and subtask progress/failure cues');
+});
+
+test('Agent wide badge parity surfaces dropped warning count', () => {
+  const snap = warningsFixture();
+  const result = renderApp(snap, { ...ui, viewLayer: 'agent', focus: 'agents', runIndex: 0, selectedNodeId: 'kept', selectedTaskId: 'st_kept' }, {
+    width: 120, height: 40, time: 0, now, palette, theme,
+  });
+  const agents = regionText(result, result.layout.agents);
+  assert.match(agents, /AGENTS/);
+  assert.match(agents, /⚠ 1 dropped/, 'Agent workspace badge carries parity warning count');
+});
+
+test('Agent wide defaults when viewLayer is missing and fits every wide width in en and zh', () => {
+  const { palette, theme } = themeFor(0);
+  const plainUi = { ...ui };
+  delete plainUi.viewLayer;
+  for (const width of [112, 120, 140, 160]) {
+    for (const language of ['en', 'zh']) {
+      const frame = renderApp(snapshot, {
+        ...plainUi, language, focus: 'agents', selectedNodeId: 'api', selectedTaskId: 'st_index', motion: false,
+      }, { width, height: 40, now, palette, theme });
+      assert.equal(frame.layout.layout, 'investigation');
+      assert.equal(frame.hitboxes.graphTabs, undefined);
+      assert.ok(frame.hitboxes.stations.size > 0, `${width} ${language}: Agent stations painted by default`);
+      assert.match(frame.text, language === 'zh' ? /代理/ : /AGENTS/);
+      assert.match(frame.text, language === 'zh' ? /代理任务/ : /AGENT TASKS/);
+      const { runs, agents, taskList, details, body } = frame.layout;
+      assert.ok(runs && agents && taskList && details && body);
+      for (const rect of [runs, agents, taskList, details]) {
+        assert.ok(rect.x >= body.x && rect.y >= body.y, `${width} ${language}: panel starts inside body`);
+        assert.ok(rect.x + rect.w <= body.x + body.w, `${width} ${language}: panel fits width`);
+        assert.ok(rect.y + rect.h <= body.y + body.h, `${width} ${language}: panel fits height`);
+      }
+      assert.ok(runs.x + runs.w < agents.x);
+      assert.ok(agents.x + agents.w < taskList.x);
+      assert.equal(taskList.x, details.x);
+      assert.ok(taskList.y + taskList.h <= details.y);
+      const rows = frameLines(frame);
+      for (const rect of [runs, agents, taskList, details]) {
+        assert.match(rows[rect.y + rect.h - 1].slice(rect.x, rect.x + rect.w), /^╰─+╯$/, `${width} ${language}: panel bottom border intact`);
+      }
+      if (width === 120) {
+        const help = renderApp(snapshot, { ...plainUi, language, focus: 'agents', help: true, motion: false }, { width, height: 40, now, palette, theme });
+        assert.match(help.text, language === 'zh' ? /帮助/ : /HELP/);
+        const paletteFrame = renderApp(snapshot, { ...plainUi, language, palette: true, paletteIndex: 0, motion: false }, { width, height: 40, now, palette, theme });
+        assert.match(paletteFrame.text, /COMMANDS|命令/i);
+      }
+    }
+  }
+});
+
+test('Agent tasks panel honors runOverview, missing stations and empty runs', () => {
+  const { palette, theme } = themeFor(0);
+  for (const width of [140, 160]) {
+    const overview = renderApp(snapshot, {
+      ...ui, viewLayer: 'agent', runOverview: true, selectedNodeId: 'api', selectedTaskId: 'st_index', focus: 'agents', motion: false,
+    }, { width, height: 40, now, palette, theme });
+    const tasks = regionText(overview, overview.layout.taskList);
+    assert.match(tasks, /Select an agent station to inspect/);
+    assert.doesNotMatch(tasks, /AGENT TASKS · @/, 'run overview never shows a station task list');
+  }
+  const empty = normalizeSnapshot({ version: 3, mode: 'live', connected: true, sessionId: 'empty-agent', runs: [], tasks: [] });
+  const frame = renderApp(empty, { ...ui, viewLayer: 'agent', motion: false }, { width: 160, height: 40, now, palette, theme });
+  assert.match(regionText(frame, frame.layout.taskList), /Select an agent station to inspect/);
+});
+
+test('Agent task rows keep derived percent, completion age, waiting copy, done/total and recorded sparkline', () => {
+  const { palette, theme } = themeFor(0);
+  const at = ms => new Date(ms).toISOString();
+  const activity = { phase: 'tool', tool: 'bash', since: now - 3000, lastAt: now - 1000 };
+  const richSnapshot = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'rich-rows', updatedAt: at(now), generatedAt: at(now),
+    runs: [{
+      id: 'run_rich', name: 'rich run', status: 'running', createdAt: at(now - 60_000), updatedAt: at(now),
+      nodes: [
+        { id: 'done', label: 'done job', state: 'completed', agent: 'crew', task_id: 't_done', completedAt: at(now - 120_000) },
+        { id: 'wait', label: 'wait job', state: 'pending', agent: 'crew', task_id: 't_wait', percent: 0 },
+        { id: 'fail', label: 'fail job', state: 'failed', agent: 'crew', task_id: 't_fail', error: 'boom error' },
+        { id: 'run', label: 'run job', state: 'running', agent: 'crew', task_id: 't_run', percent: 40, model: 'm/x', tokensIn: 10, tokensOut: 2, turns: 2, toolCalls: 3, retries: 1, tokenRate: [1, 2, 3, 4], activity },
+      ],
+      edges: [],
+    }],
+    tasks: [
+      { id: 't_done', description: 'done task', status: 'completed', completedAt: at(now - 120_000) },
+      { id: 't_wait', description: 'wait task', status: 'pending', percent: 0 },
+      { id: 't_fail', description: 'fail task', status: 'failed', error: 'boom error' },
+      { id: 't_run', description: 'run task', status: 'running', percent: 40, model: 'm/x', tokensIn: 10, tokensOut: 2, turns: 2, toolCalls: 3, retries: 1, tokenRate: [1, 2, 3, 4], activity,
+        children: [{ id: 'c1', description: 'child one', status: 'completed' }, { id: 'c2', description: 'child two', status: 'pending' }] },
+    ],
+  });
+  const result = renderApp(richSnapshot, {
+    ...ui, viewLayer: 'agent', focus: 'agents', runIndex: 0, selectedNodeId: 'run', selectedTaskId: 't_run', graphFilter: 'all', motion: false,
+  }, { width: 160, height: 100, time: 0, now, palette, theme });
+  const tasks = regionText(result, result.layout.taskList);
+  assert.match(tasks, /100% \(derived from completed status\)/, 'completed task without recorded percent shows derived status label');
+  assert.match(tasks, /evidence captured · 2m ago/, 'completed task row shows completion age');
+  assert.match(tasks, /boom error/, 'failed task row surfaces recorded error');
+  assert.match(tasks, /▶ bash running 3s/, 'fresh running task row shows live activity');
+  assert.match(tasks, /Running 1\/2/, 'status label and done/total fit the progress line');
+  assert.match(tasks, /←0 →0 · 1\/2 subtasks/, 'dependency and subtask cues are painted');
+  const expectedSpark = sparkline([1, 2, 3, 4], 8);
+  assert.ok(tasks.includes(expectedSpark), 'recorded token-rate sparkline is painted');
+  assert.doesNotMatch(tasks, /done task[^◀▸]*▶/);
+  const scrolled = renderApp(richSnapshot, {
+    ...ui, viewLayer: 'agent', focus: 'agents', runIndex: 0, selectedNodeId: 'run', selectedTaskId: 't_run', graphFilter: 'all', motion: false, agentTasksScroll: 1,
+  }, { width: 160, height: 100, time: 0, now, palette, theme });
+  assert.match(regionText(scrolled, scrolled.layout.taskList), /queued/, 'pending task row uses queued waiting copy');
+});
+
+test('saved and disconnected Agent task rows never paint live activity', () => {
+  const { palette, theme } = themeFor(0);
+  const at = ms => new Date(ms).toISOString();
+  const activity = { phase: 'tool', tool: 'bash', since: now - 3000, lastAt: now - 1000 };
+  for (const variant of [{ mode: 'saved', connected: false }, { mode: 'live', connected: false }]) {
+    const snap = normalizeSnapshot({
+      version: 3, mode: variant.mode, connected: variant.connected, sessionId: `saved-${variant.mode}`, generatedAt: at(now - 5000), updatedAt: at(now - 5000),
+      provenance: { origin: 'controller', statePath: '/tmp/herdr-dag/state.json', capturedAt: at(now - 5000) },
+      runs: [{ id: 'run_saved', name: 'saved run', status: 'running', createdAt: at(now - 60_000), updatedAt: at(now - 5000),
+        nodes: [{ id: 'live', label: 'live-job', state: 'running', agent: 'forge', task_id: 'st_live', percent: 50, activity }], edges: [] }],
+      tasks: [{ id: 'st_live', description: 'live task', status: 'running', activity }],
+    });
+    const frame = renderApp(snap, { ...ui, viewLayer: 'agent', focus: 'agents', runIndex: 0, selectedNodeId: 'live', selectedTaskId: 'st_live', motion: false }, { width: 120, height: 40, time: 0, now, palette, theme });
+    const tasks = regionText(frame, frame.layout.taskList);
+    assert.doesNotMatch(tasks, /bash running/, `${variant.mode}/${variant.connected}: saved Agent task row is not live`);
+    assert.match(tasks, /no live activity/i, `${variant.mode}/${variant.connected}: saved Agent task row shows no live activity`);
+    const station = frame.hitboxes.stations.get(JSON.stringify(['agent', 'forge']));
+    assert.ok(station);
+    assert.doesNotMatch(regionText(frame, station), /bash running/, `${variant.mode}/${variant.connected}: station is not live`);
+  }
+});
+
+test('Agent workspace badge parity renders capped, fallback, unrouted, capped-station and virtual badges', () => {
+  const { palette, theme } = themeFor(0);
+  const first = renderApp(snapshot, { ...ui, viewLayer: 'agent', focus: 'agents', selectedNodeId: 'api', selectedTaskId: 'st_index', motion: false }, { width: 140, height: 42, now, palette, theme });
+  const base = first.graph.layout;
+  const stationCount = base.boxes.size + base.hiddenStations;
+  const cappedLayout = { ...base, capped: true, hiddenNodes: 7, coveredNodes: base.coveredNodes - 7 };
+  const cappedStationLayout = { ...base, boxes: new Map([...base.boxes].slice(0, Math.max(0, stationCount - 3))), hiddenStations: 3 };
+  const cases = [
+    [cappedLayout, '⚠ capped · 7 hidden'],
+    [{ ...base, fallbackEdges: 2 }, '⚠ 2 fallback wires'],
+    [{ ...base, unroutedEdges: 5 }, '⚠ 5 unrouted wires'],
+    [cappedStationLayout, '⚠ 3 stations hidden'],
+  ];
+  for (const [layout, badge] of cases) {
+    const frame = renderApp(snapshot, { ...ui, viewLayer: 'agent', focus: 'agents', selectedNodeId: 'api', selectedTaskId: 'st_index', motion: false }, { width: 140, height: 42, now, palette, theme, graphLayout: layout });
+    assert.ok(frame.text.includes(badge), `Agent workspace paints badge ${badge}`);
+  }
+  const zh = renderApp(snapshot, { ...ui, viewLayer: 'agent', language: 'zh', focus: 'agents', selectedNodeId: 'api', selectedTaskId: 'st_index', motion: false }, { width: 140, height: 42, now, palette, theme, graphLayout: cappedLayout });
+  assert.match(zh.text, /⚠ 已达上限 · 隐藏 7/);
+  const tasks = [];
+  for (let index = 0; index < 4096; index += 1) tasks.push({ id: `a${index}`, description: `Task A${index}`, status: 'pending', agent: 'A' });
+  for (let index = 4096; index < 4100; index += 1) tasks.push({ id: `b${index}`, description: `PostCap B${index}`, status: 'pending', agent: 'B' });
+  const projected = withOrphanRun(normalizeSnapshot({ version: 3, mode: 'live', connected: true, sessionId: 'virtual-paint', runs: [], tasks }));
+  const virtualFrame = renderApp(projected, {
+    ...ui, viewLayer: 'agent', focus: 'agents', runIndex: 0, selectedNodeId: undefined, selectedTaskId: 'b4097', motion: false,
+  }, { width: 160, height: 60, now, palette, theme });
+  assert.match(virtualFrame.text, /4096\/4100/, 'virtual station badge reports nodes/members');
+  assert.match(virtualFrame.text, /o4/, 'virtual station badge reports omitted post-cap count');
+  const virtualLayout = virtualFrame.graph.layout;
+  const hiddenVirtual = { ...virtualLayout, hiddenNodes: 5, coveredNodes: virtualLayout.coveredNodes - 5 };
+  const hiddenFrame = renderApp(projected, {
+    ...ui, viewLayer: 'agent', focus: 'agents', runIndex: 0, selectedNodeId: undefined, selectedTaskId: 'b4097', motion: false,
+  }, { width: 160, height: 60, now, palette, theme, graphLayout: hiddenVirtual });
+  assert.match(hiddenFrame.text, /h5/, 'virtual station badge reports hidden layout nodes');
+  const painted = regionText(virtualFrame, virtualFrame.layout.taskList);
+  assert.match(painted, /PostCap B4096/, 'post-4096 virtual station task rows paint when selected');
+  assert.match(painted, /PostCap B4098/);
+});
+
+test('Agent wide returns separate agents and agentTasks scroll buckets with zero graph and tasks', () => {
+  const result = renderApp(snapshot, { ...ui, viewLayer: 'agent', focus: 'agents', selectedNodeId: 'api', selectedTaskId: 'st_index', motion: false }, { width: 120, height: 40, now, palette, theme });
+  const empty = { viewportH: 0, contentH: 0, offset: 0, maxScroll: 0, bar: null };
+  assert.deepEqual(result.scroll.graph, empty);
+  assert.deepEqual(result.scroll.tasks, empty);
+  assert.equal(typeof result.scroll.agents.viewportH, 'number');
+  assert.equal(typeof result.scroll.agentTasks.viewportH, 'number');
+  assert.notEqual(result.layout.sidebar, result.layout.runs, 'Agent layout is not mutated to alias sidebar to runs');
+  assert.notEqual(result.layout.graph, result.layout.agents, 'Agent layout is not mutated to alias graph to agents');
+  assert.equal(result.graph.bar, null, 'Agent graph return never aliases the agents scrollbar');
+  assert.equal(result.hitboxes.scrollbars.has('graph'), false, 'Agent scrollbars never alias agents as graph');
+  assert.equal([...result.hitboxes.scrollbars.keys()].every(key => ['runs', 'agents', 'agentTasks', 'details'].includes(key)), true);
+});
+
+test('Agent workspace preserves filter fade for non-matching stations', () => {
+  const { palette, theme } = themeFor(0);
+  const filtered = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'agent-fade', runs: [{ id: 'run_fade', name: 'fade', status: 'running', nodes: [
+      { id: 'ok', label: 'ok', state: 'running', agent: 'keep', task_id: 't_ok' },
+      { id: 'bad', label: 'bad', state: 'failed', agent: 'drop', task_id: 't_bad' },
+    ], edges: [] }], tasks: [{ id: 't_ok', description: 'ok task', status: 'running' }, { id: 't_bad', description: 'bad task', status: 'failed' }],
+  });
+  const all = renderApp(filtered, { ...ui, viewLayer: 'agent', focus: 'agents', runIndex: 0, graphFilter: 'all', motion: false }, { width: 120, height: 40, now, palette, theme });
+  const fail = renderApp(filtered, { ...ui, viewLayer: 'agent', focus: 'agents', runIndex: 0, graphFilter: 'failed', motion: false }, { width: 120, height: 40, now, palette, theme });
+  const keepKey = JSON.stringify(['agent', 'keep']);
+  const rect = fail.hitboxes.stations.get(keepKey);
+  assert.ok(rect, 'filtered-out station still has a hitbox');
+  const changed = [];
+  for (let y = rect.y; y < rect.y + rect.h; y += 1) {
+    for (let x = rect.x; x < rect.x + rect.w; x += 1) {
+      const before = all.canvas.cell(x, y);
+      const after = fail.canvas.cell(x, y);
+      if (before && after && (before.fg !== after.fg || before.bg !== after.bg || before.flags !== after.flags)) changed.push([x, y]);
+    }
+  }
+  assert.ok(changed.length > 0, 'non-matching station cells are faded under a non-all filter');
 });

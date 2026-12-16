@@ -88,18 +88,19 @@ test('the comparator reports the first differing row, column, and hitboxes at th
 test('the comparator reports the first shifted hitbox key at its row and column', () => {
   const result = renderFixtureFrame('details', 'en', 120, 40);
   const fixture = serializeFrame(result, { surface: 'details', language: 'en', width: 120, height: 40 });
-  const api = fixture.hitboxes.nodes.api;
-  assert.ok(api, 'the graph node hitbox is painted');
+  const stationKey = JSON.stringify(['unassigned']);
+  const station = fixture.hitboxes.stations[stationKey];
+  assert.ok(station, 'the Agent station hitbox is painted');
 
   const mutated = structuredClone(fixture);
-  mutated.hitboxes.nodes.api.x += 1;
+  mutated.hitboxes.stations[stationKey].x += 1;
   const diff = compareFrame(mutated, result);
   assert.ok(diff, 'a one-cell hitbox shift must fail the comparison');
   assert.equal(diff.text, null, 'the painted text itself still matches');
-  assert.equal(diff.hitbox.key, 'nodes.api', 'first differing hitbox key');
-  assert.equal(diff.hitbox.row, api.y, 'reported hitbox row');
-  assert.equal(diff.hitbox.column, api.x, 'reported hitbox column');
-  assert.match(formatFrameDiff('details.120x40.en.json', diff), /hitbox "nodes\.api"/);
+  assert.equal(diff.hitbox.key, `stations.${stationKey}`, 'first differing hitbox key is the exact Agent station');
+  assert.equal(diff.hitbox.row, station.y, 'reported hitbox row');
+  assert.equal(diff.hitbox.column, station.x, 'reported hitbox column');
+  assert.match(formatFrameDiff('details.120x40.en.json', diff), /hitbox "stations\./);
 });
 
 test('a missing fixture is not silently skipped', () => {

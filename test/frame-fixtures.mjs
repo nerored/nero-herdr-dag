@@ -19,7 +19,7 @@ export const FIXED_TIME = 0;
 
 export const FRAME_WIDTHS = [54, 70, 90, 111, 120];
 export const FRAME_LANGUAGES = ['en', 'zh'];
-export const FRAME_SURFACES = ['details', 'help', 'palette', 'switcher', 'settings', 'tour', 'plan', 'agent'];
+export const FRAME_SURFACES = ['details', 'help', 'palette', 'switcher', 'settings', 'tour', 'plan', 'agent', 'dag'];
 
 // The representative height per width follows the existing suite: 54x42 is
 // the narrow duty QA size, 70x24 the short duty size, and 120x40 the wide
@@ -115,8 +115,10 @@ export function agentFrameSnapshot() {
     ...snapshot.runs[0],
     nodes: [
       { ...snapshot.runs[0].nodes[0], agent: 'forge', task_id: 'st_intake', model: undefined },
-      { ...snapshot.runs[0].nodes[1], agent: 'coder', task_id: 'st_api', model: 'provider/model', category: 'builder' },
+      { ...snapshot.runs[0].nodes[1], agent: 'forge', task_id: 'st_api', model: 'acme/atlas-code', category: 'builder' },
       { ...snapshot.runs[0].nodes[2], agent: 'reviewer', task_id: 'st_tests', model: undefined },
+      { id: 'ux', label: 'ux', state: 'pending', agent: 'forge', task_id: 'st_ux', percent: 0 },
+      { id: 'ship', label: 'ship', state: 'completed', agent: 'forge', task_id: 'st_ship', percent: 100 },
     ],
     edges: [
       { from: 'intake', to: 'api' }, { from: 'api', to: 'tests' },
@@ -125,8 +127,12 @@ export function agentFrameSnapshot() {
   };
   snapshot.tasks = snapshot.tasks.filter(task => !['st_api', 'st_tests'].includes(task.id));
   snapshot.tasks.push(
-    { id: 'st_api', description: 'build the HTTP API', status: 'running', percent: 62, agent: 'forge', model: 'acme/atlas-code' },
+    { id: 'st_api', description: 'build the HTTP API', status: 'running', percent: 62, agent: 'forge', model: 'acme/atlas-code',
+      tokensIn: 12_345, tokensOut: 6_789, turns: 3, toolCalls: 7, retries: 1, tokenRate: [18, 24, 31, 42],
+      children: [{ id: 'child_route', description: 'route requests', status: 'completed' }, { id: 'child_validate', description: 'validate payload', status: 'running' }] },
     { id: 'st_tests', description: 'run the test suite', status: 'pending', agent: 'reviewer' },
+    { id: 'st_ux', description: 'polish the UI', status: 'pending', agent: 'forge' },
+    { id: 'st_ship', description: 'ship the build', status: 'completed', agent: 'forge' },
   );
   return normalizeSnapshot(snapshot);
 }
@@ -144,11 +150,16 @@ const surfaceUi = {
   settings: { settingsMenu: true, settingsIndex: 1 },
   tour: { tour: 3 },
   plan: { focus: 'tasks', lastFocus: 'tasks', selectedNodeId: undefined, selectedTaskId: 'st_plan' },
-  agent: { focus: 'graph', graphPerspective: 'agent', selectedNodeId: 'api', selectedTaskId: 'st_api' },
+  agent: { viewLayer: 'agent', focus: 'agents', selectedNodeId: 'api', selectedTaskId: 'st_api' },
+  dag: { viewLayer: 'dag', focus: 'graph', graphPerspective: 'task', selectedNodeId: 'api', selectedTaskId: 'st_api' },
 };
 
 export function frameUi(surface, language) {
-  return baseUi({ motion: false, language, ...surfaceUi[surface] });
+  const ui = baseUi({ motion: false, language, ...surfaceUi[surface] });
+  if (surface === 'dag') ui.viewLayer = 'dag';
+  else if (surface === 'agent') ui.viewLayer = 'agent';
+  else delete ui.viewLayer;
+  return ui;
 }
 
 export function renderFixtureFrame(surface, language, width, height = FRAME_HEIGHTS[width]) {

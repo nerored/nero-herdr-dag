@@ -329,22 +329,23 @@ test('w in duty and expanded layouts stores perspective and toasts wide-only wit
   }
 });
 
-test('border-row TASK/AGENT tabs and station boxes dispatch through pointer hit resolution', () => {
+test('wide layers paint no TASK/AGENT tabs while DAG nodes and Agent stations dispatch pointer hits', () => {
   const snapshot = graphSnapshot();
   const { palette, theme } = themeFor(0);
   const options = { width: 120, height: 40, time: 0, now: Date.UTC(2026, 10, 16, 12, 0, 0), palette, theme };
-  const taskUi = baseUi({ graphPerspective: 'task', selectedNodeId: 'n1', selectedTaskId: 't1' });
-  const taskFrame = renderApp(snapshot, taskUi, options);
-  for (const perspective of ['task', 'agent']) {
-    const rect = taskFrame.hitboxes.graphTabs.get(perspective);
-    assert.ok(rect, `${perspective} tab is painted`);
-    const clicked = harness({ snapshot, frame: taskFrame, ui: taskUi });
-    clicked.input.selectAt(rect.x, rect.y);
-    assert.deepEqual(clicked.calls.find(([kind]) => kind === 'setPerspective'), ['setPerspective', perspective]);
-  }
+  const dagUi = baseUi({ viewLayer: 'dag', graphPerspective: 'agent', selectedNodeId: 'n1', selectedTaskId: 't1' });
+  const dagFrame = renderApp(snapshot, dagUi, options);
+  assert.equal(dagFrame.hitboxes.graphTabs, undefined, 'wide DAG paints no TASK/AGENT tabs');
+  assert.equal(dagFrame.hitboxes.stations.size, 0, 'wide DAG ignores graphPerspective');
+  const nodeRect = dagFrame.hitboxes.nodes.get('n1');
+  assert.ok(nodeRect, 'a wide DAG node hitbox is painted');
+  const dagClicked = harness({ snapshot, frame: dagFrame, ui: dagUi });
+  dagClicked.input.selectAt(nodeRect.x, nodeRect.y);
+  assert.deepEqual(dagClicked.calls.find(([kind]) => kind === 'node'), ['node', 'n1']);
 
-  const agentUi = baseUi({ graphPerspective: 'agent', selectedNodeId: 'n1', selectedTaskId: 't1' });
+  const agentUi = baseUi({ viewLayer: 'agent', selectedNodeId: 'n1', selectedTaskId: 't1' });
   const agentFrame = renderApp(snapshot, agentUi, options);
+  assert.equal(agentFrame.hitboxes.graphTabs, undefined, 'wide Agent paints no TASK/AGENT tabs');
   const stationRect = [...agentFrame.hitboxes.stations.values()].find(rect => rect.nodeId);
   assert.ok(stationRect, 'an agent station hitbox is painted');
   const clicked = harness({ snapshot, frame: agentFrame, ui: agentUi });

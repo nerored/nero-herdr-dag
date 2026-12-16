@@ -998,6 +998,7 @@ test('view preferences never load or save under the pending placeholder session'
   assert.equal(result.kind, 'ok');
   assert.deepEqual(loads, ['session-one']);
 
+  viewer.ui.viewLayer = 'dag';
   viewer.handleKey(' ');
   await viewer.flushPendingWrites();
   assert.equal(saves.length, 1);

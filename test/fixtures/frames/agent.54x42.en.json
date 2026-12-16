@@ -8,7 +8,7 @@
     "  build pipeline › build-api › st_api · RUNNING       ",
     "──────────────────────────────────────────────────────",
     "╭─ RUNS ─────────────────────────────────────────────╮",
-    "│ ▸ ● build pipeline 54%                             │",
+    "│ ▸ ● build pipeline 52%                             │",
     "│   ✓ docs refresh 100%                              │",
     "│                                                    │",
     "│                                                    │",
@@ -18,8 +18,8 @@
     "│   ✓ intake 100%                                    │",
     "│ ▸ ● build-api 62%                                  │",
     "│   ○ test-suite 0%                                  │",
-    "│                                                    │",
-    "│                                                    │",
+    "│   ○ ux 0%                                          │",
+    "│   ✓ ship 100%                                      │",
     "╰────────────────────────────────────────────────────╯",
     "╭─ TASKS ────────────────────────────────────────────╮",
     "│   ● Execute plan todo 13 40%                       │",
@@ -30,17 +30,17 @@
     "│                                                    │",
     "│  ● RUNNING   00:02:20  attempt 1                  █│",
     "│ build-api · api · st_api                          █│",
-    "│ build pipeline · 1/3 done · 1 running             █│",
+    "│ build pipeline · 2/5 done · 1 running             █│",
     "│ ████████████████████████████───────────────── 62% █│",
     "│                                                   █│",
     "│ error none recorded                               █│",
-    "│ coder · provider/model                            █│",
+    "│ forge · acme/atlas-code                           █│",
     "│ e details · v switch · s settings · ? help        █│",
     "│ METRICS ──────────────────────────────────────────█│",
     "│ tokens     12.3k in / 6.8k out                    █│",
-    "│ TOKEN RATE ▁▁▁▁▁▁▁▁▁▁▁▁▄▅▆█ (history)  peak 42/s  █│",
-    "│ retries    failed turns not recorded              █│",
-    "│ turns      — · tools —                            ░│",
+    "│ TOKEN RATE ▁▁▁▁▁▁▁▁▁▁▁▁▄▅▆█ (history)  peak 42/s  ░│",
+    "│ retries    failed turns not recorded              ░│",
+    "│ turns      3 · tools 7                            ░│",
     "│ CONNECTIONS ──────────────────────────────────────░│",
     "│ in  intake                                        ░│",
     "╰────────────────────────────────────────────────────╯",
@@ -74,7 +74,6 @@
         "h": 1
       }
     },
-    "graphTabs": {},
     "helpHint": {
       "x": 10,
       "y": 41,
@@ -95,9 +94,21 @@
         "w": 52,
         "h": 1
       },
+      "ship": {
+        "x": 1,
+        "y": 15,
+        "w": 52,
+        "h": 1
+      },
       "tests": {
         "x": 1,
         "y": 13,
+        "w": 52,
+        "h": 1
+      },
+      "ux": {
+        "x": 1,
+        "y": 14,
         "w": 52,
         "h": 1
       }

@@ -468,6 +468,8 @@ Modules are grouped by role. Every module in `src/` is listed once below.
 
 - `src/render.mjs` composes the layout, sidebar, graph, and details shell, and
   exports `renderApp`.
+- `src/render-agent.mjs` paints the wide RUNS rail, AGENTS workstation canvas,
+  and rich AGENT TASKS panel without importing the render entry point.
 - `src/render-view.mjs` owns the pure view helpers: layout geometry, list and
   pointer lookups, freshness and age labels, selection and record resolution,
   and the navigation re-exports. It holds no state, input, or terminal.

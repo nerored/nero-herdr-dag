@@ -22,6 +22,7 @@ const viewerFor = async ({ width = 120, height = 40, extra = {} } = {}) => {
     },
   });
   viewer.ui.follow = false;
+  viewer.ui.viewLayer = 'dag';
   return viewer;
 };
 

@@ -267,7 +267,7 @@ test('agent n/N steps painted critical-filter station display, not the station p
       { id: 'tb2', description: 'B2', status: 'completed' },
     ],
   }, { silent: true });
-  session.setGraphPerspective('agent', { persist: false });
+  session.setGraphPerspective('agent', { persist: false }); session.ui.viewLayer = 'agent';
   session.ui.graphFilter = 'critical';
   session.ui.selectedNodeId = 'a1';
   session.ui.selectedTaskId = 'ta1';
@@ -304,9 +304,10 @@ test('agent session render and navigation stay inside focused subgraph', () => {
   session.acceptSnapshot({ version: 3, mode: 'live', connected: true, sessionId: 'focus-agent', runs: [run], tasks: [
     { id: 'ta', description: 'A', status: 'failed' }, { id: 'tb', description: 'B', status: 'running' }, { id: 'tc', description: 'C', status: 'pending' }, { id: 'td', description: 'D', status: 'pending' },
   ] }, { silent: true });
-  session.setGraphPerspective('agent', { persist: false });
+  session.setGraphPerspective('agent', { persist: false }); session.ui.viewLayer = 'agent';
   session.ui.selectedNodeId = 'b'; session.ui.selectedTaskId = 'tb'; session.ui.graphFocus = 'b'; session.ui.graphFilter = 'failed';
   const focusedRun = focusSubgraph(run, 'b');
+  session.ui.viewLayer = 'agent';
   const focusedVm = buildViewModel({ ...session.snapshot, runs: [focusedRun] }, session.ui);
   const frame = renderApp(focusedVm, { width: 140, height: 42, time: 0, now: 1_000_000, palette, theme });
   attachFrame(focusedVm, frame);

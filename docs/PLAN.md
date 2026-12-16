@@ -316,6 +316,7 @@ src/frame-primitives.mjs  单帧单元格缓冲、面板/药丸/滚动条/详情
 src/graph.mjs             任务卡与循环安全工作站网格布局、定向交接连线与动画边
 src/i18n.mjs              英文/中文文案表与插值
 src/render.mjs            组装布局、侧栏、图谱与详情外壳，导出 renderApp
+src/render-agent.mjs      宽屏 RUNS 轨道、AGENTS 工作站画布与富文本代理任务面板
 src/render-view.mjs       纯视图辅助：布局几何、列表/指针命中、新鲜度标签、选择与记录解析、导航再导出
 src/render-panels.mjs     共享进度块与空状态/来源健康/来源面板
 src/render-chrome.mjs     header 品牌/面包屑/状态与 footer 图例/提示/设置入口

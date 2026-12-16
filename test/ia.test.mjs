@@ -186,7 +186,7 @@ test('tier 1 survives at 54x12 and compact tier 2 appears at 54x20', () => {
 });
 
 test('investigation keeps graph, details, sidebar, and a clickable breadcrumb', () => {
-  const result = render({}, { width: 120, height: 40 });
+  const result = render({}, { width: 120, height: 40, viewLayer: 'dag' });
   assert.equal(result.layout.layout, 'investigation');
   assert.ok(result.layout.graph && result.layout.details && result.layout.sidebar);
   assert.deepEqual([...result.hitboxes.regions.keys()], ['graph', 'tasks', 'details']);

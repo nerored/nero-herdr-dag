@@ -213,6 +213,7 @@ test('agent station folds park by run, never persist, and reject virtual runs', 
   const session = createViewerSession({ statePath: '/tmp/fold-sidecar', saveViewStateFn: async (_p, view) => saves.push(view) });
   session.acceptSnapshot(snapshot, { silent: true });
   await session.syncViewState();
+  session.ui.viewLayer = 'dag';
   session.ui.graphPerspective = 'task';
   session.ui.selectedNodeId = 'a'; session.ui.focus = 'graph';
   session.foldSelectedNode();
@@ -220,7 +221,7 @@ test('agent station folds park by run, never persist, and reject virtual runs', 
   assert.equal(saves.length, 1);
   assert.equal(Object.keys(saves[0].expanded).some(key => key.includes('a')), true);
   const taskSaveCount = saves.length;
-  session.setGraphPerspective('agent', { persist: false });
+  session.ui.viewLayer = 'agent';
   session.ui.selectedNodeId = 'a'; session.ui.focus = 'graph';
   session.foldSelectedNode();
   const stationKey = buildAgentScene(session.snapshot.runs[0]).stations[0].key;
@@ -236,26 +237,34 @@ test('agent station folds park by run, never persist, and reject virtual runs', 
   const virtual = withOrphanRun(normalizeSnapshot({ version: 3, mode: 'live', connected: true, sessionId: 'virtual-fold-agent', runs: [], tasks: [{ id: 'orphan', description: 'Orphan', status: 'running' }] })).runs.at(-1);
   const virtualSession = createViewerSession();
   virtualSession.acceptSnapshot({ version: 3, mode: 'live', connected: true, sessionId: 'virtual-fold-agent', runs: [], tasks: [{ id: 'orphan', description: 'Orphan', status: 'running' }] }, { silent: true });
-  virtualSession.setGraphPerspective('agent', { persist: false });
+  virtualSession.ui.viewLayer = 'agent';
   virtualSession.ui.selectedNodeId = virtual.nodes[0].id; virtualSession.ui.focus = 'graph';
   virtualSession.foldSelectedNode();
   assert.equal(virtualSession.ui.foldedStations.size, 0);
 });
 
-test('graph tabs resolve only valid perspectives without falling through', () => {
+test('wide layers paint no perspective tabs and resolve DAG node and Agent station hits', () => {
   const snapshot = fixture();
   for (const language of ['en', 'zh']) {
-    const ui = baseUi({ language });
-    const frame = renderApp(snapshot, ui, renderOptions);
-    const vm = { snapshot, ui, frame };
-    for (const perspective of ['task', 'agent']) {
-      const rect = frame.hitboxes.graphTabs.get(perspective);
-      assert.ok(rect, `${language} ${perspective} tab is painted`);
-      assert.deepEqual(hitTargetAt(vm, rect.x, rect.y), { kind: 'graph-view', perspective });
-    }
-    const invalid = { x: 1, y: 1, w: 4, h: 1 };
-    frame.hitboxes.graphTabs.set('bogus', invalid);
-    assert.equal(hitTargetAt(vm, invalid.x, invalid.y), null);
+    const dagUi = baseUi({ language, viewLayer: 'dag', graphPerspective: 'agent' });
+    const dagFrame = renderApp(snapshot, dagUi, renderOptions);
+    assert.equal(dagFrame.hitboxes.graphTabs, undefined, `${language} DAG paints no graph tabs`);
+    assert.equal(dagFrame.hitboxes.stations.size, 0, `${language} DAG ignores graphPerspective`);
+    const nodeRect = dagFrame.hitboxes.nodes.get('a0');
+    assert.ok(nodeRect, `${language} DAG paints node hits`);
+    const dagVm = { snapshot, ui: dagUi, frame: dagFrame };
+    assert.deepEqual(hitTargetAt(dagVm, nodeRect.x, nodeRect.y), { kind: 'node', id: 'a0' });
+
+    const agentUi = baseUi({ language, viewLayer: 'agent' });
+    const agentFrame = renderApp(snapshot, agentUi, renderOptions);
+    assert.equal(agentFrame.hitboxes.graphTabs, undefined, `${language} Agent paints no graph tabs`);
+    const station = [...agentFrame.hitboxes.stations.entries()].find(([, rect]) => rect.nodeId);
+    assert.ok(station, `${language} Agent paints station hits`);
+    const [stationKey, rect] = station;
+    const agentVm = { snapshot, ui: agentUi, frame: agentFrame };
+    assert.deepEqual(hitTargetAt(agentVm, rect.x, rect.y), {
+      kind: 'station', stationKey, nodeId: rect.nodeId,
+    });
   }
 });
 
@@ -603,6 +612,7 @@ const makeInputViewer = async ({ columns = 140, rows = 42 } = {}) => {
     },
   );
   viewer.ui.follow = false;
+  viewer.ui.viewLayer = 'dag';
   return viewer;
 };
 

@@ -206,7 +206,7 @@ test('agent station hits select the displayed node and reject stale membership',
       { id: 't3', description: 'Three', status: 'pending' },
     ],
   });
-  const ui = fixtureUi({ graphPerspective: 'agent', focus: 'graph', selectedNodeId: 'n1', selectedTaskId: 't1' });
+  const ui = fixtureUi({ viewLayer: 'agent', focus: 'graph', selectedNodeId: 'n1', selectedTaskId: 't1' });
   const vm = buildViewModel(snapshot, ui);
   const scene = buildAgentScene(snapshot.runs[0]);
   const alpha = scene.stations.find(station => station.agent === 'alpha');
@@ -230,7 +230,7 @@ test('agent folds are per-run session state and never invoke persistence', () =>
     ], edges: [] }],
     tasks: [{ id: 't1', description: 'One', status: 'running' }],
   });
-  const vm = buildViewModel(snapshot, fixtureUi({ graphPerspective: 'agent', focus: 'graph', selectedNodeId: 'n1', selectedTaskId: 't1', foldedStationsByRun: new Map(), foldedStations: new Set() }));
+  const vm = buildViewModel(snapshot, fixtureUi({ viewLayer: 'agent', focus: 'graph', selectedNodeId: 'n1', selectedTaskId: 't1', foldedStationsByRun: new Map(), foldedStations: new Set() }));
   const writes = [];
   assert.equal(toggleFold(vm, { persist: (...args) => writes.push(args) }), true);
   const key = buildAgentScene(snapshot.runs[0]).stations[0].key;

@@ -7,41 +7,41 @@
     "  DAG STUDIO  v1.0.1                                             ● LIVE   frame-fixture-0001   captured now   12:00:00  ",
     "  build pipeline › no node › st_plan · RUNNING · 1/3 done · 1 running                                                   ",
     "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
-    "╭─ NAVIGATION ───────────╮ ╭─ GRAPH▸TASK─ AGENT──────── 3 nodes · 1 running · 54% ╮ ╭─ TASK · st_plan ──────── Running ╮",
-    "│RUNS  2                 │ │                                                     █│ │                                  │",
-    "│▸ ● build pipeline      │ │                                                     █│ │  ● RUNNING   —                   │",
-    "│  ████──── 54% · 1/3    │ │          ╭────────────────────────────────╮         █│ │ Execute plan todo 13             │",
-    "│  ✓ docs refresh        │ │          │  ▾✓ intake                 100%│         █│ │ agent not recorded · model not … │",
-    "│  ████████ 100% · 1/1   │ │          │████████████████████████████████│         █│ │                                  │",
-    "│                        │ │          │✓ evidence captured · 2m ago    │         █│ │ TASK CONTRACT ────────────────── │",
-    "│TASKS  3 · run · ✓1     │ │          │agent not recorded · model not …│         █│ │ summary Build golden frames      │",
-    "│  ● build the HTTP API  │ │          │st_intake                       │         █│ │ owner   task · st_parent         │",
-    "│  ███████████─────── 62%│ │          ╰────────────────────────────────╯         █│ │ path    .omo/plans/quality-and-… │",
-    "│  ○ run the test suite  │ │                           │                         █│ │                                  │",
-    "│  ────────── —          │ │                           │                         █│ │ ███████████──────────────── 40%  │",
-    "│                        │ │                           │                         █│ │                                  │",
-    "│                        │ │                           │                         █│ │ METRICS ──────────────────────── │",
-    "│                        │ │                           ▼                         █│ │ tokens     — in / — out          │",
-    "│                        │ │          ╭────────────────────────────────╮         █│ │ hit        (75.0%) · $0.0123     │",
-    "│                        │ │          │  ▾● build-api               62%│         █│ │ retries    failed turns not      │",
-    "│                        │ │          │████████████████████░░░░░░░░░░░░│         █│ │            recorded              │",
-    "│                        │ │          │▶ bash running 3s               │         █│ │ turns      — · tools —           │",
-    "│                        │ │          │coder · model                   │         █│ │ THINKING ─────────────────────── │",
-    "│                        │ │          │▁▃▅█ · 12345/6789 tok           │         █│ │ reasoning not captured yet       │",
-    "│                        │ │          ╰────────────────────────────────╯         █│ │                                  │",
-    "│                        │ │                           │                         █│ │                                  │",
-    "│                        │ │                           │                         █│ │                                  │",
-    "│                        │ │                           │                         █│ │                                  │",
-    "│                        │ │                           │                         ░│ │ ACTIVITY ─────────────────────── │",
-    "│                        │ │                           ▼                         ░│ │ waiting for first event          │",
-    "│                        │ │          ╭────────────────────────────────╮         ░│ │                                  │",
-    "│                        │ │          │  ▾○ test-suite               0%│         ░│ │                                  │",
-    "│                        │ │          │░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░│         ░│ │                                  │",
-    "│                        │ │          │○ queued                        │         ░│ │                                  │",
-    "│                        │ │          │agent not recorded · model not …│         ░│ │                                  │",
-    "│                        │ │──────────────────────────────────────────────────────│ │                                  │",
-    "│                        │ │ 2 edges · 3 nodes                                    │ │                                  │",
-    "╰────────────────────────╯ ╰──────────────────────────────────────────────────────╯ ╰──────────────────────────────────╯",
+    "╭─ RUNS 2 ───────────╮ ╭─ AGENTS ───────────────────────────────── 2 · 3 · 2 ╮ ╭─ AGENT TASKS ─────────────────────────╮",
+    "│                    │ │                                                     │ │                                       │",
+    "│▸ ● build pipel…    │ │                                                     │ │ Select an agent station to inspect i… │",
+    "│  ███── 54% · 1/3   │ │                                                     │ │                                       │",
+    "│  ✓ docs refresh    │ │ ╭─(๑•̀ω•́๑)   @coder─────╮  ╭─(・ω・)   ? Unass…───╮  │ │                                       │",
+    "│  █████ 100% · 1/1  │ │ │  ● Running 1 task    │  │  ○ Pending 2 tasks   │  │ │                                       │",
+    "│                    │ │ │⌂ model               │  │⌂ agent not recorded  │  │ │                                       │",
+    "│                    │ │ │now ● build-api    62%│  │last ✓ intake     100%│  │ │                                       │",
+    "│                    │ │ │██████████████░░░░░░░░│  │██████████████████████│  │ │                                       │",
+    "│                    │ │ │▶ bash running 3s     │  │✓ evidence captured ·…│  │ │                                       │",
+    "│                    │ │ │⇄ 1/1                 │  │+1                    │  │ │                                       │",
+    "│                    │ │ ╰──────────────────────╯  ╰──────────────────────╯  │ │                                       │",
+    "│                    │ │             ▼                         ▼             │ │                                       │",
+    "│                    │ │             └─────────────────────────┘             │ │                                       │",
+    "│                    │ │                                                     │ ╰───────────────────────────────────────╯",
+    "│                    │ │                                                     │ ╭─ TASK · st_plan ───────────── Running ╮",
+    "│                    │ │                                                     │ │                                       │",
+    "│                    │ │                                                     │ │  ● RUNNING   —                       █│",
+    "│                    │ │                                                     │ │ Execute plan todo 13                 █│",
+    "│                    │ │                                                     │ │ agent not recorded · model not recor…█│",
+    "│                    │ │                                                     │ │                                      █│",
+    "│                    │ │                                                     │ │ TASK CONTRACT ───────────────────────█│",
+    "│                    │ │                                                     │ │ summary Build golden frames          █│",
+    "│                    │ │                                                     │ │ owner   task · st_parent             █│",
+    "│                    │ │                                                     │ │ path    .omo/plans/quality-and-next.…█│",
+    "│                    │ │                                                     │ │                                      █│",
+    "│                    │ │                                                     │ │ █████████████─────────────────── 40% █│",
+    "│                    │ │                                                     │ │                                      █│",
+    "│                    │ │                                                     │ │ METRICS ─────────────────────────────█│",
+    "│                    │ │                                                     │ │ tokens     — in / — out              ░│",
+    "│                    │ │                                                     │ │ hit        (75.0%) · $0.0123         ░│",
+    "│                    │ │                                                     │ │ retries    failed turns not recorded ░│",
+    "│                    │ │─────────────────────────────────────────────────────│ │ turns      — · tools —               ░│",
+    "│                    │ │ 2 edges · 3 nodes                                   │ │                                      ░│",
+    "╰────────────────────╯ ╰─────────────────────────────────────────────────────╯ ╰───────────────────────────────────────╯",
     "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
     " ●run ✓done ×fail ◌wait ? Help m select x clear  Enter open · t scope · x clear · / fi… ● FOLLOW OFF  12fps  ⚙ SETTINGS "
   ],
@@ -66,20 +66,6 @@
         "h": 1
       }
     },
-    "graphTabs": {
-      "agent": {
-        "x": 41,
-        "y": 3,
-        "w": 6,
-        "h": 1
-      },
-      "task": {
-        "x": 35,
-        "y": 3,
-        "w": 5,
-        "h": 1
-      }
-    },
     "helpHint": {
       "x": 24,
       "y": 39,
@@ -87,69 +73,56 @@
       "h": 1
     },
     "helpPanel": null,
-    "nodes": {
-      "api": {
-        "x": 38,
-        "y": 18,
-        "w": 34,
-        "h": 7
-      },
-      "intake": {
-        "x": 38,
-        "y": 6,
-        "w": 34,
-        "h": 7
-      },
-      "tests": {
-        "x": 38,
-        "y": 30,
-        "w": 34,
-        "h": 5
-      }
-    },
+    "nodes": {},
     "palette": null,
     "paletteFilter": null,
     "palettePanel": null,
     "regions": {
+      "agentTasks": {
+        "x": 79,
+        "y": 3,
+        "w": 41,
+        "h": 15
+      },
+      "agents": {
+        "x": 23,
+        "y": 3,
+        "w": 55,
+        "h": 35
+      },
       "details": {
-        "x": 84,
-        "y": 3,
-        "w": 36,
-        "h": 35
+        "x": 79,
+        "y": 18,
+        "w": 41,
+        "h": 20
       },
-      "graph": {
-        "x": 27,
+      "runs": {
+        "x": 0,
         "y": 3,
-        "w": 56,
+        "w": 22,
         "h": 35
-      },
-      "tasks": {
-        "x": 1,
-        "y": 11,
-        "w": 24,
-        "h": 26
       }
     },
     "runs": {
       "run_build": {
         "x": 1,
         "y": 5,
-        "w": 24,
+        "w": 19,
         "h": 2
       },
       "run_docs": {
         "x": 1,
         "y": 7,
-        "w": 24,
+        "w": 19,
         "h": 2
       }
     },
     "scrollbars": {
-      "graph": {
-        "x": 81,
-        "y": 4,
+      "details": {
+        "x": 118,
+        "y": 20,
         "w": 1,
-        "h": 31
+        "h": 17
       }
     },
     "selectHint": {
@@ -165,16 +138,23 @@
       "h": 1
     },
     "settingsOptions": {},
-    "stations": {},
+    "stations": {
+      "[\"agent\",\"coder\"]": {
+        "x": 25,
+        "y": 7,
+        "w": 24,
+        "h": 8
+      },
+      "[\"unassigned\"]": {
+        "x": 51,
+        "y": 7,
+        "w": 24,
+        "h": 8
+      }
+    },
     "switcher": null,
     "switcherFilter": null,
     "switcherPanel": null,
-    "tasks": {},
-    "tasksToggle": {
-      "x": 1,
-      "y": 10,
-      "w": 24,
-      "h": 1
-    }
+    "tasks": {}
   }
 }

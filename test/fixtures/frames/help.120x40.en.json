@@ -7,41 +7,41 @@
     "  DAG STUDIO  v1.0.1                                             ● LIVE   frame-fixture-0001   captured now   12:00:00  ",
     "  build pipeline › run overview · RUNNING · 1/3 done · 1 running                                                        ",
     "──────────────────────────╔═ HELP · KEY BINDINGS ═══════════════════════════════════1-32/33══╗──────────────────────────",
-    "╭─ NAVIGATION ───────────╮║                                                                  ║uild pipeline ── Running ╮",
-    "│RUNS  2                 │║  MOVE                                                            ║                         │",
-    "│▸ ● build pipeline      │║  ↑/↓  j/k            scroll the focused region one line          ║NG   54% complete        │",
-    "│  ████──── 54% · 1/3    │║  PgUp / PgDn         scroll the focused region by half a page    ║peline                   │",
-    "│  ✓ docs refresh        │║  g / G  Home/End     jump the focused region to top/bottom       ║                         │",
-    "│  ████████ 100% · 1/1   │║  Tab / Shift-Tab     select next / previous cell                 ║█████─────────── 54%     │",
-    "│                        │║  VIEW                                                            ║                         │",
-    "│TASKS  3 · run · ✓1     │║  Click               select node, task, or run                   ║ARY ──────────────────── │",
-    "│  ● build the HTTP API  │║  m                   release mouse tracking for Herdr drag-sel…  ║ed · ◌ 0 blocked         │",
-    "│  ███████████─────── 62%│║  Mouse wheel         scroll one page                             ║ing · ✓ 1 done           │",
-    "│  ○ run the test suite  │║  ← / →               switch run                                  ║· 2 ×0 · 3 ◌0 · 4 ●1 · … │",
-    "│  ────────── —          │║  Space / Enter       fold or unfold selected node                ║CY                       │",
-    "│                        │║  d                   toggle verbose details (wide layouts) · r…  ║ 12.3k in / 6.8k out 1/3 │",
-    "│                        │║  e / Esc             expand details · Backspace returns to the…  ║                         │",
-    "│                        │║  w                   switch graph view (task/agent)              ║                         │",
-    "│                        │║  v / /               open finder (runs/nodes/tasks)              ║ 3m 0s (busy 2m 40s)     │",
-    "│                        │║  f                   toggle auto-follow                          ║ intake → build-api      │",
-    "│                        │║  S                   toggle sidebar on wide layouts              ║ (2m 40s)                │",
-    "│                        │║  ACTIONS                                                         ║ max 1 · avg 0.9 2/3     │",
-    "│                        │║  t                   toggle task scope (run/all)                 ║                         │",
-    "│                        │║  T                   collapse / expand completed tasks           ║                         │",
-    "│                        │║  1–5                 graph filter: all/failed/blocked/running/…  ║ 3 nodes · 2 edges       │",
-    "│                        │║  1 / 2 / 3 / 4       4 tasks · 1-3 runs/cells/node (narrow)      ║ created 3m ago          │",
-    "│                        │║  z                   focus selected node and neighbors           ║                         │",
-    "│                        │║  n / N               previous / next node                        ║──────────────────────── │",
-    "│                        │║  [ / ]               previous / next details section             ║  100%                   │",
-    "│                        │║  c / p / o           copy diagnosis · copy paths · open record   ║api  62%                 │",
-    "│                        │║  x / X / u           x clears · X restores · u undoes            ║uite  0%                 │",
-    "│                        │║  s                   open settings                               ║                         │",
-    "│                        │║  r                   restart demo cycle                          ║or click to select a no… │",
-    "│                        │║  SYSTEM                                                          ║                         │",
-    "│                        │║  :                   open the command palette                    ║                         │",
-    "│                        │║  ? / Esc             close this help                             ║                         │",
-    "│                        │║  Data: LIVE · controller · 2026-11-16T12:00:00Z                  ║                         │",
-    "╰────────────────────────╯╚══════════════════════════════════════════════════════════════════╝─────────────────────────╯",
+    "╭─ RUNS 2 ───────────╮ ╭─ ║                                                                  ║─────────────────────────╮",
+    "│                    │ │  ║  MOVE                                                            ║                         │",
+    "│▸ ● build pipel…    │ │  ║  ↑/↓  j/k            scroll the focused region one line          ║nt station to inspect i… │",
+    "│  ███── 54% · 1/3   │ │  ║  PgUp / PgDn         scroll the focused region by half a page    ║                         │",
+    "│  ✓ docs refresh    │ │ ╭║  g / G  Home/End     jump the focused region to top/bottom       ║                         │",
+    "│  █████ 100% · 1/1  │ │ │║  Tab / Shift-Tab     select next / previous cell                 ║                         │",
+    "│                    │ │ │║  VIEW                                                            ║                         │",
+    "│                    │ │ │║  Click               select node, task, or run                   ║                         │",
+    "│                    │ │ │║  m                   release mouse tracking for Herdr drag-sel…  ║                         │",
+    "│                    │ │ │║  Mouse wheel         scroll one page                             ║                         │",
+    "│                    │ │ │║  ← / →               switch run                                  ║                         │",
+    "│                    │ │ ╰║  Space / Enter       fold or unfold selected node                ║                         │",
+    "│                    │ │  ║  d                   toggle verbose details (wide layouts) · r…  ║                         │",
+    "│                    │ │  ║  e / Esc             expand details · Backspace returns to the…  ║                         │",
+    "│                    │ │  ║  w                   switch graph view (task/agent)              ║─────────────────────────╯",
+    "│                    │ │  ║  v / /               open finder (runs/nodes/tasks)              ║pipeline ─────── Running ╮",
+    "│                    │ │  ║  f                   toggle auto-follow                          ║                         │",
+    "│                    │ │  ║  S                   toggle sidebar on wide layouts              ║54% complete            █│",
+    "│                    │ │  ║  ACTIONS                                                         ║e                       █│",
+    "│                    │ │  ║  t                   toggle task scope (run/all)                 ║                        █│",
+    "│                    │ │  ║  T                   collapse / expand completed tasks           ║███───────────── 54%    █│",
+    "│                    │ │  ║  1–5                 graph filter: all/failed/blocked/running/…  ║                        █│",
+    "│                    │ │  ║  1 / 2 / 3 / 4       4 tasks · 1-3 runs/cells/node (narrow)      ║────────────────────────█│",
+    "│                    │ │  ║  z                   focus selected node and neighbors           ║◌ 0 blocked             █│",
+    "│                    │ │  ║  n / N               previous / next node                        ║ ✓ 1 done               █│",
+    "│                    │ │  ║  [ / ]               previous / next details section             ║0 · 3 ◌0 · 4 ●1 · 5 path█│",
+    "│                    │ │  ║  c / p / o           copy diagnosis · copy paths · open record   ║                        █│",
+    "│                    │ │  ║  x / X / u           x clears · X restores · u undoes            ║k in / 6.8k out 1/3     ░│",
+    "│                    │ │  ║  s                   open settings                               ║                        ░│",
+    "│                    │ │  ║  r                   restart demo cycle                          ║                        ░│",
+    "│                    │ │  ║  SYSTEM                                                          ║s (busy 2m 40s)         ░│",
+    "│                    │ │  ║  :                   open the command palette                    ║ke → build-api (2m 40s) ░│",
+    "│                    │ │──║  ? / Esc             close this help                             ║1 · avg 0.9 2/3         ░│",
+    "│                    │ │ 2║  Data: LIVE · controller · 2026-11-16T12:00:00Z                  ║                        ░│",
+    "╰────────────────────╯ ╰──╚══════════════════════════════════════════════════════════════════╝─────────────────────────╯",
     "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
     " ●run ✓done ×fail ◌wait ? Help m select x clear  z focus · n/N nodes · 1–5 filter · / … ● FOLLOW OFF  12fps  ⚙ SETTINGS "
   ],
@@ -60,20 +60,6 @@
         "h": 1
       }
     },
-    "graphTabs": {
-      "agent": {
-        "x": 43,
-        "y": 3,
-        "w": 6,
-        "h": 1
-      },
-      "task": {
-        "x": 37,
-        "y": 3,
-        "w": 5,
-        "h": 1
-      }
-    },
     "helpHint": {
       "x": 24,
       "y": 39,
@@ -86,26 +72,7 @@
       "w": 68,
       "h": 36
     },
-    "nodes": {
-      "api": {
-        "x": 38,
-        "y": 18,
-        "w": 34,
-        "h": 7
-      },
-      "intake": {
-        "x": 38,
-        "y": 6,
-        "w": 34,
-        "h": 7
-      },
-      "tests": {
-        "x": 38,
-        "y": 30,
-        "w": 34,
-        "h": 5
-      }
-    },
+    "nodes": {},
     "palette": null,
     "paletteFilter": null,
     "palettePanel": null,
@@ -114,13 +81,13 @@
       "run_build": {
         "x": 1,
         "y": 5,
-        "w": 24,
+        "w": 19,
         "h": 2
       },
       "run_docs": {
         "x": 1,
         "y": 7,
-        "w": 24,
+        "w": 19,
         "h": 2
       }
     },
@@ -138,16 +105,23 @@
       "h": 1
     },
     "settingsOptions": {},
-    "stations": {},
+    "stations": {
+      "[\"agent\",\"coder\"]": {
+        "x": 25,
+        "y": 7,
+        "w": 24,
+        "h": 8
+      },
+      "[\"unassigned\"]": {
+        "x": 51,
+        "y": 7,
+        "w": 24,
+        "h": 8
+      }
+    },
     "switcher": null,
     "switcherFilter": null,
     "switcherPanel": null,
-    "tasks": {},
-    "tasksToggle": {
-      "x": 1,
-      "y": 10,
-      "w": 24,
-      "h": 1
-    }
+    "tasks": {}
   }
 }

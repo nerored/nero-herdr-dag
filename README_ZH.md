@@ -363,6 +363,8 @@ OmO 进程                                  Herdr viewer 进程
 **画面组装**
 
 - `src/render.mjs`：组装布局、侧栏、图和详情外壳，并导出 `renderApp`。
+- `src/render-agent.mjs`：绘制宽屏 RUNS 轨道、AGENTS 工作站画布和富文本代理任务面板，
+  不依赖渲染入口。
 - `src/render-view.mjs`：纯视图辅助函数，负责布局几何、列表与指针命中、
   新鲜度与时长标签、选择与记录解析，并重新导出导航选择器；不持有状态、
   输入或终端。

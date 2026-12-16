@@ -7,41 +7,41 @@
     "  DAG STUDIO  v1.0.1                                             ● LIVE   frame-fixture-0001   captured now   12:00:00  ",
     "  build pipeline › run overview · RUNNING · 1/3 done · 1 running                                                        ",
     "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
-    "╭─ NAVIGATION ───────────╮ ╭─ ▸ GRAPH▸TASK─ AGENT────── 3 nodes · 1 running · 54% ╮ ╭─ RUN · build pipeline ── Running ╮",
-    "│RUNS  2                 │ │                                                     █│ │                                  │",
-    "│▸ ● build pipeline      │ │                                                     █│ │  ● RUNNING   54% complete        │",
-    "│  ████──── 54% · 1/3    │ │          ╭────────────────────────────────╮         █│ │ build pipeline                   │",
-    "│  ✓ docs refresh        │ │          │  ▾✓ intake                 100%│         █│ │                                  │",
-    "│  ████████ 100% · 1/1   │ │          │████████████████████████████████│         █│ │ █████████████─────────── 54%     │",
-    "│                        │ │          │✓ evidence captured · 2m ago    │         █│ │                                  │",
-    "│TASKS  3 · run · ✓1     │ │          │agent not recorded · model not …│         █│ │ RUN SUMMARY ──────────────────── │",
-    "│  ● build the HTTP API  │ │          │st_intake                       │         █│ │ × 0 failed · ◌ 0 blocked         │",
-    "│  ███████████─────── 62%│ │          ╰────────────────────────────────╯         █│ │ ● 1 running · ✓ 1 done           │",
-    "│  ○ run the test suite  │ │                           │                         █│ │ ▸ 1 all · 2 ×0 · 3 ◌0 · 4 ●1 · … │",
-    "│  ────────── —          │ │        ╔═ SETTINGS ═══════════════════════════════════╗│ EFFICIENCY                       │",
-    "│                        │ │        ║                                              ║│ tokens   12.3k in / 6.8k out 1/3 │",
-    "│                        │ │        ║                                              ║│                                  │",
-    "│                        │ │        ║    Theme: system                             ║│ TIME                             │",
-    "│                        │ │        ║  ▸ Animation: OFF (this session)             ║│ wall     3m 0s (busy 2m 40s)     │",
-    "│                        │ │        ║    Language: English                         ║│ critical intake → build-api      │",
-    "│                        │ │        ║                                              ║│          (2m 40s)                │",
-    "│                        │ │        ║                                              ║│ parallel max 1 · avg 0.9 2/3     │",
-    "│                        │ │        ║                                              ║│                                  │",
-    "│                        │ │        ║  ↑↓ select · Enter change · Esc close        ║│ SCOPE                            │",
-    "│                        │ │        ╚══════════════════════════════════════════════╝│ nodes    3 nodes · 2 edges       │",
-    "│                        │ │                           │                         █│ │          created 3m ago          │",
-    "│                        │ │                           │                         █│ │                                  │",
-    "│                        │ │                           │                         █│ │ NODES ────────────────────────── │",
-    "│                        │ │                           │                         ░│ │ ✓ intake  100%                   │",
-    "│                        │ │                           ▼                         ░│ │ ● build-api  62%                 │",
-    "│                        │ │          ╭────────────────────────────────╮         ░│ │ ○ test-suite  0%                 │",
-    "│                        │ │          │  ▾○ test-suite               0%│         ░│ │                                  │",
-    "│                        │ │          │░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░│         ░│ │ Use Tab or click to select a no… │",
-    "│                        │ │          │○ queued                        │         ░│ │                                  │",
-    "│                        │ │          │agent not recorded · model not …│         ░│ │                                  │",
-    "│                        │ │──────────────────────────────────────────────────────│ │                                  │",
-    "│                        │ │ 2 edges · 3 nodes                                    │ │                                  │",
-    "╰────────────────────────╯ ╰──────────────────────────────────────────────────────╯ ╰──────────────────────────────────╯",
+    "╭─ RUNS 2 ───────────╮ ╭─ AGENTS ───────────────────────────────── 2 · 3 · 2 ╮ ╭─ AGENT TASKS ─────────────────────────╮",
+    "│                    │ │                                                     │ │                                       │",
+    "│▸ ● build pipel…    │ │                                                     │ │ Select an agent station to inspect i… │",
+    "│  ███── 54% · 1/3   │ │                                                     │ │                                       │",
+    "│  ✓ docs refresh    │ │ ╭─(๑•̀ω•́๑)   @coder─────╮  ╭─(・ω・)   ? Unass…───╮  │ │                                       │",
+    "│  █████ 100% · 1/1  │ │ │  ● Running 1 task    │  │  ○ Pending 2 tasks   │  │ │                                       │",
+    "│                    │ │ │⌂ model               │  │⌂ agent not recorded  │  │ │                                       │",
+    "│                    │ │ │now ● build-api    62%│  │last ✓ intake     100%│  │ │                                       │",
+    "│                    │ │ │██████████████░░░░░░░░│  │██████████████████████│  │ │                                       │",
+    "│                    │ │ │▶ bash running 3s     │  │✓ evidence captured ·…│  │ │                                       │",
+    "│                    │ │ │⇄ 1/1                 │  │+1                    │  │ │                                       │",
+    "│                    │ │ ╰──────────╔═ SETTINGS ═══════════════════════════════════╗                                   │",
+    "│                    │ │            ║                                              ║                                   │",
+    "│                    │ │            ║                                              ║                                   │",
+    "│                    │ │            ║    Theme: system                             ║───────────────────────────────────╯",
+    "│                    │ │            ║  ▸ Animation: OFF (this session)             ║N · build pipeline ─────── Running ╮",
+    "│                    │ │            ║    Language: English                         ║                                   │",
+    "│                    │ │            ║                                              ║RUNNING   54% complete            █│",
+    "│                    │ │            ║                                              ║ld pipeline                       █│",
+    "│                    │ │            ║                                              ║                                  █│",
+    "│                    │ │            ║  ↑↓ select · Enter change · Esc close        ║█████████████───────────── 54%    █│",
+    "│                    │ │            ╚══════════════════════════════════════════════╝                                  █│",
+    "│                    │ │                                                     │ │ RUN SUMMARY ─────────────────────────█│",
+    "│                    │ │                                                     │ │ × 0 failed · ◌ 0 blocked             █│",
+    "│                    │ │                                                     │ │ ● 1 running · ✓ 1 done               █│",
+    "│                    │ │                                                     │ │ ▸ 1 all · 2 ×0 · 3 ◌0 · 4 ●1 · 5 path█│",
+    "│                    │ │                                                     │ │ EFFICIENCY                           █│",
+    "│                    │ │                                                     │ │ tokens   12.3k in / 6.8k out 1/3     ░│",
+    "│                    │ │                                                     │ │                                      ░│",
+    "│                    │ │                                                     │ │ TIME                                 ░│",
+    "│                    │ │                                                     │ │ wall     3m 0s (busy 2m 40s)         ░│",
+    "│                    │ │                                                     │ │ critical intake → build-api (2m 40s) ░│",
+    "│                    │ │─────────────────────────────────────────────────────│ │ parallel max 1 · avg 0.9 2/3         ░│",
+    "│                    │ │ 2 edges · 3 nodes                                   │ │                                      ░│",
+    "╰────────────────────╯ ╰─────────────────────────────────────────────────────╯ ╰───────────────────────────────────────╯",
     "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
     " ●run ✓done ×fail ◌wait ? Help m select x clear  z focus · n/N nodes · 1–5 filter · / … ● FOLLOW OFF  12fps  ⚙ SETTINGS "
   ],
@@ -60,20 +60,6 @@
         "h": 1
       }
     },
-    "graphTabs": {
-      "agent": {
-        "x": 43,
-        "y": 3,
-        "w": 6,
-        "h": 1
-      },
-      "task": {
-        "x": 37,
-        "y": 3,
-        "w": 5,
-        "h": 1
-      }
-    },
     "helpHint": {
       "x": 24,
       "y": 39,
@@ -81,26 +67,7 @@
       "h": 1
     },
     "helpPanel": null,
-    "nodes": {
-      "api": {
-        "x": 38,
-        "y": 18,
-        "w": 34,
-        "h": 7
-      },
-      "intake": {
-        "x": 38,
-        "y": 6,
-        "w": 34,
-        "h": 7
-      },
-      "tests": {
-        "x": 38,
-        "y": 30,
-        "w": 34,
-        "h": 5
-      }
-    },
+    "nodes": {},
     "palette": null,
     "paletteFilter": null,
     "palettePanel": null,
@@ -109,13 +76,13 @@
       "run_build": {
         "x": 1,
         "y": 5,
-        "w": 24,
+        "w": 19,
         "h": 2
       },
       "run_docs": {
         "x": 1,
         "y": 7,
-        "w": 24,
+        "w": 19,
         "h": 2
       }
     },
@@ -152,16 +119,23 @@
         "h": 1
       }
     },
-    "stations": {},
+    "stations": {
+      "[\"agent\",\"coder\"]": {
+        "x": 25,
+        "y": 7,
+        "w": 24,
+        "h": 8
+      },
+      "[\"unassigned\"]": {
+        "x": 51,
+        "y": 7,
+        "w": 24,
+        "h": 8
+      }
+    },
     "switcher": null,
     "switcherFilter": null,
     "switcherPanel": null,
-    "tasks": {},
-    "tasksToggle": {
-      "x": 1,
-      "y": 10,
-      "w": 24,
-      "h": 1
-    }
+    "tasks": {}
   }
 }
