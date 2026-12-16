@@ -5,6 +5,18 @@ const UNASSIGNED_KEY = JSON.stringify(['unassigned']);
 const WAITING_ORDER = new Map([['paused', 0], ['blocked', 1], ['scheduled', 2], ['pending', 3], ['unknown', 4]]);
 const sceneCache = new WeakMap();
 const rosterCache = new WeakMap();
+// Full-membership task rows per run and station. The value holds every member
+// (including post-4096 virtual tasks) so frames only update matched/selected
+// flags and slice the visible window; the WeakMap releases the whole run's
+// rows with the run object.
+const rowsCache = new WeakMap();
+const rowCacheCounters = { builds: 0, hits: 0, projectedRows: 0 };
+
+// Instrumentation for the memory/cache tests: how many full-membership row
+// projections were built versus reused by stationTaskRows.
+export function stationTaskRowsStats() {
+  return { ...rowCacheCounters, cache: 'weakmap-run-station' };
+}
 
 function normalizeAgent(value) {
   if (value == null) return '';
@@ -158,32 +170,84 @@ export function stationMemberMatchesFilter(member, graphFilter = 'all', critical
   return false;
 }
 
+function buildStationTaskRows(run, stationKey, station) {
+  const tasksById = new Map((run?.tasks ?? []).map(task => [task.id, task]));
+  const primaryKey = rowKey(run?.id, station.primaryNode ?? {});
+  const entries = station.members.map(member => {
+    const task = member.task ?? member.node?.task ?? tasksById.get(member.taskId);
+    const key = rowKey(run?.id, member);
+    return {
+      member, task, entity: effectiveEntity(member),
+      row: {
+        key, runId: run?.id, nodeId: member.nodeId ?? null, taskId: member.taskId ?? null,
+        stationKey, node: member.node, task, matched: true, selected: false,
+        primary: key === primaryKey,
+      },
+    };
+  });
+  entries.sort((a, b) => {
+    const ar = a.entity?.state ?? a.entity?.status;
+    const br = b.entity?.state ?? b.entity?.status;
+    if ((br === 'running') !== (ar === 'running')) return Number(br === 'running') - Number(ar === 'running');
+    const al = a.task?.description ?? a.row.node?.label ?? a.row.node?.id ?? a.row.taskId;
+    const bl = b.task?.description ?? b.row.node?.label ?? b.row.node?.id ?? b.row.taskId;
+    return compareLabels(al, bl) || compareLabels(a.row.key, b.row.key);
+  });
+  const nodeRows = new Map();
+  const taskRows = new Map();
+  for (const entry of entries) {
+    const { row } = entry;
+    if (row.nodeId != null) {
+      if (!nodeRows.has(row.nodeId)) nodeRows.set(row.nodeId, []);
+      nodeRows.get(row.nodeId).push(row);
+    }
+    if (row.taskId != null) {
+      if (!taskRows.has(row.taskId)) taskRows.set(row.taskId, []);
+      taskRows.get(row.taskId).push(row);
+    }
+  }
+  return {
+    entries, rows: entries.map(entry => entry.row), nodeRows, taskRows,
+    allMatched: true, selected: [],
+  };
+}
+
 export function stationTaskRows(run, stationKey, {
   selectedNodeId, selectedTaskId, graphFilter = 'all', criticalIds = new Set(),
 } = {}) {
   const station = fullStationRoster(run).stations.find(item => item.key === stationKey);
   if (!station) return [];
-  const tasksById = new Map((run?.tasks ?? []).map(task => [task.id, task]));
-  const rows = station.members.map(member => {
-    const task = member.task ?? member.node?.task ?? tasksById.get(member.taskId);
-    const entity = effectiveEntity(member);
-    const matched = stationMemberMatchesFilter(member, graphFilter, criticalIds, task);
-    return {
-      key: rowKey(run?.id, member), runId: run?.id, nodeId: member.nodeId ?? null,
-      taskId: member.taskId ?? null, stationKey, node: member.node, task,
-      matched, selected: selectedNodeId != null ? member.nodeId === selectedNodeId
-        : selectedTaskId != null ? member.taskId === selectedTaskId : false,
-      primary: rowKey(run?.id, member) === rowKey(run?.id, station.primaryNode ?? {}), _entity: entity,
-    };
-  });
-  return rows.sort((a, b) => {
-    const ar = a._entity?.state ?? a._entity?.status;
-    const br = b._entity?.state ?? b._entity?.status;
-    if ((br === 'running') !== (ar === 'running')) return Number(br === 'running') - Number(ar === 'running');
-    const al = a.task?.description ?? a.node?.label ?? a.node?.id ?? a.taskId;
-    const bl = b.task?.description ?? b.node?.label ?? b.node?.id ?? b.taskId;
-    return compareLabels(al, bl) || compareLabels(a.key, b.key);
-  }).map(({ _entity, ...row }) => row);
+  let byStation = rowsCache.get(run);
+  if (!byStation) { byStation = new Map(); rowsCache.set(run, byStation); }
+  let entry = byStation.get(stationKey);
+  if (!entry) {
+    entry = buildStationTaskRows(run, stationKey, station);
+    byStation.set(stationKey, entry);
+    rowCacheCounters.builds += 1;
+    rowCacheCounters.projectedRows += entry.rows.length;
+  } else {
+    rowCacheCounters.hits += 1;
+  }
+  if (graphFilter === 'all') {
+    if (!entry.allMatched) {
+      for (const row of entry.rows) row.matched = true;
+      entry.allMatched = true;
+    }
+  } else {
+    for (const item of entry.entries) {
+      item.row.matched = stationMemberMatchesFilter(item.member, graphFilter, criticalIds, item.task);
+    }
+    entry.allMatched = false;
+  }
+  for (const row of entry.selected) row.selected = false;
+  entry.selected = [];
+  const selectedRows = selectedNodeId != null
+    ? entry.nodeRows.get(selectedNodeId)
+    : selectedTaskId != null ? entry.taskRows.get(selectedTaskId) : undefined;
+  if (selectedRows) {
+    for (const row of selectedRows) { row.selected = true; entry.selected.push(row); }
+  }
+  return entry.rows;
 }
 
 export function buildAgentScene(run) {

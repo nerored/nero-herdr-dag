@@ -794,6 +794,9 @@ function computeAgentLayout(run, width, { foldedStations = new Set(), scene } = 
   const hiddenNodes = new Set();
   for (const station of agentScene.stations) {
     for (const member of station.members) {
+      // Task-backed virtual members past the display cap have no node in the
+      // run; they belong to the station roster, not to the node accounting.
+      if (member.nodeId == null) continue;
       nodeToStation.set(member.nodeId, station.key);
       (laidKeys.has(station.key) ? coveredNodes : hiddenNodes).add(member.nodeId);
     }

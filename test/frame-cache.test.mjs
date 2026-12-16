@@ -4,8 +4,12 @@ import { readFileSync } from 'node:fs';
 import {
   derivedCacheCounts, memoLinkedRunTaskIds, memoLinkedTaskIds, resetDerivedCacheCounts,
 } from '../src/derived-cache.mjs';
-import { runStats } from '../src/model.mjs';
+import { createFrameBuffers } from '../src/frame-primitives.mjs';
+import { computeLayout, graphLayoutKey, graphLayoutMatches } from '../src/graph.mjs';
+import { graphScene } from '../src/graph-scene.mjs';
+import { normalizeSnapshot, runStats } from '../src/model.mjs';
 import { navTasks, progressCounts, renderApp } from '../src/render.mjs';
+import { agentDashboardLayout, dashboardLayout } from '../src/render-view.mjs';
 import { runSummary } from '../src/run-summary.mjs';
 import { hiddenSnapshot } from '../src/view-state.mjs';
 import {
@@ -251,4 +255,256 @@ test('cold and warm snapshot caches paint byte-identical golden frames', () => {
       }
     }
   }
+});
+
+function cloneSnapshotForRefresh(snapshot) {
+  return {
+    ...snapshot,
+    runs: snapshot.runs.map(run => ({
+      ...run,
+      nodes: run.nodes.map(node => ({ ...node })),
+      edges: run.edges.map(edge => ({ ...edge })),
+    })),
+  };
+}
+
+function geometrySignature(layout) {
+  return JSON.stringify({
+    width: layout.width,
+    height: layout.height,
+    key: layout.key,
+    boxes: [...layout.boxes].map(([key, box]) => [key, {
+      x: box.x, y: box.y, w: box.w, h: box.h, stationKey: box.stationKey,
+      station: box.station?.key, node: box.node?.id,
+    }]),
+    edges: layout.edges.map(edge => ({
+      from: edge.from, to: edge.to, points: edge.points,
+      fallback: edge.fallback, unrouted: edge.unrouted, count: edge.count,
+    })),
+  });
+}
+
+test('snapshot refresh rebinds fresh node and station objects without mutating cached geometry', () => {
+  const { palette, theme } = themeFor(0);
+  const snapshotA = agentFrameSnapshot();
+  const snapshotB = cloneSnapshotForRefresh(snapshotA);
+  const runA = snapshotA.runs[0];
+  const runB = snapshotB.runs[0];
+  assert.notEqual(runB, runA);
+  assert.notEqual(runB.nodes[0], runA.nodes[0]);
+  const width = 120;
+  const height = 40;
+
+  const agentRect = agentDashboardLayout(width, height, { sidebar: true, expanded: false });
+  const agentWidth = Math.max(8, agentRect.agents.w - 4);
+  const sceneA = graphScene(runA, 'agent');
+  const sceneB = graphScene(runB, 'agent');
+  assert.notEqual(sceneA, sceneB, 'a refreshed run builds a fresh scene');
+  assert.equal(graphScene(runB, 'agent'), sceneB, 'the refreshed scene is a WeakMap entry');
+  const cachedAgent = computeLayout(runA, agentWidth, { perspective: 'agent', scene: sceneA });
+  const agentGeometryBefore = geometrySignature(cachedAgent);
+  const uiAgent = baseUi({
+    motion: false, viewLayer: 'agent', focus: 'agents', selectedNodeId: runA.nodes[0].id, sidebar: true,
+  });
+  const firstAgent = renderApp(snapshotA, uiAgent, {
+    width, height, time: FIXED_TIME, now: FIXED_NOW, palette, theme, graphLayout: cachedAgent,
+  });
+  const stationKey = cachedAgent.boxes.keys().next().value;
+  const oldStation = sceneA.stations.find(station => station.key === stationKey);
+  assert.equal(firstAgent.graph.layout.boxes.get(stationKey).station, oldStation);
+  assert.equal(geometrySignature(cachedAgent), agentGeometryBefore, 'first bind never mutates cached geometry');
+  assert.equal(
+    graphLayoutMatches(cachedAgent, runB, agentWidth, new Set(), { perspective: 'agent', foldedStations: new Set(), scene: sceneB }),
+    true,
+    'the refreshed snapshot reuses the geometry key',
+  );
+  const secondAgent = renderApp(snapshotB, uiAgent, {
+    width, height, time: FIXED_TIME, now: FIXED_NOW, palette, theme, graphLayout: cachedAgent,
+  });
+  const freshStation = sceneB.stations.find(station => station.key === stationKey);
+  assert.notEqual(freshStation, oldStation);
+  assert.equal(secondAgent.graph.layout.boxes.get(stationKey).station, freshStation, 'rebound boxes point at fresh station objects');
+  assert.equal(firstAgent.graph.layout.boxes.get(stationKey).station, oldStation, 'the previous frame keeps its own station binding');
+  assert.equal(cachedAgent.boxes.get(stationKey).station, undefined, 'cached geometry never gains live station objects');
+  assert.equal(geometrySignature(cachedAgent), agentGeometryBefore, 'snapshot refresh leaves cached geometry unchanged');
+
+  // The DAG task layout needs an acyclic run; agentFrameSnapshot carries a
+  // deliberate agent-layer cycle, so use the acyclic frame snapshot here.
+  const dagSnapshotA = frameSnapshot();
+  const dagSnapshotB = cloneSnapshotForRefresh(dagSnapshotA);
+  const dagRunA = dagSnapshotA.runs[0];
+  const dagRunB = dagSnapshotB.runs[0];
+  const dagRect = dashboardLayout(width, height, { sidebar: true, expanded: false });
+  const dagWidth = Math.max(8, dagRect.graph.w - 4);
+  const cachedDag = computeLayout(dagRunA, dagWidth, { perspective: 'task' });
+  const dagGeometryBefore = geometrySignature(cachedDag);
+  const uiDag = baseUi({
+    motion: false, viewLayer: 'dag', focus: 'graph', selectedNodeId: dagRunA.nodes[0].id, sidebar: true,
+  });
+  const firstDag = renderApp(dagSnapshotA, uiDag, {
+    width, height, time: FIXED_TIME, now: FIXED_NOW, palette, theme, graphLayout: cachedDag,
+  });
+  assert.equal(firstDag.graph.layout, cachedDag, 'same node identities keep the cached layout object');
+  assert.equal(geometrySignature(cachedDag), dagGeometryBefore);
+  assert.equal(graphLayoutMatches(cachedDag, dagRunB, dagWidth, new Set(), { perspective: 'task' }), true);
+  const secondDag = renderApp(dagSnapshotB, uiDag, {
+    width, height, time: FIXED_TIME, now: FIXED_NOW, palette, theme, graphLayout: cachedDag,
+  });
+  const boxId = cachedDag.boxes.keys().next().value;
+  const oldNode = dagRunA.nodes.find(node => node.id === boxId);
+  const freshNode = dagRunB.nodes.find(node => node.id === boxId);
+  assert.notEqual(freshNode, oldNode);
+  assert.notEqual(secondDag.graph.layout, cachedDag, 'rebound DAG layout is a new wrapper');
+  assert.equal(secondDag.graph.layout.boxes.get(boxId).node, freshNode, 'rebound DAG boxes point at fresh node objects');
+  assert.equal(cachedDag.boxes.get(boxId).node, oldNode, 'cached DAG geometry keeps the original node reference');
+  assert.equal(geometrySignature(cachedDag), dagGeometryBefore, 'cached DAG geometry is never mutated');
+  assert.equal(graphLayoutKey(dagRunA, dagWidth), graphLayoutKey(dagRunB, dagWidth));
+});
+
+const stressMedian = values => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+};
+
+const sampleWarmMs = (render, { warmup = 3, samples = 7 } = {}) => {
+  for (let index = 0; index < warmup; index += 1) render();
+  const times = Array.from({ length: samples }, () => {
+    const start = performance.now();
+    render();
+    return performance.now() - start;
+  });
+  return stressMedian(times);
+};
+
+const STRESS_LAYOUT_BUDGET_MS = 200;
+const STRESS_WARM_BUDGET_MS = 8;
+
+test('256 runs, 100+ stations, and long CJK fixtures stay inside published frame and layout budgets', { timeout: 30_000 }, () => {
+  const { palette, theme } = themeFor(0);
+  const now = FIXED_NOW;
+  const buffers = createFrameBuffers();
+  const renderOptions = (width, height, graphLayout) => ({
+    width, height, time: 0, now, palette, theme, graphLayout, buffers,
+  });
+
+  // 100+ stations in the Agent layer: layout and warm frame stay inside the
+  // published 200ms layout and 8ms warm-frame gates.
+  const stationNodes = Array.from({ length: 240 }, (_, index) => ({
+    id: `s${index}`, label: `Station task ${index}`, agent: `agent-${Math.floor(index / 2)}`,
+    state: index % 3 === 0 ? 'running' : 'completed', percent: index % 3 === 0 ? 40 : 100,
+  }));
+  const stationEdges = [];
+  for (let index = 1; index < 120; index += 1) stationEdges.push({ from: `s${index * 2 - 2}`, to: `s${index * 2}` });
+  const stationSnapshot = normalizeSnapshot({
+    version: 3,
+    mode: 'live',
+    connected: true,
+    sessionId: 'stress-stations',
+    generatedAt: '2026-11-16T12:00:00.000Z',
+    provenance: { origin: 'bench', capturedAt: '2026-11-16T12:00:00.000Z' },
+    runs: [{
+      id: 'run_stations', name: 'stations', status: 'running',
+      createdAt: '2026-11-16T12:00:00.000Z', updatedAt: '2026-11-16T12:00:00.000Z',
+      nodes: stationNodes, edges: stationEdges,
+    }],
+    tasks: [],
+  });
+  const stationRun = stationSnapshot.runs[0];
+  const stationRect = agentDashboardLayout(160, 50, { sidebar: true, expanded: false });
+  const stationWidth = Math.max(8, stationRect.agents.w - 4);
+  const layoutSamples = Array.from({ length: 3 }, () => {
+    const start = performance.now();
+    const layout = computeLayout(stationRun, stationWidth, { perspective: 'agent' });
+    return { layout, ms: performance.now() - start };
+  });
+  const stationLayout = layoutSamples[0].layout;
+  const stationLayoutMs = stressMedian(layoutSamples.map(sample => sample.ms));
+  assert.ok(stationLayoutMs <= STRESS_LAYOUT_BUDGET_MS,
+    `120-station agent layout ${stationLayoutMs.toFixed(2)}ms > ${STRESS_LAYOUT_BUDGET_MS}ms`);
+  assert.equal(stationLayout.boxes.size, 120);
+  assert.equal(stationLayout.boxes.size + stationLayout.hiddenStations, graphScene(stationRun, 'agent').stations.length);
+  assert.equal(stationLayout.coveredNodes + stationLayout.hiddenNodes, stationNodes.length);
+  const stationUi = baseUi({ motion: false, viewLayer: 'agent', focus: 'agents', selectedNodeId: stationNodes[0].id });
+  const stationWarmMs = sampleWarmMs(() => renderApp(stationSnapshot, stationUi, renderOptions(160, 50, stationLayout)));
+  assert.ok(stationWarmMs <= STRESS_WARM_BUDGET_MS,
+    `120-station agent frame ${stationWarmMs.toFixed(2)}ms > ${STRESS_WARM_BUDGET_MS}ms`);
+
+  // 256 runs: the history rail slices its visible window and both layers stay
+  // inside the 8ms warm-frame budget.
+  const runs = Array.from({ length: 256 }, (_, index) => ({
+    id: `run_${index}`, name: `Run ${index}`, status: index % 2 ? 'completed' : 'running',
+    createdAt: '2026-11-16T11:00:00.000Z', updatedAt: '2026-11-16T12:00:00.000Z',
+    nodes: [
+      { id: `r${index}a`, label: 'A', agent: 'alpha', state: index % 2 ? 'completed' : 'running' },
+      { id: `r${index}b`, label: 'B', agent: 'beta', state: 'pending' },
+    ],
+    edges: [{ from: `r${index}a`, to: `r${index}b` }],
+  }));
+  const runsSnapshot = normalizeSnapshot({
+    version: 3,
+    mode: 'live',
+    connected: true,
+    sessionId: 'stress-runs',
+    generatedAt: '2026-11-16T12:00:00.000Z',
+    provenance: { origin: 'bench', capturedAt: '2026-11-16T12:00:00.000Z' },
+    runs,
+    tasks: [],
+  });
+  assert.equal(runsSnapshot.runs.length, 256);
+  const runsAgentUi = baseUi({ motion: false, viewLayer: 'agent', focus: 'runs', runIndex: 0 });
+  const runsAgentWarmMs = sampleWarmMs(() => renderApp(runsSnapshot, runsAgentUi, renderOptions(160, 50, undefined)));
+  assert.ok(runsAgentWarmMs <= STRESS_WARM_BUDGET_MS,
+    `256-run agent frame ${runsAgentWarmMs.toFixed(2)}ms > ${STRESS_WARM_BUDGET_MS}ms`);
+  const runsDagUi = baseUi({ motion: false, viewLayer: 'dag', focus: 'graph', runIndex: 0 });
+  const runsDagWarmMs = sampleWarmMs(() => renderApp(runsSnapshot, runsDagUi, renderOptions(120, 40, undefined)));
+  assert.ok(runsDagWarmMs <= STRESS_WARM_BUDGET_MS,
+    `256-run DAG frame ${runsDagWarmMs.toFixed(2)}ms > ${STRESS_WARM_BUDGET_MS}ms`);
+  const runsFrame = renderApp(runsSnapshot, runsAgentUi, renderOptions(160, 50, undefined));
+  assert.equal(runsFrame.scroll.runs.contentH, 256);
+
+  // Long CJK content in both layers and the narrow agent stack.
+  const cjk = '这是一个非常长的中文任务描述用于测试文本测量与截断性能，保持列宽稳定并且不产生异常增长。'.repeat(12);
+  const cjkSnapshot = normalizeSnapshot({
+    version: 3,
+    mode: 'live',
+    connected: true,
+    sessionId: 'stress-cjk',
+    generatedAt: '2026-11-16T12:00:00.000Z',
+    provenance: { origin: 'bench', capturedAt: '2026-11-16T12:00:00.000Z' },
+    runs: [{
+      id: 'run_cjk', name: cjk, status: 'running',
+      createdAt: '2026-11-16T12:00:00.000Z', updatedAt: '2026-11-16T12:00:00.000Z',
+      nodes: [
+        { id: 'c1', label: cjk, agent: '代理甲', state: 'running', percent: 40, taskId: 't1' },
+        { id: 'c2', label: cjk, agent: '代理乙', state: 'completed', percent: 100, taskId: 't2' },
+      ],
+      edges: [{ from: 'c1', to: 'c2' }],
+    }],
+    tasks: [
+      { id: 't1', description: cjk, status: 'running', agent: '代理甲' },
+      { id: 't2', description: cjk, status: 'completed', agent: '代理乙' },
+    ],
+  });
+  const cjkAgentUi = baseUi({ motion: false, viewLayer: 'agent', focus: 'agents', language: 'zh', selectedNodeId: 'c1' });
+  const cjkAgentWarmMs = sampleWarmMs(() => renderApp(cjkSnapshot, cjkAgentUi, renderOptions(120, 40, undefined)));
+  assert.ok(cjkAgentWarmMs <= STRESS_WARM_BUDGET_MS,
+    `long CJK agent frame ${cjkAgentWarmMs.toFixed(2)}ms > ${STRESS_WARM_BUDGET_MS}ms`);
+  const cjkDagUi = baseUi({ motion: false, viewLayer: 'dag', focus: 'graph', language: 'zh', selectedNodeId: 'c1' });
+  const cjkDagWarmMs = sampleWarmMs(() => renderApp(cjkSnapshot, cjkDagUi, renderOptions(120, 40, undefined)));
+  assert.ok(cjkDagWarmMs <= STRESS_WARM_BUDGET_MS,
+    `long CJK DAG frame ${cjkDagWarmMs.toFixed(2)}ms > ${STRESS_WARM_BUDGET_MS}ms`);
+  const cjkNarrowWarmMs = sampleWarmMs(() => renderApp(cjkSnapshot, cjkAgentUi, renderOptions(70, 24, undefined)));
+  assert.ok(cjkNarrowWarmMs <= STRESS_WARM_BUDGET_MS,
+    `long CJK narrow frame ${cjkNarrowWarmMs.toFixed(2)}ms > ${STRESS_WARM_BUDGET_MS}ms`);
+  const cjkDagRect = dashboardLayout(120, 40, { sidebar: true, expanded: false });
+  const cjkDagWidth = Math.max(8, cjkDagRect.graph.w - 4);
+  const cjkLayoutSamples = Array.from({ length: 3 }, () => {
+    const start = performance.now();
+    computeLayout(cjkSnapshot.runs[0], cjkDagWidth, { perspective: 'task' });
+    return performance.now() - start;
+  });
+  const cjkLayoutMs = stressMedian(cjkLayoutSamples);
+  assert.ok(cjkLayoutMs <= STRESS_LAYOUT_BUDGET_MS,
+    `long CJK DAG layout ${cjkLayoutMs.toFixed(2)}ms > ${STRESS_LAYOUT_BUDGET_MS}ms`);
 });
