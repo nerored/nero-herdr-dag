@@ -30,8 +30,9 @@ export function invalidateOverlayHitboxes(hitboxes, { hints = false } = {}) {
 }
 
 function renderHelp(canvas, width, height, {
-  palette, time, motion, language, snapshot, helpScroll = 0,
+  palette, time, motion, language, snapshot, helpScroll = 0, viewLayer = 'agent',
 }, hitboxes) {
+  const layer = viewLayer === 'dag' ? 'dag' : 'agent';
   canvas.fadeRect(0, 0, width, height, 0.58, palette.bg);
   const w = Math.min(68, width - 4);
   // 33 documented rows plus the pinned data line. A 36-row box holds 32 list
@@ -70,7 +71,7 @@ function renderHelp(canvas, width, height, {
     ['t', t(language, 'helpTaskFocus')],
     ['T', t(language, 'helpCompleted')],
     ['1–5', t(language, 'helpFilters')],
-    ['1 / 2 / 3 / 4', t(language, 'helpDutyFocus')],
+    ['1 / 2 / 3 / 4', t(language, layer === 'dag' ? 'helpDutyFocusDag' : 'helpDutyFocusAgent')],
     ['z', t(language, 'helpFocusNode')],
     ['n / N', t(language, 'helpNodes')],
     ['[ / ]', t(language, 'helpSections')],

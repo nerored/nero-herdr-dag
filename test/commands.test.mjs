@@ -38,6 +38,26 @@ test('the command palette exposes the exact eighteen command ids in order', () =
   assert.notEqual(en.find(item => item.id === 'overview').label, zh.find(item => item.id === 'overview').label);
 });
 
+test('view layer commands keep their ids with localized layer-correct labels', () => {
+  const en = Object.fromEntries(commandItems('en').map(item => [item.id, item.label]));
+  const zh = Object.fromEntries(commandItems('zh').map(item => [item.id, item.label]));
+  assert.match(en['view-task'], /DAG graph layer/i);
+  assert.match(zh['view-task'], /DAG.*图谱层/);
+  assert.match(en['view-agent'], /Agent view/i);
+  assert.match(zh['view-agent'], /代理视图/);
+  assert.notEqual(en['view-task'], zh['view-task']);
+  assert.notEqual(en['view-agent'], zh['view-agent']);
+  assert.notEqual(en['view-task'], en['view-agent']);
+  assert.deepEqual(
+    filterCommands(commandItems('en'), 'DAG graph layer').map(item => item.id),
+    ['view-task'],
+  );
+  assert.deepEqual(
+    filterCommands(commandItems('zh'), '代理视图').map(item => item.id),
+    ['view-agent'],
+  );
+});
+
 test('every command id is reachable through the palette filter', () => {
   const items = commandItems('en');
   for (const id of COMMAND_IDS) {

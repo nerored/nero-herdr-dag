@@ -22,8 +22,8 @@
     "│                    │ │    ║   Filter graph: running                                      ║                           │",
     "│                    │ │    ║   Highlight the critical path                                ║                           │",
     "│                    │ │    ║   Show all graph nodes                                       ║───────────────────────────╯",
-    "│                    │ │    ║   Graph view: Task                                           ║d pipeline ─────── Running ╮",
-    "│                    │ │    ║   Graph view: Agent                                          ║                           │",
+    "│                    │ │    ║   Switch to DAG graph layer                                  ║d pipeline ─────── Running ╮",
+    "│                    │ │    ║   Switch to Agent view                                       ║                           │",
     "│                    │ │    ║   Focus selected node                                        ║  54% complete            █│",
     "│                    │ │    ║   Toggle task scope                                          ║ine                       █│",
     "│                    │ │    ║   Toggle completed tasks                                     ║                          █│",
@@ -43,7 +43,7 @@
     "│                    │ │ 2 edges · 3 nodes                                   │ │                                      ░│",
     "╰────────────────────╯ ╰─────────────────────────────────────────────────────╯ ╰───────────────────────────────────────╯",
     "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
-    " ●run ✓done ×fail ◌wait ? Help m select x clear  z focus · n/N nodes · 1–5 filter · / … ● FOLLOW OFF  12fps  ⚙ SETTINGS "
+    " ●run ✓done ×fail ◌wait ? Help m select x clear  n/N agents · Tab next · Space fold · … ● FOLLOW OFF  12fps  ⚙ SETTINGS "
   ],
   "hitboxes": {
     "clearHint": {

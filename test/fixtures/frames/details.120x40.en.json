@@ -43,7 +43,7 @@
     "│                    │ │ 1 task · 2 handoffs                                 │ │                                      ░│",
     "╰────────────────────╯ ╰─────────────────────────────────────────────────────╯ ╰───────────────────────────────────────╯",
     "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
-    " ●run ✓done ×fail ◌wait ? Help m select x clear  z focus · n/N nodes · 1–5 filter · / … ● FOLLOW OFF  12fps  ⚙ SETTINGS "
+    " ●run ✓done ×fail ◌wait ? Help m select x clear  n/N agents · Tab next · Space fold · … ● FOLLOW OFF  12fps  ⚙ SETTINGS "
   ],
   "hitboxes": {
     "clearHint": {

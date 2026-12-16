@@ -21,7 +21,7 @@
     "│                    │ │ ╰║  Space / Enter       fold or unfold selected node                ║                         │",
     "│                    │ │  ║  d                   toggle verbose details (wide layouts) · r…  ║                         │",
     "│                    │ │  ║  e / Esc             expand details · Backspace returns to the…  ║                         │",
-    "│                    │ │  ║  w                   switch graph view (task/agent)              ║─────────────────────────╯",
+    "│                    │ │  ║  w                   switch UI layer (Agent / DAG graph)         ║─────────────────────────╯",
     "│                    │ │  ║  v / /               open finder (runs/nodes/tasks)              ║pipeline ─────── Running ╮",
     "│                    │ │  ║  f                   toggle auto-follow                          ║                         │",
     "│                    │ │  ║  S                   toggle sidebar on wide layouts              ║54% complete            █│",
@@ -29,7 +29,7 @@
     "│                    │ │  ║  t                   toggle task scope (run/all)                 ║                        █│",
     "│                    │ │  ║  T                   collapse / expand completed tasks           ║███───────────── 54%    █│",
     "│                    │ │  ║  1–5                 graph filter: all/failed/blocked/running/…  ║                        █│",
-    "│                    │ │  ║  1 / 2 / 3 / 4       4 tasks · 1-3 runs/cells/node (narrow)      ║────────────────────────█│",
+    "│                    │ │  ║  1 / 2 / 3 / 4       1 runs · 2 agents · 3 tasks · 4 details     ║────────────────────────█│",
     "│                    │ │  ║  z                   focus selected node and neighbors           ║◌ 0 blocked             █│",
     "│                    │ │  ║  n / N               previous / next node                        ║ ✓ 1 done               █│",
     "│                    │ │  ║  [ / ]               previous / next details section             ║0 · 3 ◌0 · 4 ●1 · 5 path█│",
@@ -43,7 +43,7 @@
     "│                    │ │ 2║  Data: LIVE · controller · 2026-11-16T12:00:00Z                  ║                        ░│",
     "╰────────────────────╯ ╰──╚══════════════════════════════════════════════════════════════════╝─────────────────────────╯",
     "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
-    " ●run ✓done ×fail ◌wait ? Help m select x clear  z focus · n/N nodes · 1–5 filter · / … ● FOLLOW OFF  12fps  ⚙ SETTINGS "
+    " ●run ✓done ×fail ◌wait ? Help m select x clear  n/N agents · Tab next · Space fold · … ● FOLLOW OFF  12fps  ⚙ SETTINGS "
   ],
   "hitboxes": {
     "clearHint": {

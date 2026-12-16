@@ -33,7 +33,7 @@
     "│ erro║  r: runs · n: nodes · t: tasks · Enter open                                ║     │",
     "╰─────╚════════════════════════════════════════════════════════════════════════════╝─────╯",
     "──────────────────────────────────────────────────────────────────────────────────────────",
-    " ●run ✓done ×fail ◌wait ? Help m select x clear  z focus · n/N … ● OFF  12fps  ⚙ SETTINGS "
+    " ●run ✓done ×fail ◌wait ? Help m select x clear  n/N agents · T… ● OFF  12fps  ⚙ SETTINGS "
   ],
   "hitboxes": {
     "clearHint": null,

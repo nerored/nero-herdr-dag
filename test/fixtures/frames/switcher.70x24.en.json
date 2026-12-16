@@ -27,7 +27,7 @@
     "│ ║  r: runs · n: nodes · t: tasks · Enter open                    ║░│",
     "╰─╚════════════════════════════════════════════════════════════════╝─╯",
     "──────────────────────────────────────────────────────────────────────",
-    " ●run ✓done ×fail ◌wait ? Help m select x clear  z… ● OFF  ⚙ SETTINGS "
+    " ●run ✓done ×fail ◌wait ? Help m select x clear  n… ● OFF  ⚙ SETTINGS "
   ],
   "hitboxes": {
     "clearHint": null,

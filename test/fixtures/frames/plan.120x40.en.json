@@ -43,7 +43,7 @@
     "│                    │ │ 2 edges · 3 nodes                                   │ │                                      ░│",
     "╰────────────────────╯ ╰─────────────────────────────────────────────────────╯ ╰───────────────────────────────────────╯",
     "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
-    " ●run ✓done ×fail ◌wait ? Help m select x clear  Enter open · t scope · x clear · / fi… ● FOLLOW OFF  12fps  ⚙ SETTINGS "
+    " ●run ✓done ×fail ◌wait ? Help m select x clear  Enter open · Tab next · t scope · / f… ● FOLLOW OFF  12fps  ⚙ SETTINGS "
   ],
   "hitboxes": {
     "clearHint": {

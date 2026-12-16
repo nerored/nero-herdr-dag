@@ -17,6 +17,7 @@ import {
 import { charWidth, segments, sparkline, width } from '../src/text.mjs';
 import { withOrphanRun } from '../src/orphan-run.mjs';
 import { invalidateOverlayHitboxes } from '../src/render-overlays.mjs';
+import { t } from '../src/i18n.mjs';
 import { kaomojiFrame, spinnerFrame } from '../src/graph-cells.mjs';
 import { stationMemberMatchesFilter } from '../src/graph-scene.mjs';
 import { renderNarrowAgentTasks } from '../src/render-agent.mjs';
@@ -1428,7 +1429,7 @@ test('help scrolls to every documented key at 54x20 with the data line pinned', 
   assert.match(end.text, /\bs\s+open settings/);
   assert.match(end.text, /\bx \/ X \/ u\s+x clears/);
   assert.match(end.text, /\br\s+restart demo cycle/);
-  assert.match(end.text, /1 \/ 2 \/ 3 \/ 4\s+4 tasks/, 'Help lists the fourth duty key and names TASKS');
+  assert.match(end.text, /1 \/ 2 \/ 3 \/ 4\s+1 runs · 2 cells/, 'Help lists the layer-selected duty focus row');
   const all = top.text + end.text;
   for (const key of ['s', 'r', '? / Esc', 'q', 'g / G', 'Home/End']) {
     assert.ok(all.includes(key), `help key missing ${key}`);
@@ -1443,9 +1444,9 @@ test('help scrolls to every documented key at 54x20 with the data line pinned', 
   for (let offset = 0; offset <= end.help.maxScroll; offset++) {
     const row = help(offset);
     assert.equal(row.help.scroll, offset, `Help reaches scroll offset ${offset} at 54x20`);
-    if (/\bw\s+switch graph view/.test(row.text)) sawGraphView = true;
+    if (/\bw\s+switch UI layer/.test(row.text)) sawGraphView = true;
   }
-  assert.ok(sawGraphView, 'Help scrolls to the w graph-view row at 54x20');
+  assert.ok(sawGraphView, 'Help scrolls to the w layer-switch row at 54x20');
 
   const roomy = help(0, 54, 42);
   assert.equal(roomy.help.maxScroll, 1);
@@ -1453,6 +1454,59 @@ test('help scrolls to every documented key at 54x20 with the data line pinned', 
   assert.doesNotMatch(roomy.text, /\d+-\d+\/22/);
   const wide = help(0, 120, 40);
   assert.equal(wide.help.maxScroll, 1);
+});
+
+test('help w row and duty focus row follow the active layer in both languages', () => {
+  for (const language of ['en', 'zh']) {
+    const layerRows = {
+      agent: language === 'en' ? '1 runs · 2 agents · 3 tasks · 4 details' : '1 运行 · 2 代理 · 3 任务 · 4 详情',
+      dag: language === 'en' ? '1 runs · 2 cells · 3 details · 4 tasks' : '1 运行 · 2 节点 · 3 详情 · 4 任务',
+    };
+    for (const viewLayer of ['agent', 'dag']) {
+      const frame = renderApp(snapshot, { ...ui, language, viewLayer, help: true, helpScroll: 0 }, {
+        width: 120, height: 40, time: 0, now, palette, theme,
+      });
+      assert.equal(frame.help.total, 33, `${language} ${viewLayer} help keeps 33 rows`);
+      const lines = frameLines(frame);
+      const dutyRow = lines.find(line => line.includes('1 / 2 / 3 / 4'));
+      assert.ok(dutyRow, `${language} ${viewLayer}: duty focus row is painted`);
+      assert.ok(dutyRow.includes(layerRows[viewLayer]), `${language} ${viewLayer}: layer duty copy ${dutyRow}`);
+      const otherLayer = viewLayer === 'agent' ? layerRows.dag : layerRows.agent;
+      assert.ok(!dutyRow.includes(otherLayer), `${language} ${viewLayer}: other layer copy stays hidden`);
+      const wRow = lines.find(line => /\bw\s+/.test(line) && line.includes(t(language, 'helpGraphView')));
+      assert.ok(wRow, `${language} ${viewLayer}: w row paints ${t(language, 'helpGraphView')}`);
+      assert.match(wRow, language === 'en' ? /Agent.*DAG/ : /代理.*DAG/, `${language} ${viewLayer}: w row names both layers`);
+    }
+  }
+});
+
+test('footer hints mention the w layer switch in every layer and focus state', () => {
+  const states = [
+    { viewLayer: 'agent', focus: 'agents', key: 'footerAgentsHint' },
+    { viewLayer: 'agent', focus: 'tasks', key: 'footerAgentTasksHint' },
+    { viewLayer: 'agent', focus: 'agentTasks', key: 'footerAgentTasksHint' },
+    { viewLayer: 'agent', focus: 'runs', key: 'footerRunsHint' },
+    { viewLayer: 'agent', focus: 'details', key: 'footerDetailsHint' },
+    { viewLayer: 'agent', focus: 'agents', runOverview: true, key: 'footerOverviewHint' },
+    { viewLayer: 'dag', focus: 'graph', key: 'footerGraphHint' },
+    { viewLayer: 'dag', focus: 'cells', key: 'footerGraphHint' },
+    { viewLayer: 'dag', focus: 'tasks', key: 'footerTasksHint' },
+    { viewLayer: 'dag', focus: 'details', key: 'footerDetailsHint' },
+    { viewLayer: 'dag', focus: 'runs', key: 'footerRunsHint' },
+    { viewLayer: 'dag', focus: 'graph', runOverview: true, key: 'footerOverviewHint' },
+  ];
+  for (const language of ['en', 'zh']) {
+    for (const state of states) {
+      const frame = renderApp(snapshot, {
+        ...ui, language, motion: false, runOverview: false, ...state,
+      }, { width: 160, height: 40, time: 0, now, palette, theme });
+      const footer = frameLines(frame).at(-1);
+      const label = `${language} ${state.viewLayer} ${state.focus}${state.runOverview ? ' overview' : ''}`;
+      assert.ok(footer.includes(t(language, state.key)), `${label}: footer uses ${state.key}: ${footer}`);
+      const marker = language === 'en' ? /\bw layer\b/ : /\bw 界面/;
+      assert.match(footer, marker, `${label}: footer mentions the w layer switch`);
+    }
+  }
 });
 
 test('footer names actions in both languages and keeps m/x hitboxes inside 54 columns', () => {
@@ -1499,7 +1553,7 @@ test('footer names actions in both languages and keeps m/x hitboxes inside 54 co
       width: 160, height: 40, time: 0, now, palette, theme,
     });
     const footerLine = frameLines(at160).at(-1);
-    assert.match(footerLine, language === 'en' ? /w view/ : /w 视图/);
+    assert.match(footerLine, language === 'en' ? /w layer/ : /w 界面/);
     for (const columns of [54, 112, 120]) {
       const result = renderApp(snapshot, { ...ui, language }, {
         width: columns, height: 40, time: 0, now, palette, theme,

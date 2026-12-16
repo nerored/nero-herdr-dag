@@ -15,8 +15,8 @@
     "│  ║   Filter graph: running                                      ║% │",
     "╰──║   Highlight the critical path                                ║──╯",
     "╭─ ║   Show all graph nodes                                       ║──╮",
-    "│ S║   Graph view: Task                                           ║  │",
-    "│  ║   Graph view: Agent                                          ║  │",
+    "│ S║   Switch to DAG graph layer                                  ║  │",
+    "│  ║   Switch to Agent view                                       ║  │",
     "│  ║   Focus selected node                                        ║  │",
     "│  ║   Toggle task scope                                          ║  │",
     "│  ║   Toggle completed tasks                                     ║  │",
@@ -27,7 +27,7 @@
     "│ b║  ↑↓ move · Enter run · :/Esc close                           ║ ░│",
     "╰──╚══════════════════════════════════════════════════════════════╝──╯",
     "──────────────────────────────────────────────────────────────────────",
-    " ●run ✓done ×fail ◌wait ? Help m select x clear  z… ● OFF  ⚙ SETTINGS "
+    " ●run ✓done ×fail ◌wait ? Help m select x clear  n… ● OFF  ⚙ SETTINGS "
   ],
   "hitboxes": {
     "clearHint": {

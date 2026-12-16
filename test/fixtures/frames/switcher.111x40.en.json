@@ -43,7 +43,7 @@
     "│                                                                                                             │",
     "╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────╯",
     "───────────────────────────────────────────────────────────────────────────────────────────────────────────────",
-    " ●run ✓done ×fail ◌wait ? Help m select x clear  z focus · n/N nodes · 1–5 fi… ● FOLLOW OFF  12fps  ⚙ SETTINGS "
+    " ●run ✓done ×fail ◌wait ? Help m select x clear  n/N agents · Tab next · Spac… ● FOLLOW OFF  12fps  ⚙ SETTINGS "
   ],
   "hitboxes": {
     "clearHint": null,

@@ -134,20 +134,49 @@ test('translations interpolate values and fall back to English', () => {
   assert.equal(t('zh', 'missing.key'), 'missing.key');
 });
 
-test('graph view command, help, footer, and toast copy stays localized', () => {
-  for (const key of [
+test('layer copy names commands, help, duty focus and footer hints in both languages', () => {
+  const layerKeys = [
     'cmdGraphViewTask', 'cmdGraphViewAgent', 'helpGraphView',
-    'graphViewTask', 'graphViewAgent', 'toastGraphViewWideOnly',
-  ]) {
+    'helpDutyFocusAgent', 'helpDutyFocusDag',
+    'footerOverviewHint', 'footerGraphHint', 'footerAgentsHint',
+    'footerAgentTasksHint', 'footerRunsHint', 'footerTasksHint', 'footerDetailsHint',
+  ];
+  for (const key of layerKeys) {
     assert.equal(typeof messages.en[key], 'string', `en.${key} is a string`);
     assert.equal(typeof messages.zh[key], 'string', `zh.${key} is a string`);
+    assert.ok(messages.en[key].trim(), `en.${key} is non-empty`);
+    assert.ok(messages.zh[key].trim(), `zh.${key} is non-empty`);
+    assert.deepEqual(
+      placeholders(messages.zh[key]),
+      placeholders(messages.en[key]),
+      `zh.${key} placeholders match en.${key}`,
+    );
+    assert.notEqual(messages.en[key], messages.zh[key], `${key} is localized`);
   }
-  assert.match(t('en', 'footerGraphHint'), /w view/);
-  assert.match(t('zh', 'footerGraphHint'), /w 视图/);
-  assert.match(t('en', 'helpGraphView'), /graph view/);
-  assert.match(t('zh', 'helpGraphView'), /图视图/);
-  assert.notEqual(t('en', 'cmdGraphViewTask'), t('zh', 'cmdGraphViewTask'));
-  assert.notEqual(t('en', 'cmdGraphViewAgent'), t('zh', 'cmdGraphViewAgent'));
+  assert.deepEqual(Object.keys(messages.en).sort(), Object.keys(messages.zh).sort(), 'EN/ZH key parity');
+  for (const key of ['graphViewTask', 'graphViewAgent', 'toastGraphViewWideOnly', 'helpDutyFocus']) {
+    assert.equal(Object.hasOwn(messages.en, key), false, `en.${key} perspective-only key removed`);
+    assert.equal(Object.hasOwn(messages.zh, key), false, `zh.${key} perspective-only key removed`);
+  }
+
+  assert.match(t('en', 'cmdGraphViewTask'), /DAG graph layer/i);
+  assert.match(t('zh', 'cmdGraphViewTask'), /DAG.*图谱层/);
+  assert.match(t('en', 'cmdGraphViewAgent'), /Agent view/i);
+  assert.match(t('zh', 'cmdGraphViewAgent'), /代理视图/);
+  assert.match(t('en', 'helpGraphView'), /switch UI layer/i);
+  assert.match(t('en', 'helpGraphView'), /Agent.*DAG graph/);
+  assert.match(t('zh', 'helpGraphView'), /界面层/);
+  assert.match(t('zh', 'helpGraphView'), /代理.*DAG 图谱/);
+
+  assert.equal(t('en', 'helpDutyFocusAgent'), '1 runs · 2 agents · 3 tasks · 4 details');
+  assert.equal(t('en', 'helpDutyFocusDag'), '1 runs · 2 cells · 3 details · 4 tasks');
+  assert.equal(t('zh', 'helpDutyFocusAgent'), '1 运行 · 2 代理 · 3 任务 · 4 详情');
+  assert.equal(t('zh', 'helpDutyFocusDag'), '1 运行 · 2 节点 · 3 详情 · 4 任务');
+
+  for (const key of layerKeys.filter(name => name.startsWith('footer'))) {
+    assert.match(t('en', key), /\bw layer\b/, `en.${key} mentions the w layer switch`);
+    assert.match(t('zh', key), /\bw 界面/, `zh.${key} mentions the w layer switch`);
+  }
 });
 
 test('virtual run labels are localized', () => {

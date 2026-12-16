@@ -17,8 +17,8 @@
     "│            ║   Filter graph: running                                      ║            │",
     "╰────────────║   Highlight the critical path                                ║────────────╯",
     "╭─ AGENT TASK║   Show all graph nodes                                       ║────────────╮",
-    "│ Select an a║   Graph view: Task                                           ║            │",
-    "│            ║   Graph view: Agent                                          ║            │",
+    "│ Select an a║   Switch to DAG graph layer                                  ║            │",
+    "│            ║   Switch to Agent view                                       ║            │",
     "│            ║   Focus selected node                                        ║            │",
     "│            ║   Toggle task scope                                          ║            │",
     "│            ║   Toggle completed tasks                                     ║            │",
@@ -33,7 +33,7 @@
     "│ error none recorded · waiting for first event                                          │",
     "╰────────────────────────────────────────────────────────────────────────────────────────╯",
     "──────────────────────────────────────────────────────────────────────────────────────────",
-    " ●run ✓done ×fail ◌wait ? Help m select x clear  z focus · n/N … ● OFF  12fps  ⚙ SETTINGS "
+    " ●run ✓done ×fail ◌wait ? Help m select x clear  n/N agents · T… ● OFF  12fps  ⚙ SETTINGS "
   ],
   "hitboxes": {
     "clearHint": {

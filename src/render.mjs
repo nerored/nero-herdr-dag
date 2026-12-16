@@ -872,7 +872,7 @@ export function renderApp(viewOrSnapshot, uiOrOptions, options = {}) {
   } else if (ui.help) {
     helpInfo = renderHelp(canvas, width, height, {
       palette, time, motion: ui.motion !== false, language, snapshot,
-      helpScroll: ui.helpScroll,
+      helpScroll: ui.helpScroll, viewLayer: layer,
     }, hitboxes);
   } else if (ui.switcher) {
     renderSwitcher(canvas, width, height, snapshot, ui, {

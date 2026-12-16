@@ -20,14 +20,14 @@
     "│ ║  Space / Enter       fold or unfold selected node              ║ │",
     "│ ║  d                   toggle verbose details (wide layouts) ·…  ║ │",
     "│ ║  e / Esc             expand details · Backspace returns to t…  ║ │",
-    "╰─║  w                   switch graph view (task/agent)            ║─╯",
+    "╰─║  w                   switch UI layer (Agent / DAG graph)       ║─╯",
     "╭─║  v / /               open finder (runs/nodes/tasks)            ║ ╮",
     "│ ║  f                   toggle auto-follow                        ║ │",
     "│ ║  S                   toggle sidebar on wide layouts            ║█│",
     "│ ║  Data: LIVE · controller · 2026-11-16T12:00:00Z                ║░│",
     "╰─╚════════════════════════════════════════════════════════════════╝─╯",
     "──────────────────────────────────────────────────────────────────────",
-    " ●run ✓done ×fail ◌wait ? Help m select x clear  z… ● OFF  ⚙ SETTINGS "
+    " ●run ✓done ×fail ◌wait ? Help m select x clear  n… ● OFF  ⚙ SETTINGS "
   ],
   "hitboxes": {
     "clearHint": {

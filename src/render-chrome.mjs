@@ -268,13 +268,19 @@ export function renderFooter(canvas, width, height, snapshot, ui, {
   const named = width >= 54;
   drawAction('m', named ? selectLabel : '', 'selectHint');
   drawAction('x', named ? clearLabel : '', 'clearHint');
+  const layer = ui.viewLayer === 'dag' ? 'dag' : 'agent';
+  const focus = ui.focus === 'agentTasks' ? 'tasks' : ui.focus;
   const hint = ui.runOverview
     ? `${t(language, 'filterHint')} · ${t(language, 'footerOverviewHint')}`
-    : ui.focus === 'details'
+    : focus === 'details'
       ? t(language, 'footerDetailsHint')
-      : ui.focus === 'tasks'
-        ? t(language, 'footerTasksHint')
-        : t(language, 'footerGraphHint');
+      : focus === 'runs'
+        ? t(language, 'footerRunsHint')
+        : focus === 'tasks'
+          ? t(language, layer === 'agent' ? 'footerAgentTasksHint' : 'footerTasksHint')
+          : layer === 'agent'
+            ? t(language, 'footerAgentsHint')
+            : t(language, 'footerGraphHint');
   draw('  ', { fg: palette.faint });
   draw(hint, { fg: palette.faint, dim: true });
   const rightX = Math.max(1, settingsX - textWidth(right) - 2);
