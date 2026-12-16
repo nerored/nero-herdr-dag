@@ -24,7 +24,10 @@ import { criticalNodeIds, filterCounts, focusSubgraph, nodeMatchesFilter } from 
 import { computeLayout, drawGraph, graphLayoutMatches, nodeScrollTarget, spinnerFrame } from './graph.mjs';
 import { graphScene, buildGraphOverlay } from './graph-scene.mjs';
 import { paintStationCell } from './graph-cells.mjs';
-import { renderAgentHistoryRail, renderAgentsWorkspace, renderAgentTasksPanel } from './render-agent.mjs';
+import {
+  renderAgentHistoryRail, renderAgentsWorkspace, renderAgentTasksPanel,
+  renderNarrowAgentRuns, renderNarrowAgentRoster, renderNarrowAgentTasks,
+} from './render-agent.mjs';
 import { statusLabel, t } from './i18n.mjs';
 import {
   activitySummary, elapsedLabel, incoming, isActiveRun, nodeActivity, nodeForTask, nodeMap, outgoing,
@@ -738,7 +741,7 @@ export function renderApp(viewOrSnapshot, uiOrOptions, options = {}) {
   const canvas = new Canvas(width, height, { fg: palette.text, bg: palette.bg });
   canvas.fill(0, 0, width, height, { bg: palette.bg, fg: palette.text });
   const layer = ui.viewLayer === 'dag' ? 'dag' : 'agent';
-  const layout = layer === 'agent' && width >= 112 && ui.expanded !== true
+  const layout = layer === 'agent' && ui.expanded !== true
     ? agentDashboardLayout(width, height, { sidebar, expanded: false })
     : dashboardLayout(width, height, { sidebar, expanded: ui.expanded === true });
   const hitboxes = {
@@ -767,6 +770,8 @@ export function renderApp(viewOrSnapshot, uiOrOptions, options = {}) {
   let agentTasks = null;
   let agentDetailsScroll = null;
   const agentWide = layer === 'agent' && layout.layout === 'investigation';
+  const agentNarrow = layer === 'agent' && layout.layout === 'duty' && ui.expanded !== true;
+  const agentTiny = layer === 'agent' && layout.layout === 'tiny';
   if (agentWide) {
     const graphFilter = ui.graphFilter ?? 'all';
     const graphSummary = graphFilter !== 'all' ? runSummary(run, { now: viewNow }) : undefined;
@@ -791,11 +796,29 @@ export function renderApp(viewOrSnapshot, uiOrOptions, options = {}) {
       now, time, motion: viewMotion, palette, language, freshness, buffers: frameBuffers,
     });
     taskScroll = { runs: agentRuns, agents: agentPanel, agentTasks, details: agentDetailsScroll };
+  } else if (agentNarrow) {
+    const graphFilter = ui.graphFilter ?? 'all';
+    const graphSummary = graphFilter !== 'all' ? runSummary(run, { now: viewNow }) : undefined;
+    const criticalIds = graphFilter !== 'all' ? criticalNodeIds(graphSummary) : undefined;
+    agentRuns = renderNarrowAgentRuns(canvas, layout.runs, snapshot, ui, { time, now: viewNow, palette, motion: viewMotion, language }, hitboxes);
+    agentPanel = renderNarrowAgentRoster(canvas, layout.agents, run, ui, {
+      time, now: viewNow, palette, motion: viewMotion, language, snapshot, freshness, criticalIds,
+    }, hitboxes);
+    agentTasks = renderNarrowAgentTasks(canvas, layout.taskList, run, snapshot, ui, {
+      time, now: viewNow, palette, motion: viewMotion, language, freshness, criticalIds,
+    });
+    agentDetailsScroll = renderDuty(canvas, layout.details, snapshot, ui, { now, time, motion: viewMotion, palette, language, freshness, buffers: frameBuffers });
+    taskScroll = { runs: agentRuns, agents: agentPanel, agentTasks, details: agentDetailsScroll };
+  } else if (agentTiny) {
+    agentDetailsScroll = renderDuty(canvas, layout.details, snapshot, ui, {
+      now, time, motion: viewMotion, palette, language, freshness, buffers: frameBuffers,
+    });
+    taskScroll = { details: agentDetailsScroll };
   } else if (layout.sidebar) {
     panel(canvas, layout.sidebar, t(language, 'navigation'), { palette });
     taskScroll = renderSidebar(canvas, layout.sidebar, snapshot, ui, { time, now, palette, motion: viewMotion, language }, hitboxes);
   }
-  const graph = agentWide
+  const graph = agentWide || agentNarrow || agentTiny
     ? {
       layout: agentPanel?.layout ?? null,
       scroll: agentPanel?.scroll ?? 0,
@@ -814,12 +837,12 @@ export function renderApp(viewOrSnapshot, uiOrOptions, options = {}) {
     : { layout: null, scroll: 0, maxScroll: 0, viewportH: 0, nodeRects: new Map(), stationRects: new Map(), contentH: 0, bar: null };
   for (const [id, rect] of graph.nodeRects ?? []) hitboxes.nodes.set(id, rect);
   const motion = viewMotion;
-  const narrow = !agentWide && layout.layout === 'duty' && layout.details.h >= 12
+  const narrow = !agentWide && !agentNarrow && !agentTiny && layout.layout === 'duty' && layout.details.h >= 12
     ? renderNarrowDuty(canvas, layout.details, snapshot, ui, {
       now, time, motion, palette, language, freshness, buffers: frameBuffers,
     }, hitboxes)
     : null;
-  const detailsScroll = agentWide ? agentDetailsScroll : (taskScroll?.details ?? (narrow
+  const detailsScroll = agentWide || agentNarrow || agentTiny ? agentDetailsScroll : (taskScroll?.details ?? (narrow
     ? narrow.details
     : layout.layout === 'duty'
       ? renderDuty(canvas, layout.details, snapshot, ui, {
@@ -871,7 +894,7 @@ export function renderApp(viewOrSnapshot, uiOrOptions, options = {}) {
     if (clipped.w > 0 && clipped.h > 0) hitboxes.regions.set(id, clipped);
   };
   if (!ui.settingsMenu && !ui.help && !ui.switcher) {
-    if (agentWide) {
+    if (agentWide || agentNarrow || agentTiny) {
       if (layout.runs) addRegion('runs', layout.runs);
       if (layout.agents) addRegion('agents', layout.agents);
       if (layout.taskList) addRegion('agentTasks', layout.taskList);
@@ -902,7 +925,7 @@ export function renderApp(viewOrSnapshot, uiOrOptions, options = {}) {
     }
   }
   const emptyScroll = { viewportH: 0, contentH: 0, offset: 0, maxScroll: 0, bar: null };
-  const agentScrollBucket = agentWide
+  const agentScrollBucket = agentWide || agentNarrow
     ? {
       viewportH: agentPanel?.viewportH ?? 0,
       contentH: agentPanel?.contentH ?? 0,
@@ -912,7 +935,7 @@ export function renderApp(viewOrSnapshot, uiOrOptions, options = {}) {
       region: agentPanel?.region ?? null,
     }
     : emptyScroll;
-  const agentTasksScrollBucket = agentWide
+  const agentTasksScrollBucket = agentWide || agentNarrow
     ? {
       viewportH: agentTasks?.viewportH ?? 0,
       contentH: agentTasks?.contentH ?? 0,
@@ -930,7 +953,7 @@ export function renderApp(viewOrSnapshot, uiOrOptions, options = {}) {
     run,
     selectedNode: run?.nodes.find(node => node.id === ui.selectedNodeId),
     hitboxes,
-    scroll: agentWide
+    scroll: agentWide || agentNarrow
       ? {
         graph: emptyScroll,
         tasks: emptyScroll,

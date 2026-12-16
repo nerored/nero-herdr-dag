@@ -8,23 +8,23 @@
     "  build pipeline › run overview · RUNNING · 1/3 done · 1 running      ",
     "───╔═ COMMANDS ═══════════════════════════════════════════════ 18 ╗───",
     "╭─ ║ : type a command                                             ║──╮",
-    "│ ▸║ ▸ Open run summary                                           ║ █│",
+    "│▸ ║ ▸ Open run summary                                           ║%█│",
     "╰──║   Find run, node, or task                                    ║──╯",
     "╭─ ║   Filter graph: failed                                       ║──╮",
-    "│  ║   Filter graph: blocked                                      ║ █│",
-    "╰──║   Filter graph: running                                      ║──╯",
-    "╭─ ║   Highlight the critical path                                ║──╮",
-    "│  ║   Show all graph nodes                                       ║  │",
-    "╰──║   Graph view: Task                                           ║──╯",
-    "╭─ ║   Graph view: Agent                                          ║g ╮",
+    "│  ║   Filter graph: blocked                                      ║% │",
+    "│  ║   Filter graph: running                                      ║% │",
+    "╰──║   Highlight the critical path                                ║──╯",
+    "╭─ ║   Show all graph nodes                                       ║──╮",
+    "│ S║   Graph view: Task                                           ║  │",
+    "│  ║   Graph view: Agent                                          ║  │",
     "│  ║   Focus selected node                                        ║  │",
-    "│  ║   Toggle task scope                                          ║ █│",
-    "│ b║   Toggle completed tasks                                     ║ ░│",
-    "│ b║   Toggle verbose details                                     ║ ░│",
-    "│ █║   Start the tour                                             ║ ░│",
-    "│  ║   Undo clear completed                                       ║ ░│",
-    "│ e║   HELP · KEY BINDINGS                                        ║ ░│",
-    "│ a║  ↑↓ move · Enter run · :/Esc close                           ║ ░│",
+    "│  ║   Toggle task scope                                          ║  │",
+    "│  ║   Toggle completed tasks                                     ║  │",
+    "╰──║   Toggle verbose details                                     ║──╯",
+    "╭─ ║   Start the tour                                             ║g ╮",
+    "│  ║   Undo clear completed                                       ║  │",
+    "│ ●║   HELP · KEY BINDINGS                                        ║ █│",
+    "│ b║  ↑↓ move · Enter run · :/Esc close                           ║ ░│",
     "╰──╚══════════════════════════════════════════════════════════════╝──╯",
     "──────────────────────────────────────────────────────────────────────",
     " ●run ✓done ×fail ◌wait ? Help m select x clear  z… ● OFF  ⚙ SETTINGS "
@@ -156,44 +156,38 @@
       "h": 20
     },
     "regions": {
-      "cells": {
-        "x": 1,
-        "y": 7,
-        "w": 68,
-        "h": 1
+      "agentTasks": {
+        "x": 0,
+        "y": 10,
+        "w": 70,
+        "h": 7
+      },
+      "agents": {
+        "x": 0,
+        "y": 6,
+        "w": 70,
+        "h": 4
       },
       "details": {
         "x": 0,
-        "y": 12,
+        "y": 17,
         "w": 70,
-        "h": 10
+        "h": 5
       },
       "runs": {
-        "x": 1,
-        "y": 4,
-        "w": 68,
-        "h": 1
-      },
-      "tasks": {
-        "x": 1,
-        "y": 10,
-        "w": 68,
-        "h": 1
+        "x": 0,
+        "y": 3,
+        "w": 70,
+        "h": 3
       }
     },
     "runs": {},
     "scrollbars": {
-      "cells": {
-        "x": 68,
-        "y": 7,
-        "w": 1,
-        "h": 1
-      },
       "details": {
         "x": 68,
-        "y": 14,
+        "y": 19,
         "w": 1,
-        "h": 7
+        "h": 2
       },
       "runs": {
         "x": 68,

@@ -388,7 +388,10 @@ test('70x24 duty layout stores w with a wide-only toast and paints no graph', as
     assert.equal(viewer.ui.viewLayer, 'agent', `${language}: duty remains in Agent layer`);
     assert.equal(viewer.lastRender.graph.layout, null, 'duty has no graph layout');
     assert.equal(viewer.lastRender.hitboxes.graphTabs, undefined, 'duty paints no graph tabs');
-    assert.equal(viewer.lastRender.hitboxes.stations.size, 0, 'duty paints no stations');
+    assert.equal(viewer.lastRender.hitboxes.stations.size, 2, 'Agent duty paints the visible roster stations');
+    for (const agent of ['forge', 'probe']) {
+      assert.ok(viewer.lastRender.hitboxes.stations.has(JSON.stringify(['agent', agent])), `Agent duty hitboxes ${agent}`);
+    }
     const toast = viewer.ui.toasts.find(entry => entry.kind === 'warning');
     assert.ok(toast, `${language}: wide-only toast emitted`);
     const footer = frameLines(viewer.lastRender.text).at(-1);

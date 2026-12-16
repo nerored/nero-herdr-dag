@@ -7,22 +7,30 @@
     "  DAG STUDIO  v1.0.1  ● LIVE   fr…001   captured now  ",
     "  build pipeline › build-api › st_api · RUNNING       ",
     "──────────────────────────────────────────────────────",
-    "╭─ RUNS ─────────────────────────────────────────────╮",
-    "│ ▸ ● build pipeline 52%                             │",
-    "│   ✓ docs refresh 100%                              │",
+    "╭─ RUNS 2 ───────────────────────────────────────────╮",
+    "│▸ ● build pipeline                              52% │",
+    "│  ✓ docs refresh                               100% │",
+    "│                                                    │",
+    "╰────────────────────────────────────────────────────╯",
+    "╭─ AGENTS ───────────────────────────────────────────╮",
+    "│▸  (๑•̀ω•́๑)   @forge Running 4 tasks · build-… ● 62% │",
+    "│   (・ω・)   @reviewer Pending 1 task · test-… ○ 0% │",
+    "│                                                    │",
+    "│                                                    │",
     "│                                                    │",
     "│                                                    │",
     "│                                                    │",
     "╰────────────────────────────────────────────────────╯",
-    "╭─ CELLS · build pipeline ───────────────────────────╮",
-    "│   ✓ intake 100%                                    │",
-    "│ ▸ ● build-api 62%                                  │",
-    "│   ○ test-suite 0%                                  │",
-    "│   ○ ux 0%                                          │",
-    "│   ✓ ship 100%                                      │",
-    "╰────────────────────────────────────────────────────╯",
-    "╭─ TASKS ────────────────────────────────────────────╮",
-    "│   ● Execute plan todo 13 40%                       │",
+    "╭─ AGENT TASKS · @forge ────────────────────────── 4 ╮",
+    "│ ▸  ● build the HTTP API                        62% │",
+    "│   Running ██████░░░░ ▶ bash running 3s · 12345/67… │",
+    "│    ✓ intake probe                             100% │",
+    "│   Completed ██████████ ✓ evidence captured · 2m a… │",
+    "│    ○ polish the UI                              0% │",
+    "│   Pending ░░░░░░░░░░ ○ queued · ←0→0               │",
+    "│    ✓ ship the build                           100% │",
+    "│   Completed ██████████ ✓ evidence captured · ←0→0  │",
+    "│                                                    │",
     "│                                                    │",
     "│                                                    │",
     "╰────────────────────────────────────────────────────╯",
@@ -30,19 +38,11 @@
     "│                                                    │",
     "│  ● RUNNING   00:02:20  attempt 1                  █│",
     "│ build-api · api · st_api                          █│",
-    "│ build pipeline · 2/5 done · 1 running             █│",
-    "│ ████████████████████████████───────────────── 62% █│",
-    "│                                                   █│",
-    "│ error none recorded                               █│",
-    "│ forge · acme/atlas-code                           █│",
-    "│ e details · v switch · s settings · ? help        █│",
-    "│ METRICS ──────────────────────────────────────────█│",
-    "│ tokens     12.3k in / 6.8k out                    █│",
-    "│ TOKEN RATE ▁▁▁▁▁▁▁▁▁▁▁▁▄▅▆█ (history)  peak 42/s  ░│",
-    "│ retries    failed turns not recorded              ░│",
-    "│ turns      3 · tools 7                            ░│",
-    "│ CONNECTIONS ──────────────────────────────────────░│",
-    "│ in  intake                                        ░│",
+    "│ build pipeline · 2/5 done · 1 running             ░│",
+    "│ ████████████████████████████───────────────── 62% ░│",
+    "│                                                   ░│",
+    "│ error none recorded                               ░│",
+    "│ forge · acme/atlas-code                           ░│",
     "╰────────────────────────────────────────────────────╯",
     "──────────────────────────────────────────────────────",
     " ● ✓ × ◌  ? Help m select x clear   ● OFF  ⚙ SETTINGS "
@@ -81,87 +81,56 @@
       "h": 1
     },
     "helpPanel": null,
-    "nodes": {
-      "api": {
-        "x": 1,
-        "y": 12,
-        "w": 52,
-        "h": 1
-      },
-      "intake": {
-        "x": 1,
-        "y": 11,
-        "w": 52,
-        "h": 1
-      },
-      "ship": {
-        "x": 1,
-        "y": 15,
-        "w": 52,
-        "h": 1
-      },
-      "tests": {
-        "x": 1,
-        "y": 13,
-        "w": 52,
-        "h": 1
-      },
-      "ux": {
-        "x": 1,
-        "y": 14,
-        "w": 52,
-        "h": 1
-      }
-    },
+    "nodes": {},
     "palette": null,
     "paletteFilter": null,
     "palettePanel": null,
     "regions": {
-      "cells": {
-        "x": 1,
-        "y": 11,
-        "w": 52,
-        "h": 5
+      "agentTasks": {
+        "x": 0,
+        "y": 17,
+        "w": 54,
+        "h": 13
+      },
+      "agents": {
+        "x": 0,
+        "y": 8,
+        "w": 54,
+        "h": 9
       },
       "details": {
         "x": 0,
-        "y": 22,
+        "y": 30,
         "w": 54,
-        "h": 18
+        "h": 10
       },
       "runs": {
-        "x": 1,
-        "y": 4,
-        "w": 52,
+        "x": 0,
+        "y": 3,
+        "w": 54,
         "h": 5
-      },
-      "tasks": {
-        "x": 1,
-        "y": 18,
-        "w": 52,
-        "h": 3
       }
     },
     "runs": {
       "run_build": {
         "x": 1,
         "y": 4,
-        "w": 52,
+        "w": 51,
         "h": 1
       },
       "run_docs": {
         "x": 1,
         "y": 5,
-        "w": 52,
+        "w": 51,
         "h": 1
       }
     },
     "scrollbars": {
       "details": {
         "x": 52,
-        "y": 24,
+        "y": 32,
         "w": 1,
-        "h": 15
+        "h": 7
       }
     },
     "selectHint": {
@@ -177,7 +146,20 @@
       "h": 1
     },
     "settingsOptions": {},
-    "stations": {},
+    "stations": {
+      "[\"agent\",\"forge\"]": {
+        "x": 1,
+        "y": 9,
+        "w": 51,
+        "h": 1
+      },
+      "[\"agent\",\"reviewer\"]": {
+        "x": 1,
+        "y": 10,
+        "w": 51,
+        "h": 1
+      }
+    },
     "switcher": null,
     "switcherFilter": null,
     "switcherPanel": null,

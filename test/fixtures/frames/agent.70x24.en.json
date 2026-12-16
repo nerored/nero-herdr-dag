@@ -7,24 +7,24 @@
     "  DAG STUDIO  v1.0.1      ● LIVE   frame-fixture-0001   captured now  ",
     "  build pipeline › build-api › st_api · RUNNING · ↻ 1                 ",
     "──────────────────────────────────────────────────────────────────────",
-    "╭─ RUNS ─────────────────────────────────────────────────────────────╮",
-    "│ ▸ ● build pipeline 52%                                            █│",
+    "╭─ RUNS 2 ───────────────────────────────────────────────────────────╮",
+    "│▸ ● build pipeline                                              52%█│",
     "╰────────────────────────────────────────────────────────────────────╯",
-    "╭─ CELLS · build pipeline ───────────────────────────────────────────╮",
-    "│   ✓ intake 100%                                                   █│",
+    "╭─ AGENTS ───────────────────────────────────────────────────────────╮",
+    "│▸  (๑•̀ω•́๑)   @forge Running 4 tasks · build-api               ● 62% │",
+    "│   (・ω・)   @reviewer Pending 1 task · test-suite             ○ 0% │",
     "╰────────────────────────────────────────────────────────────────────╯",
-    "╭─ TASKS ────────────────────────────────────────────────────────────╮",
-    "│   ● Execute plan todo 13 40%                                       │",
+    "╭─ AGENT TASKS · @forge ────────────────────────────────────────── 4 ╮",
+    "│ ▸  ● build the HTTP API                                        62%█│",
+    "│   Running ███████░░░░░ ▶ bash running 3s · 12345/6789tok · 3t · 7…█│",
+    "│    ✓ intake probe                                             100%░│",
+    "│   Completed ████████████ ✓ evidence captured · 2m ago · ←1→1      ░│",
+    "│                                                                    │",
     "╰────────────────────────────────────────────────────────────────────╯",
     "╭─ CURRENT NODE · build-api ──────────────────────────────── Running ╮",
     "│                                                                    │",
-    "│  ● RUNNING   00:02:20  attempt 1                                  █│",
-    "│ build-api · api · st_api                                          █│",
-    "│ build pipeline · 2/5 done · 1 running                             ░│",
-    "│ ██████████████████████████████████████─────────────────────── 62% ░│",
-    "│                                                                   ░│",
-    "│ error none recorded                                               ░│",
-    "│ forge · acme/atlas-code                                           ░│",
+    "│ ● RUNNING  00:02:20  attempt 1                                    █│",
+    "│ build-api · api · st_api                                          ░│",
     "╰────────────────────────────────────────────────────────────────────╯",
     "──────────────────────────────────────────────────────────────────────",
     " ●run ✓done ×fail ◌wait ? Help m select x clear  z… ● OFF  ⚙ SETTINGS "
@@ -63,63 +63,56 @@
       "h": 1
     },
     "helpPanel": null,
-    "nodes": {
-      "intake": {
-        "x": 1,
-        "y": 7,
-        "w": 68,
-        "h": 1
-      }
-    },
+    "nodes": {},
     "palette": null,
     "paletteFilter": null,
     "palettePanel": null,
     "regions": {
-      "cells": {
-        "x": 1,
-        "y": 7,
-        "w": 68,
-        "h": 1
+      "agentTasks": {
+        "x": 0,
+        "y": 10,
+        "w": 70,
+        "h": 7
+      },
+      "agents": {
+        "x": 0,
+        "y": 6,
+        "w": 70,
+        "h": 4
       },
       "details": {
         "x": 0,
-        "y": 12,
+        "y": 17,
         "w": 70,
-        "h": 10
+        "h": 5
       },
       "runs": {
-        "x": 1,
-        "y": 4,
-        "w": 68,
-        "h": 1
-      },
-      "tasks": {
-        "x": 1,
-        "y": 10,
-        "w": 68,
-        "h": 1
+        "x": 0,
+        "y": 3,
+        "w": 70,
+        "h": 3
       }
     },
     "runs": {
       "run_build": {
         "x": 1,
         "y": 4,
-        "w": 68,
+        "w": 67,
         "h": 1
       }
     },
     "scrollbars": {
-      "cells": {
+      "agentTasks": {
         "x": 68,
-        "y": 7,
+        "y": 11,
         "w": 1,
-        "h": 1
+        "h": 4
       },
       "details": {
         "x": 68,
-        "y": 14,
+        "y": 19,
         "w": 1,
-        "h": 7
+        "h": 2
       },
       "runs": {
         "x": 68,
@@ -141,7 +134,20 @@
       "h": 1
     },
     "settingsOptions": {},
-    "stations": {},
+    "stations": {
+      "[\"agent\",\"forge\"]": {
+        "x": 1,
+        "y": 7,
+        "w": 67,
+        "h": 1
+      },
+      "[\"agent\",\"reviewer\"]": {
+        "x": 1,
+        "y": 8,
+        "w": 67,
+        "h": 1
+      }
+    },
     "switcher": null,
     "switcherFilter": null,
     "switcherPanel": null,

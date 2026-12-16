@@ -143,6 +143,21 @@ function compareLabels(a, b) {
   return aa < bb ? -1 : aa > bb ? 1 : 0;
 }
 
+// One filter rule for station roster members and task rows. Node-backed
+// members reuse the graph's nodeMatchesFilter (including isBlockedState's
+// paused handling); task-backed members feed the same triage states through
+// the same predicates so roster badges and task rows cannot disagree.
+export function stationMemberMatchesFilter(member, graphFilter = 'all', criticalIds = new Set(), task = member?.task ?? member?.node?.task) {
+  if (!member || graphFilter === 'all') return true;
+  if (member.node !== undefined) return nodeMatchesFilter(member.node, graphFilter, criticalIds);
+  const status = task?.status ?? task?.state;
+  if (graphFilter === 'failed') return isFailedState(status);
+  if (graphFilter === 'blocked') return isBlockedState(status);
+  if (graphFilter === 'running') return status === 'running';
+  if (graphFilter === 'critical') return criticalIds.has(task?.id ?? member.taskId);
+  return false;
+}
+
 export function stationTaskRows(run, stationKey, {
   selectedNodeId, selectedTaskId, graphFilter = 'all', criticalIds = new Set(),
 } = {}) {
@@ -152,13 +167,7 @@ export function stationTaskRows(run, stationKey, {
   const rows = station.members.map(member => {
     const task = member.task ?? member.node?.task ?? tasksById.get(member.taskId);
     const entity = effectiveEntity(member);
-    const nodeBacked = member.node !== undefined;
-    const matched = graphFilter === 'all' ? true : nodeBacked
-      ? nodeMatchesFilter(member.node, graphFilter, criticalIds)
-      : graphFilter === 'failed' ? isFailedState(task?.status)
-        : graphFilter === 'blocked' ? isBlockedState(task?.status)
-          : graphFilter === 'running' ? task?.status === 'running'
-            : graphFilter === 'critical' ? criticalIds.has(task?.id) : false;
+    const matched = stationMemberMatchesFilter(member, graphFilter, criticalIds, task);
     return {
       key: rowKey(run?.id, member), runId: run?.id, nodeId: member.nodeId ?? null,
       taskId: member.taskId ?? null, stationKey, node: member.node, task,

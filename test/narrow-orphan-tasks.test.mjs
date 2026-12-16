@@ -73,6 +73,7 @@ const dutyViewer = async ({ columns, rows }) => {
       rows,
     },
   });
+  viewer.ui.viewLayer = 'dag';
   viewer.ui.follow = false;
   return viewer;
 };

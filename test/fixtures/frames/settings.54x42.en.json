@@ -7,42 +7,42 @@
     "  DAG STUDIO  v1.0.1  ● LIVE   fr…001   captured now  ",
     "  build pipeline › run overview · RUNNING             ",
     "──────────────────────────────────────────────────────",
-    "╭─ RUNS ─────────────────────────────────────────────╮",
-    "│ ▸ ● build pipeline 54%                             │",
-    "│   ✓ docs refresh 100%                              │",
-    "│                                                    │",
-    "│                                                    │",
+    "╭─ RUNS 2 ───────────────────────────────────────────╮",
+    "│▸ ● build pipeline                              54% │",
+    "│  ✓ docs refresh                               100% │",
     "│                                                    │",
     "╰────────────────────────────────────────────────────╯",
-    "╭─ CELLS · build pipeline ───────────────────────────╮",
-    "│   ✓ intake 100%                                    │",
-    "│   ● build-api 62%                                  │",
-    "│   ○ test-suite 0%                                  │",
+    "╭─ AGENTS ───────────────────────────────────────────╮",
+    "│   (๑•̀ω•́๑)   @coder Running 1 task · build-a… ● 62% │",
+    "│   (・ω・)   ? Unassigned Pending 2 tasks ·… ○ 100% │",
+    "│                                                    │",
+    "│                                                    │",
+    "│                                                    │",
     "│                                                    │",
     "│  ╔═ SETTINGS ═══════════════════════════════════╗  │",
     "╰──║                                              ║──╯",
     "╭─ ║                                              ║──╮",
-    "│  ║    Theme: system                             ║  │",
+    "│ S║    Theme: system                             ║  │",
     "│  ║  ▸ Animation: OFF (this session)             ║  │",
     "│  ║    Language: English                         ║  │",
-    "╰──║                                              ║──╯",
-    "╭─ ║                                              ║g ╮",
     "│  ║                                              ║  │",
-    "│  ║  ↑↓ select · Enter change · Esc close        ║ █│",
-    "│ b╚══════════════════════════════════════════════╝ █│",
-    "│ build pipeline · 1/3 done · 1 running             █│",
-    "│ ████████████████████████───────────────────── 54% █│",
-    "│                                                   █│",
-    "│ error none recorded                               █│",
-    "│ agent not recorded · model not recorded           █│",
-    "│ e details · v switch · s settings · ? help        █│",
-    "│ RUN SUMMARY ──────────────────────────────────────█│",
-    "│ × 0 failed · ◌ 0 blocked                          ░│",
-    "│ ● 1 running · ✓ 1 done                            ░│",
-    "│ ▸ 1 all · 2 ×0 · 3 ◌0 · 4 ●1 · 5 path             ░│",
-    "│ EFFICIENCY                                        ░│",
-    "│ tokens   12.3k in / 6.8k out 1/3                  ░│",
+    "│  ║                                              ║  │",
+    "│  ║                                              ║  │",
+    "│  ║  ↑↓ select · Enter change · Esc close        ║  │",
+    "│  ╚══════════════════════════════════════════════╝  │",
+    "│                                                    │",
+    "│                                                    │",
+    "│                                                    │",
+    "╰────────────────────────────────────────────────────╯",
+    "╭─ RUN · build pipeline ──────────────────── Running ╮",
+    "│                                                    │",
+    "│  ● RUNNING   —  attempt 1                         █│",
+    "│ build pipeline · run_build                        ░│",
+    "│ build pipeline · 1/3 done · 1 running             ░│",
+    "│ ████████████████████████───────────────────── 54% ░│",
     "│                                                   ░│",
+    "│ error none recorded                               ░│",
+    "│ agent not recorded · model not recorded           ░│",
     "╰────────────────────────────────────────────────────╯",
     "──────────────────────────────────────────────────────",
     " ● ✓ × ◌  ? Help m select x clear   ● OFF  ⚙ SETTINGS "
@@ -69,26 +69,7 @@
       "h": 1
     },
     "helpPanel": null,
-    "nodes": {
-      "api": {
-        "x": 1,
-        "y": 12,
-        "w": 52,
-        "h": 1
-      },
-      "intake": {
-        "x": 1,
-        "y": 11,
-        "w": 52,
-        "h": 1
-      },
-      "tests": {
-        "x": 1,
-        "y": 13,
-        "w": 52,
-        "h": 1
-      }
-    },
+    "nodes": {},
     "palette": null,
     "paletteFilter": null,
     "palettePanel": null,
@@ -97,13 +78,13 @@
       "run_build": {
         "x": 1,
         "y": 4,
-        "w": 52,
+        "w": 51,
         "h": 1
       },
       "run_docs": {
         "x": 1,
         "y": 5,
-        "w": 52,
+        "w": 51,
         "h": 1
       }
     },
@@ -140,7 +121,20 @@
         "h": 1
       }
     },
-    "stations": {},
+    "stations": {
+      "[\"agent\",\"coder\"]": {
+        "x": 1,
+        "y": 9,
+        "w": 51,
+        "h": 1
+      },
+      "[\"unassigned\"]": {
+        "x": 1,
+        "y": 10,
+        "w": 51,
+        "h": 1
+      }
+    },
     "switcher": null,
     "switcherFilter": null,
     "switcherPanel": null,

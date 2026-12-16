@@ -7,14 +7,14 @@
     "  DAG STUDIO  v1.0.1  ● LIVE   fr…001   captured now  ",
     "  build pipeline › run overview · RUNNING             ",
     "──────────────────────────────────────────────────────",
-    "╭─ RUNS ─────────────────────────────────────────────╮",
-    "│ ▸ ● build pipeline 54%                             │",
-    "│   ✓ docs refresh 100%                              │",
-    "│                                                    │",
-    "│                                                    │",
+    "╭─ RUNS 2 ───────────────────────────────────────────╮",
+    "│▸ ● build pipeline                              54% │",
+    "│  ✓ docs refresh                               100% │",
     "│                                                    │",
     "╰────────────────────────────────────────────────────╯",
-    "╭─╔═ COMMANDS ═════════════════════════════════ 18 ╗─╮",
+    "╭─ AGENTS ───────────────────────────────────────────╮",
+    "│   (๑•̀ω•́๑)   @coder Running 1 task · build-a… ● 62% │",
+    "│ ╔═ COMMANDS ═════════════════════════════════ 18 ╗ │",
     "│ ║ : type a command                               ║ │",
     "│ ║ ▸ Open run summary                             ║ │",
     "│ ║   Find run, node, or task                      ║ │",
@@ -25,24 +25,24 @@
     "│ ║   Show all graph nodes                         ║ │",
     "│ ║   Graph view: Task                             ║ │",
     "│ ║   Graph view: Agent                            ║ │",
-    "╰─║   Focus selected node                          ║─╯",
-    "╭─║   Toggle task scope                            ║ ╮",
+    "│ ║   Focus selected node                          ║ │",
+    "│ ║   Toggle task scope                            ║ │",
     "│ ║   Toggle completed tasks                       ║ │",
-    "│ ║   Toggle verbose details                       ║█│",
-    "│ ║   Start the tour                               ║█│",
-    "│ ║   Undo clear completed                         ║█│",
-    "│ ║   HELP · KEY BINDINGS                          ║█│",
-    "│ ║   SETTINGS                                     ║█│",
-    "│ ║   quit (close Help first)                      ║█│",
-    "│ ║  ↑↓ move · Enter run · :/Esc close             ║█│",
-    "│ ╚════════════════════════════════════════════════╝█│",
-    "│ RUN SUMMARY ──────────────────────────────────────█│",
-    "│ × 0 failed · ◌ 0 blocked                          ░│",
-    "│ ● 1 running · ✓ 1 done                            ░│",
-    "│ ▸ 1 all · 2 ×0 · 3 ◌0 · 4 ●1 · 5 path             ░│",
-    "│ EFFICIENCY                                        ░│",
-    "│ tokens   12.3k in / 6.8k out 1/3                  ░│",
+    "│ ║   Toggle verbose details                       ║ │",
+    "│ ║   Start the tour                               ║ │",
+    "│ ║   Undo clear completed                         ║ │",
+    "│ ║   HELP · KEY BINDINGS                          ║ │",
+    "│ ║   SETTINGS                                     ║ │",
+    "╰─║   quit (close Help first)                      ║─╯",
+    "╭─║  ↑↓ move · Enter run · :/Esc close             ║ ╮",
+    "│ ╚════════════════════════════════════════════════╝ │",
+    "│  ● RUNNING   —  attempt 1                         █│",
+    "│ build pipeline · run_build                        ░│",
+    "│ build pipeline · 1/3 done · 1 running             ░│",
+    "│ ████████████████████████───────────────────── 54% ░│",
     "│                                                   ░│",
+    "│ error none recorded                               ░│",
+    "│ agent not recorded · model not recorded           ░│",
     "╰────────────────────────────────────────────────────╯",
     "──────────────────────────────────────────────────────",
     " ● ✓ × ◌  ? Help m select x clear   ● OFF  ⚙ SETTINGS "
@@ -186,38 +186,38 @@
       "h": 22
     },
     "regions": {
-      "cells": {
-        "x": 1,
-        "y": 11,
-        "w": 52,
-        "h": 5
+      "agentTasks": {
+        "x": 0,
+        "y": 17,
+        "w": 54,
+        "h": 13
+      },
+      "agents": {
+        "x": 0,
+        "y": 8,
+        "w": 54,
+        "h": 9
       },
       "details": {
         "x": 0,
-        "y": 22,
+        "y": 30,
         "w": 54,
-        "h": 18
+        "h": 10
       },
       "runs": {
-        "x": 1,
-        "y": 4,
-        "w": 52,
+        "x": 0,
+        "y": 3,
+        "w": 54,
         "h": 5
-      },
-      "tasks": {
-        "x": 1,
-        "y": 18,
-        "w": 52,
-        "h": 3
       }
     },
     "runs": {},
     "scrollbars": {
       "details": {
         "x": 52,
-        "y": 24,
+        "y": 32,
         "w": 1,
-        "h": 15
+        "h": 7
       }
     },
     "selectHint": {

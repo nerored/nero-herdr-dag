@@ -8,22 +8,22 @@
     "  ╔═ HELP · KEY BINDINGS ═════════════════════════════════1-17/33══╗  ",
     "──║                                                                ║──",
     "╭─║  MOVE                                                          ║─╮",
-    "│ ║  ↑/↓  j/k            scroll the focused region one line        ║█│",
+    "│▸║  ↑/↓  j/k            scroll the focused region one line        ║█│",
     "╰─║  PgUp / PgDn         scroll the focused region by half a page  ║─╯",
     "╭─║  g / G  Home/End     jump the focused region to top/bottom     ║─╮",
-    "│ ║  Tab / Shift-Tab     select next / previous cell               ║█│",
-    "╰─║  VIEW                                                          ║─╯",
-    "╭─║  Click               select node, task, or run                 ║─╮",
-    "│ ║  m                   release mouse tracking for Herdr drag-s…  ║ │",
-    "╰─║  Mouse wheel         scroll one page                           ║─╯",
-    "╭─║  ← / →               switch run                                ║ ╮",
+    "│ ║  Tab / Shift-Tab     select next / previous cell               ║ │",
+    "│ ║  VIEW                                                          ║ │",
+    "╰─║  Click               select node, task, or run                 ║─╯",
+    "╭─║  m                   release mouse tracking for Herdr drag-s…  ║─╮",
+    "│ ║  Mouse wheel         scroll one page                           ║ │",
+    "│ ║  ← / →               switch run                                ║ │",
     "│ ║  Space / Enter       fold or unfold selected node              ║ │",
-    "│ ║  d                   toggle verbose details (wide layouts) ·…  ║█│",
-    "│ ║  e / Esc             expand details · Backspace returns to t…  ║░│",
-    "│ ║  w                   switch graph view (task/agent)            ║░│",
-    "│ ║  v / /               open finder (runs/nodes/tasks)            ║░│",
-    "│ ║  f                   toggle auto-follow                        ║░│",
-    "│ ║  S                   toggle sidebar on wide layouts            ║░│",
+    "│ ║  d                   toggle verbose details (wide layouts) ·…  ║ │",
+    "│ ║  e / Esc             expand details · Backspace returns to t…  ║ │",
+    "╰─║  w                   switch graph view (task/agent)            ║─╯",
+    "╭─║  v / /               open finder (runs/nodes/tasks)            ║ ╮",
+    "│ ║  f                   toggle auto-follow                        ║ │",
+    "│ ║  S                   toggle sidebar on wide layouts            ║█│",
     "│ ║  Data: LIVE · controller · 2026-11-16T12:00:00Z                ║░│",
     "╰─╚════════════════════════════════════════════════════════════════╝─╯",
     "──────────────────────────────────────────────────────────────────────",
@@ -56,14 +56,7 @@
       "w": 66,
       "h": 21
     },
-    "nodes": {
-      "intake": {
-        "x": 1,
-        "y": 7,
-        "w": 68,
-        "h": 1
-      }
-    },
+    "nodes": {},
     "palette": null,
     "paletteFilter": null,
     "palettePanel": null,
@@ -72,7 +65,7 @@
       "run_build": {
         "x": 1,
         "y": 4,
-        "w": 68,
+        "w": 67,
         "h": 1
       }
     },
@@ -90,7 +83,20 @@
       "h": 1
     },
     "settingsOptions": {},
-    "stations": {},
+    "stations": {
+      "[\"agent\",\"coder\"]": {
+        "x": 1,
+        "y": 7,
+        "w": 67,
+        "h": 1
+      },
+      "[\"unassigned\"]": {
+        "x": 1,
+        "y": 8,
+        "w": 67,
+        "h": 1
+      }
+    },
     "switcher": null,
     "switcherFilter": null,
     "switcherPanel": null,

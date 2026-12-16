@@ -14,10 +14,13 @@ import { regionAt } from '../src/scroll.mjs';
 import {
   contrastRatio as themeContrastRatio, createTheme, paletteAt, paletteFor,
 } from '../src/theme.mjs';
-import { sparkline, width } from '../src/text.mjs';
+import { charWidth, segments, sparkline, width } from '../src/text.mjs';
 import { withOrphanRun } from '../src/orphan-run.mjs';
 import { invalidateOverlayHitboxes } from '../src/render-overlays.mjs';
-import { kaomojiFrame } from '../src/graph-cells.mjs';
+import { kaomojiFrame, spinnerFrame } from '../src/graph-cells.mjs';
+import { stationMemberMatchesFilter } from '../src/graph-scene.mjs';
+import { renderNarrowAgentTasks } from '../src/render-agent.mjs';
+import { renderFixtureFrame } from './frame-fixtures.mjs';
 
 const now = 1_000_000;
 const frameLines = result => result.text.split('\n');
@@ -252,6 +255,515 @@ test('narrow layouts become one duty panel with no graph canvas', () => {
   }
 });
 
+const overlaps = (a, b) => Boolean(a && b) && a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
+function rectLines(result, rect) {
+  return result.text.split('\n').slice(rect.y, rect.y + rect.h);
+}
+
+function rectText(result, rect) {
+  return rectLines(result, rect).join('\n');
+}
+
+function visualSlice(text, startColumn, columns) {
+  let column = 0;
+  let out = '';
+  for (const segment of segments(text)) {
+    const size = charWidth(segment);
+    if (column >= startColumn && column < startColumn + columns) out += segment;
+    column += size;
+    if (column >= startColumn + columns) break;
+  }
+  return out;
+}
+
+function assertPanelBorders(result, rect, label) {
+  const lines = result.text.split('\n');
+  const top = visualSlice(lines[rect.y], rect.x, rect.w);
+  const bottom = visualSlice(lines[rect.y + rect.h - 1], rect.x, rect.w);
+  assert.ok(top.startsWith('╭') && top.endsWith('╮'), `${label} top border integrity: ${top}`);
+  assert.match(bottom, /^╰─*╯$/, `${label} bottom border integrity: ${bottom}`);
+  for (let y = rect.y + 1; y < rect.y + rect.h - 1; y += 1) {
+    const row = visualSlice(lines[y], rect.x, rect.w);
+    assert.ok(row.startsWith('│') && row.endsWith('│'), `${label} interior border row ${y}: ${row}`);
+  }
+}
+
+function assertNarrowPanels(result) {
+  const panels = [result.layout.runs, result.layout.agents, result.layout.taskList, result.layout.details];
+  assertPanelBorders(result, panels[0], 'RUNS');
+  assertPanelBorders(result, panels[1], 'AGENTS');
+  assertPanelBorders(result, panels[2], 'AGENT TASKS');
+  assertPanelBorders(result, panels[3], 'DETAILS');
+  const lines = result.text.split('\n');
+  const taskRect = result.layout.taskList;
+  const borderRows = [visualSlice(lines[taskRect.y], taskRect.x, taskRect.w), visualSlice(lines[taskRect.y + taskRect.h - 1], taskRect.x, taskRect.w)];
+  for (const row of borderRows) {
+    for (const label of ['primary', 'secondary', 'failed', 'task fallback']) {
+      assert.ok(!row.includes(label), `task border row must not contain task label ${label}: ${row}`);
+    }
+  }
+}
+
+test('narrow Agent layout paints stacked runs agents tasks and details', () => {
+  const palette = paletteAt(0);
+  const theme = createTheme({ palette, color: false });
+  const snapshot = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'narrow-agent',
+    runs: [{ id: 'run-agent', name: 'agent run', status: 'running', nodes: [
+      { id: 'node-agent', label: 'primary task', state: 'running', agent: 'alpha', task_id: 'task-agent', percent: 42 },
+    ], edges: [] }],
+    tasks: [{ id: 'task-agent', description: 'primary task', status: 'running', percent: 42, tokensIn: 3, turns: 2, toolCalls: 1 }],
+  });
+  for (const [widthValue, height] of [[111, 40], [90, 30], [70, 24], [54, 42]]) {
+    const frame = renderApp(snapshot, { runIndex: 0, selectedNodeId: 'node-agent', selectedTaskId: 'task-agent', viewLayer: 'agent', focus: 'details', language: 'en', motion: false, sidebar: true }, { width: widthValue, height, now: 1_000_000, palette, theme });
+    assertNarrowPanels(frame);
+    assert.match(frame.text, /RUNS/);
+    assert.match(frame.text, /AGENTS/);
+    assert.match(frame.text, /AGENT TASKS/);
+    assert.ok(frame.hitboxes.regions.has('runs'));
+    assert.ok(frame.hitboxes.regions.has('agents'));
+    assert.ok(frame.hitboxes.regions.has('agentTasks'));
+    assert.ok(frame.hitboxes.regions.has('details'));
+    for (const rect of [frame.layout.runs, frame.layout.agents, frame.layout.taskList, frame.layout.details]) {
+      assert.ok(rect.y >= 3 && rect.y + rect.h <= height - 2);
+    }
+    assert.equal(frame.graph.layout, null);
+  }
+});
+
+test('narrow Agent tiny layout falls back to compact details without overflow', () => {
+  const palette = paletteAt(0);
+  const theme = createTheme({ palette, color: false });
+  const snapshot = normalizeSnapshot({ version: 3, mode: 'live', connected: true, runs: [], tasks: [] });
+  const frame = renderApp(snapshot, { viewLayer: 'agent', focus: 'details', language: 'en', motion: false, sidebar: true }, { width: 70, height: 20, now: 1_000_000, palette, theme });
+  assert.equal(frame.layout.tiny, true);
+  assert.doesNotMatch(frame.text, /AGENT TASKS/);
+  assert.ok(frame.text.split('\n').every(line => width(line) === 70));
+});
+
+test('narrow Agent height boundary is tiny at body 15 and stacked panels at body 16', () => {
+  const palette = paletteAt(0);
+  const theme = createTheme({ palette, color: false });
+  const snapshot = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true,
+    runs: [{ id: 'r', name: 'run', status: 'running', nodes: [{ id: 'n', label: 'edge task', state: 'running', agent: 'alpha', task_id: 't' }], edges: [] }],
+    tasks: [{ id: 't', description: 'edge task', status: 'running', percent: 25 }],
+  });
+  const ui = { viewLayer: 'agent', language: 'en', sidebar: true, runIndex: 0, selectedNodeId: 'n', selectedTaskId: 't', focus: 'details', motion: false };
+  const tiny = renderApp(snapshot, ui, { width: 70, height: 20, now, palette, theme });
+  assert.equal(tiny.layout.body.h, 15);
+  assert.equal(tiny.layout.tiny, true);
+  assert.equal(tiny.layout.layout, 'tiny');
+  assert.doesNotMatch(tiny.text, /AGENT TASKS/);
+  assert.ok(tiny.text.split('\n').every(line => width(line) === 70));
+  const edge = renderApp(snapshot, ui, { width: 70, height: 21, now, palette, theme });
+  assert.equal(edge.layout.body.h, 16);
+  assert.equal(edge.layout.tiny, false);
+  assert.equal(edge.layout.layout, 'duty');
+  const rects = [edge.layout.runs, edge.layout.agents, edge.layout.taskList, edge.layout.details];
+  for (const rect of rects) {
+    assert.ok(rect.h > 0);
+    assert.ok(rect.y >= 3 && rect.y + rect.h <= 21 - 2);
+  }
+  for (let index = 1; index < rects.length; index += 1) {
+    assert.ok(rects[index].y >= rects[index - 1].y + rects[index - 1].h, `stacked panel ${index} must follow the previous panel`);
+  }
+  for (const id of ['runs', 'agents', 'agentTasks', 'details']) assert.ok(edge.hitboxes.regions.has(id), `region ${id}`);
+  assertNarrowPanels(edge);
+});
+
+test('Agent narrow overlays paint visible content and hitboxes over panels', () => {
+  const snapshot = normalizeSnapshot({ version: 3, mode: 'live', connected: true, runs: [{ id: 'r', name: 'run', status: 'running', nodes: [{ id: 'n', label: 'task', state: 'running', agent: 'a', task_id: 't' }], edges: [] }], tasks: [{ id: 't', description: 'task', status: 'running' }] });
+  const palette = paletteAt(0);
+  const theme = createTheme({ palette, color: false });
+  const baseUi = { viewLayer: 'agent', language: 'en', motion: false, sidebar: true, runIndex: 0, selectedNodeId: 'n', selectedTaskId: 't' };
+  const options = { width: 70, height: 24, now: 1_000_000, palette, theme };
+  const checkOverlay = (name, overlay, verify) => {
+    const frame = renderApp(snapshot, { ...baseUi, ...overlay }, options);
+    assert.equal(frame.layout.layout, 'duty');
+    assert.ok(frame.layout.agents && frame.layout.taskList, `${name} keeps Agent layer layout`);
+    for (const line of frame.text.split('\n')) assert.equal(width(line), 70, `${name} line width`);
+    verify(frame, frame.text.split('\n'));
+  };
+  checkOverlay('help', { help: true }, (frame, lines) => {
+    const panel = frame.hitboxes.helpPanel;
+    assert.ok(panel, 'help panel hitbox');
+    assert.ok(overlaps(panel, frame.layout.agents) || overlaps(panel, frame.layout.taskList), 'help panel covers Agent panels');
+    assert.ok(lines[panel.y].slice(panel.x, panel.x + panel.w).includes('HELP'), 'help title painted on panel');
+    assert.ok(frame.text.includes('HELP · KEY BINDINGS'));
+  });
+  checkOverlay('palette', { palette: true }, (frame, lines) => {
+    const panel = frame.hitboxes.palettePanel;
+    assert.ok(panel && frame.hitboxes.paletteFilter, 'palette panel and filter hitboxes');
+    assert.ok(overlaps(panel, frame.layout.agents) || overlaps(panel, frame.layout.taskList), 'palette panel covers Agent panels');
+    assert.ok(lines[panel.y].slice(panel.x, panel.x + panel.w).includes('COMMANDS'), 'palette title painted');
+    assert.ok(lines[frame.hitboxes.paletteFilter.y].includes('type a command'), 'palette filter painted');
+    assert.ok(frame.hitboxes.palette instanceof Map && frame.hitboxes.palette.size > 0, 'palette item hitboxes');
+  });
+  checkOverlay('switcher', { switcher: { query: '' } }, (frame, lines) => {
+    const panel = frame.hitboxes.switcherPanel;
+    assert.ok(panel && frame.hitboxes.switcherFilter, 'switcher panel and filter hitboxes');
+    assert.ok(overlaps(panel, frame.layout.agents) || overlaps(panel, frame.layout.taskList), 'switcher panel covers Agent panels');
+    assert.ok(lines[panel.y].slice(panel.x, panel.x + panel.w).includes('FIND'), 'switcher title painted');
+    assert.ok(lines[frame.hitboxes.switcherFilter.y].includes('/ filter'), 'switcher filter row painted');
+    assert.ok(frame.hitboxes.switcher instanceof Map && frame.hitboxes.switcher.size > 0, 'switcher row hitboxes');
+  });
+  checkOverlay('settings', { settingsMenu: true, settingsIndex: 0 }, (frame, lines) => {
+    const optionsMap = frame.hitboxes.settingsOptions;
+    assert.deepEqual([...optionsMap.keys()], ['theme', 'animation', 'language']);
+    assert.ok(frame.text.includes('SETTINGS'));
+    for (const [key, label] of [['theme', 'Theme:'], ['animation', 'Animation:'], ['language', 'Language:']]) {
+      const rect = optionsMap.get(key);
+      assert.ok(overlaps(rect, frame.layout.agents) || overlaps(rect, frame.layout.taskList), `settings ${key} row covers Agent panels`);
+      assert.ok(lines[rect.y].includes(label), `settings ${key} label painted`);
+    }
+    const themeRow = optionsMap.get('theme');
+    assert.ok(lines[themeRow.y - 3].includes('SETTINGS'), 'settings title row painted');
+  });
+  checkOverlay('tour', { tour: 3 }, (frame, lines) => {
+    const panel = frame.hitboxes.tourPanel;
+    assert.ok(panel, 'tour panel hitbox');
+    assert.ok(overlaps(panel, frame.layout.agents) || overlaps(panel, frame.layout.taskList), 'tour panel covers Agent panels');
+    assert.ok(lines[panel.y].slice(panel.x, panel.x + panel.w).includes('TOUR'), 'tour title painted');
+    assert.ok(frame.text.includes('3/5'), 'tour step text painted');
+    assert.ok(frame.text.includes('searches'), 'tour body copy painted');
+  });
+});
+
+test('narrow Agent task rows use task children and honest telemetry', () => {
+  const palette = paletteAt(0); const theme = createTheme({ palette, color: false });
+  const snapshot = normalizeSnapshot({ version: 3, mode: 'saved', connected: false, runs: [{ id: 'r', name: 'run', status: 'completed', nodes: [{ id: 'n', label: '', state: 'completed', agent: 'a', task_id: 't' }], edges: [] }], tasks: [{ id: 't', description: 'task fallback', status: 'completed', tokensIn: 4, turns: 2, toolCalls: 1, children: [{ id: 'c1', description: 'child one', status: 'completed' }, { id: 'c2', description: 'child two', status: 'failed' }] }] });
+  const frame = renderApp(snapshot, { viewLayer: 'agent', language: 'en', motion: false, sidebar: true, runIndex: 0, selectedNodeId: 'n', selectedTaskId: 't', focus: 'agentTasks' }, { width: 111, height: 40, now: 1_000_000, palette, theme });
+  assert.match(frame.text, /task fallback/);
+  assert.match(frame.text, /Completed/);
+  const tasks = rectText(frame, frame.layout.taskList);
+  assert.doesNotMatch(tasks, /no live activity/);
+  assert.ok(tasks.includes('4/—tok') || tasks.includes('4tok') || tasks.includes('—/'), 'tokens cue visible');
+  assert.match(tasks, /↳2/);
+  assert.match(tasks, /1tools/);
+  assert.match(tasks, /2t/);
+});
+
+test('narrow Agent contract matrix covers dimensions languages borders and semantic panels', () => {
+  const palette = paletteAt(0); const theme = createTheme({ palette, color: false });
+  const matrix = [[111, 40], [90, 30], [70, 24], [54, 42]];
+  const snap = normalizeSnapshot({ version: 3, mode: 'live', connected: true, runs: [{ id: 'r', name: 'run', status: 'running', nodes: [
+    { id: 'n1', label: 'primary', state: 'running', agent: 'alpha', task_id: 't1' },
+    { id: 'n2', label: 'secondary', state: 'pending', agent: 'alpha', task_id: 't2' },
+    { id: 'n3', label: 'failed', state: 'failed', agent: 'beta', task_id: 't3' },
+  ], edges: [{ from: 'n1', to: 'n2' }] }], tasks: [
+    { id: 't1', description: 'primary', status: 'running', percent: 42, tokensIn: 8, tokensOut: 3, turns: 2, toolCalls: 1, retries: 1, children: [{ id: 'c1', description: 'child one', status: 'failed' }] },
+    { id: 't2', description: 'secondary', status: 'pending' }, { id: 't3', description: 'failed', status: 'failed', error: 'permission denied' },
+  ] });
+  for (const language of ['en', 'zh']) for (const [widthValue, height] of matrix) {
+    const frame = renderApp(snap, { viewLayer: 'agent', language, sidebar: true, runIndex: 0, selectedNodeId: 'n1', selectedTaskId: 't1', focus: 'details', motion: false }, { width: widthValue, height, now, palette, theme });
+    assertNarrowPanels(frame);
+    const lines = frame.text.split('\n');
+    const titles = language === 'zh'
+      ? { runs: '运行', agents: '代理', taskList: '代理任务', details: '当前节点' }
+      : { runs: 'RUNS', agents: 'AGENTS', taskList: 'AGENT TASKS', details: 'CURRENT NODE' };
+    for (const [panel, title] of Object.entries(titles)) {
+      const rect = frame.layout[panel];
+      assert.ok(lines[rect.y].includes(title), `${language} ${widthValue}x${height} ${panel} missing ${title}: ${lines[rect.y]}`);
+    }
+    for (const rect of [frame.layout.runs, frame.layout.agents, frame.layout.taskList, frame.layout.details]) {
+      assert.ok(rect.y >= 3 && rect.y + rect.h <= height - 2);
+    }
+    for (const line of lines) assert.equal(width(line), widthValue);
+    assert.ok(frame.hitboxes.regions.has('runs') && frame.hitboxes.regions.has('agents') && frame.hitboxes.regions.has('agentTasks') && frame.hitboxes.regions.has('details'));
+    assert.ok(frame.text.includes('▸') && frame.text.includes('42%'));
+    const taskText = rectText(frame, frame.layout.taskList);
+    assert.ok(taskText.includes('primary') && taskText.includes('secondary'), `${language} ${widthValue}x${height} keeps every task row`);
+    assert.ok(taskText.includes(language === 'zh' ? '运行中' : 'Running'), `${language} ${widthValue}x${height} paints task status`);
+    assert.ok(taskText.includes(language === 'zh' ? '无实时活动' : 'no live activity'), `${language} ${widthValue}x${height} paints task activity`);
+    if (language === 'en' && widthValue === 111) {
+      for (const cue of ['8/3tok', '2t', '1tools', '↻1', '↳1', '←0→1']) {
+        assert.ok(taskText.includes(cue), `narrow task line2 at 111x40 includes ${cue}`);
+      }
+    }
+  }
+  const failed = renderApp(snap, { viewLayer: 'agent', language: 'en', sidebar: true, runIndex: 0, selectedNodeId: 'n1', selectedTaskId: 't1', graphFilter: 'failed', focus: 'agents', motion: false }, { width: 70, height: 24, now, palette, theme });
+  assert.match(failed.text, /~/);
+  assert.match(failed.text, /@beta Failed 1 task/);
+  const narrowFrame = renderApp(snap, { viewLayer: 'agent', language: 'en', sidebar: true, runIndex: 0, selectedNodeId: 'n1', selectedTaskId: 't1', focus: 'agentTasks', motion: false }, { width: 111, height: 40, now, palette, theme });
+  const narrowTaskText = rectText(narrowFrame, narrowFrame.layout.taskList);
+  assert.match(narrowTaskText, /secondary/);
+  assert.match(narrowTaskText, /Running/);
+  assert.match(narrowTaskText, /Pending/);
+  assert.match(narrowTaskText, /42%/);
+  assert.match(narrowTaskText, /primary/);
+  assert.match(narrowTaskText, /8\/3tok/);
+  assert.match(narrowTaskText, /←0→1/);
+  for (const [language, empty] of [['en', 'Select an agent station to inspect its tasks.'], ['zh', '选择代理工作站以查看任务。']]) {
+    const overview = renderApp(snap, { viewLayer: 'agent', language, sidebar: true, runIndex: 0, runOverview: true, focus: 'agentTasks', motion: false }, { width: 70, height: 24, now, palette, theme });
+    assert.ok(overview.text.includes(empty), `${language} runOverview paints exact agentTasksEmpty`);
+  }
+  const dag = renderApp(snap, { viewLayer: 'dag', language: 'en', sidebar: true, runIndex: 0, selectedNodeId: 'n1', selectedTaskId: 't1', focus: 'runs', motion: false }, { width: 70, height: 24, now, palette, theme });
+  assert.match(dag.text, /RUNS/); assert.doesNotMatch(dag.text, /AGENTS/); assert.match(dag.text, /CELLS/);
+  const defaultAgent = renderApp(snap, { language: 'en', sidebar: true, runIndex: 0, selectedNodeId: 'n1', selectedTaskId: 't1', motion: false }, { width: 70, height: 24, now, palette, theme });
+  assert.match(defaultAgent.text, /AGENTS/);
+  assertNarrowPanels(defaultAgent);
+  const postCapTasks = Array.from({ length: 4101 }, (_, index) => ({ id: `p${index}`, description: `PostCap ${index}`, status: 'pending', agent: index === 4100 ? 'post-cap' : `agent-${index}` }));
+  const postCap = normalizeSnapshot({ version: 3, mode: 'live', connected: true, runs: [{ id: 'cap', name: 'cap', status: 'running', nodes: postCapTasks.map((task, index) => ({ id: `n${index}`, label: task.description, state: 'pending', agent: task.agent, task_id: task.id })), edges: [] }], tasks: postCapTasks });
+  const postFrame = renderApp(postCap, { viewLayer: 'agent', language: 'en', sidebar: true, runIndex: 0, selectedTaskId: 'p4100', focus: 'agents', agentScroll: 4100, motion: false }, { width: 111, height: 40, now, palette, theme });
+  assert.match(postFrame.text, /post-cap/); assert.ok([...postFrame.hitboxes.stations.keys()].some(key => key.includes('post-cap')));
+});
+
+test('narrow Agent roster keeps 62% at 54x42 in en and zh with compact/full kaomoji by room', () => {
+  for (const [widthValue, height, face] of [[54, 42, '(๑•̀ω•́๑)'], [70, 24, '(๑•̀ω•́๑)'], [90, 30, '(｀・ω・´)'], [111, 40, '(｀・ω・´)']]) {
+    for (const language of ['en', 'zh']) {
+      const frame = renderFixtureFrame('agent', language, widthValue, height);
+      const agentsRect = frame.layout.agents;
+      const row = frame.text.split('\n')[agentsRect.y + 1];
+      assert.ok(row.includes('62%'), `${language} ${widthValue}x${height} roster keeps 62%: ${row}`);
+      assert.ok(row.includes(face), `${language} ${widthValue}x${height} roster uses expected kaomoji tier`);
+      if (widthValue === 54) {
+        const content = visualSlice(row, agentsRect.x + 1, agentsRect.w - 3);
+        assert.ok(content.endsWith('● 62%'), `${language} 54x42 roster right-aligns suffix: ${content}`);
+      }
+    }
+  }
+});
+
+test('narrow Agent task line1 right-aligns percent at the content edge', () => {
+  const palette = paletteAt(0); const theme = createTheme({ palette, color: false });
+  const snap = normalizeSnapshot({ version: 3, mode: 'live', connected: true, runs: [{ id: 'r', name: 'run', status: 'running', nodes: [
+    { id: 'n1', label: 'primary', state: 'running', agent: 'alpha', task_id: 't1', percent: 42 },
+  ], edges: [] }], tasks: [{ id: 't1', description: 'primary', status: 'running', percent: 42 }] });
+  const frame = renderApp(snap, { viewLayer: 'agent', language: 'en', sidebar: true, runIndex: 0, selectedNodeId: 'n1', selectedTaskId: 't1', focus: 'agentTasks', motion: false }, { width: 111, height: 40, now, palette, theme });
+  const rect = frame.layout.taskList;
+  const lines = frame.text.split('\n');
+  const rowIndex = lines.findIndex((line, index) => index > rect.y && index < rect.y + rect.h && line.includes('primary'));
+  assert.ok(rowIndex > rect.y, 'primary row found');
+  const contentW = rect.w - 4;
+  const content = lines[rowIndex].slice(rect.x + 2, rect.x + 2 + contentW);
+  assert.equal(width(content), contentW);
+  assert.ok(content.endsWith('42%'), `task line1 percent sits at right edge: ${content}`);
+  assert.ok(content.endsWith(' 42%'), `task line1 leaves a gap before percent: ${content}`);
+});
+
+test('narrow Agent motion renders live activity and spinner only on live frames', () => {
+  const palette = paletteAt(0); const theme = createTheme({ palette, color: false });
+  const activity = { phase: 'tool', tool: 'bash', since: now - 3000, lastAt: now - 1000 };
+  const liveSnap = normalizeSnapshot({ version: 3, mode: 'live', connected: true, sessionId: 'motion', runs: [{ id: 'r', name: 'run', status: 'running', nodes: [
+    { id: 'n', label: 'live task', state: 'running', agent: 'alpha', task_id: 't', activity },
+  ], edges: [] }], tasks: [{ id: 't', description: 'live task', status: 'running', percent: 50 }] });
+  const ui = { viewLayer: 'agent', language: 'en', sidebar: true, runIndex: 0, selectedNodeId: 'n', selectedTaskId: 't', focus: 'agentTasks', motion: true };
+  const opts = { width: 111, height: 40, time: 900, now, palette, theme };
+  const live = renderApp(liveSnap, ui, opts);
+  const liveTaskText = rectText(live, live.layout.taskList);
+  const liveAgentsText = rectText(live, live.layout.agents);
+  assert.ok(liveTaskText.includes('▶ bash running 3s'), 'live activity mark rendered from real task activity');
+  assert.ok(liveTaskText.includes(spinnerFrame(900, true)), 'live spinner rendered in task row');
+  assert.ok(liveAgentsText.includes('ゞ'), 'live kaomoji motion frame rendered in roster');
+  const saved = renderApp({ ...liveSnap, connected: false, mode: 'saved' }, ui, opts);
+  const savedTaskText = rectText(saved, saved.layout.taskList);
+  const savedAgentsText = rectText(saved, saved.layout.agents);
+  assert.notEqual(savedTaskText, liveTaskText);
+  assert.notEqual(savedAgentsText, liveAgentsText);
+  assert.ok(!savedTaskText.includes('▶'), 'saved frame shows no live activity mark');
+  assert.ok(!savedTaskText.includes(spinnerFrame(900, true)), 'saved frame shows no live spinner');
+  assert.ok(!savedAgentsText.includes('ゞ'), 'saved roster freezes kaomoji');
+  assert.ok(savedTaskText.includes('no live activity'), 'saved frame states no live activity');
+  assert.ok(live.text.length > 0);
+});
+
+test('narrow Agent telemetry shows tokens turns tools retries children deps and omits missing fields', () => {
+  const palette = paletteAt(0); const theme = createTheme({ palette, color: false });
+  const snap = normalizeSnapshot({ version: 3, mode: 'live', connected: true, runs: [{ id: 'r', name: 'run', status: 'running', nodes: [
+    { id: 'n1', label: 'primary', state: 'running', agent: 'alpha', task_id: 't1' },
+    { id: 'n2', label: 'secondary', state: 'pending', agent: 'alpha', task_id: 't2' },
+  ], edges: [{ from: 'n1', to: 'n2' }] }], tasks: [
+    { id: 't1', description: 'primary', status: 'running', percent: 42, tokensIn: 8, tokensOut: 3, turns: 2, toolCalls: 1, retries: 1, children: [{ id: 'c1', description: 'child one', status: 'failed' }] },
+    { id: 't2', description: 'secondary', status: 'pending' },
+  ] });
+  const frame = renderApp(snap, { viewLayer: 'agent', language: 'en', sidebar: true, runIndex: 0, selectedNodeId: 'n1', selectedTaskId: 't1', focus: 'agentTasks', motion: false }, { width: 111, height: 40, now, palette, theme });
+  const taskLines = rectLines(frame, frame.layout.taskList);
+  const taskText = taskLines.join('\n');
+  for (const cue of ['8/3tok', '2t', '1tools', '↻1', '↳1', '←0→1']) assert.ok(taskText.includes(cue), `telemetry cue ${cue} visible: ${taskText}`);
+  const secondaryIndex = taskLines.findIndex(line => line.includes('secondary'));
+  assert.ok(secondaryIndex >= 0 && secondaryIndex + 1 < taskLines.length, 'secondary rows present');
+  const secondaryLine2 = taskLines[secondaryIndex + 1];
+  assert.doesNotMatch(secondaryLine2, /tok|tools|↻|↳|undefined|NaN/);
+  assert.ok(secondaryLine2.includes('←1→0'), `secondary deps visible: ${secondaryLine2}`);
+  const orphanSnap = withOrphanRun(normalizeSnapshot({ version: 3, mode: 'live', connected: true, sessionId: 'virtual-deps', runs: [], tasks: [
+    { id: 'orphan1', description: 'orphan task', status: 'pending', agent: 'alpha' },
+  ] }));
+  const orphanFrame = renderApp(orphanSnap, { viewLayer: 'agent', language: 'en', sidebar: true, runIndex: 0, selectedTaskId: 'orphan1', focus: 'agentTasks', motion: false }, { width: 111, height: 40, now, palette, theme });
+  const orphanLines = rectLines(orphanFrame, orphanFrame.layout.taskList);
+  const orphanIndex = orphanLines.findIndex(line => line.includes('orphan task'));
+  assert.ok(orphanIndex >= 0 && orphanIndex + 1 < orphanLines.length, 'virtual task row present');
+  assert.match(orphanLines[orphanIndex + 1], /· —\s*│?\s*$/, `virtual row deps are em dash: ${orphanLines[orphanIndex + 1]}`);
+  assert.ok(!orphanLines[orphanIndex + 1].includes('←'), 'virtual deps omit arrow counts');
+  assert.equal(stationMemberMatchesFilter({ taskId: 'tp', task: { id: 'tp', status: 'paused' } }, 'blocked'), true);
+  assert.equal(stationMemberMatchesFilter({ taskId: 'tr', task: { id: 'tr', status: 'running' } }, 'blocked'), false);
+});
+
+test('narrow Agent filter and fold keep roster and task rows with mismatch markers', () => {
+  const palette = paletteAt(0); const theme = createTheme({ palette, color: false });
+  const snap = normalizeSnapshot({ version: 3, mode: 'live', connected: true, runs: [{ id: 'r', name: 'run', status: 'running', nodes: [
+    { id: 'n1', label: 'primary', state: 'running', agent: 'alpha', task_id: 't1' },
+    { id: 'n2', label: 'secondary', state: 'pending', agent: 'alpha', task_id: 't2' },
+    { id: 'n3', label: 'failed', state: 'failed', agent: 'beta', task_id: 't3' },
+  ], edges: [{ from: 'n1', to: 'n2' }] }], tasks: [
+    { id: 't1', description: 'primary', status: 'running', percent: 42 },
+    { id: 't2', description: 'secondary', status: 'pending' },
+    { id: 't3', description: 'failed', status: 'failed', error: 'permission denied' },
+  ] });
+  const filtered = renderApp(snap, { viewLayer: 'agent', language: 'en', sidebar: true, runIndex: 0, selectedNodeId: 'n1', selectedTaskId: 't1', graphFilter: 'failed', focus: 'agentTasks', motion: false }, { width: 111, height: 40, now, palette, theme });
+  assert.equal(filtered.scroll.agentTasks.contentH, 2);
+  const filteredTasks = rectText(filtered, filtered.layout.taskList);
+  assert.ok(filteredTasks.includes('primary') && filteredTasks.includes('secondary'));
+  assert.equal((filteredTasks.match(/~/g) ?? []).length >= 2, true, 'both non-matching task rows keep ~ markers');
+  const folded = renderApp(snap, {
+    viewLayer: 'agent', language: 'en', sidebar: true, runIndex: 0, selectedNodeId: 'n1', selectedTaskId: 't1', focus: 'agentTasks', motion: false,
+    folded: new Set(['n1']), foldedStationsByRun: new Map([['r', new Set([JSON.stringify(['agent', 'alpha'])])]]),
+  }, { width: 111, height: 40, now, palette, theme });
+  assert.equal(folded.scroll.agentTasks.contentH, 2);
+  assert.ok(rectText(folded, folded.layout.taskList).includes('primary'));
+  assert.ok(rectText(folded, folded.layout.taskList).includes('secondary'));
+  const rosterText = rectText(folded, folded.layout.agents);
+  assert.ok(rosterText.includes('@alpha') && rosterText.includes('@beta'), 'narrow roster never hides folded stations');
+});
+
+test('narrow Agent critical and paused filters keep roster and task rows consistent', () => {
+  const palette = paletteAt(0); const theme = createTheme({ palette, color: false });
+  const criticalSnap = normalizeSnapshot({ version: 3, mode: 'live', connected: true, runs: [{ id: 'r', name: 'run', status: 'completed', nodes: [
+    { id: 'n1', label: 'first', state: 'completed', agent: 'alpha', task_id: 't1', startedAt: '2026-12-16T00:00:00.000Z', completedAt: '2026-12-16T00:00:10.000Z' },
+    { id: 'n2', label: 'second', state: 'completed', agent: 'alpha', task_id: 't2', startedAt: '2026-12-16T00:00:10.000Z', completedAt: '2026-12-16T00:00:15.000Z' },
+    { id: 'n3', label: 'side', state: 'failed', agent: 'beta', task_id: 't3', startedAt: '2026-12-16T00:00:00.000Z', completedAt: '2026-12-16T00:00:01.000Z' },
+  ], edges: [{ from: 'n1', to: 'n2' }] }], tasks: [
+    { id: 't1', description: 'first', status: 'completed' },
+    { id: 't2', description: 'second', status: 'completed' },
+    { id: 't3', description: 'side', status: 'failed' },
+  ] });
+  const criticalNow = Date.parse('2026-12-16T00:01:00.000Z');
+  const critical = renderApp(criticalSnap, { viewLayer: 'agent', language: 'en', sidebar: true, runIndex: 0, selectedNodeId: 'n1', selectedTaskId: 't1', graphFilter: 'critical', focus: 'agentTasks', motion: false }, { width: 111, height: 40, now: criticalNow, palette, theme });
+  const criticalLines = critical.text.split('\n');
+  const agentsRows = criticalLines.slice(critical.layout.agents.y + 1, critical.layout.agents.y + critical.layout.agents.h - 2);
+  const alphaRow = agentsRows.find(line => line.includes('@alpha'));
+  const betaRow = agentsRows.find(line => line.includes('@beta'));
+  assert.ok(alphaRow && !alphaRow.includes('~'), `critical station alpha matches: ${alphaRow}`);
+  assert.ok(betaRow && betaRow.includes('~'), `critical station beta is marked unmatched: ${betaRow}`);
+  const alphaTasks = rectText(critical, critical.layout.taskList);
+  assert.ok(alphaTasks.includes('first') && alphaTasks.includes('second'));
+  assert.ok(!alphaTasks.includes('~'), 'critical-matching task rows carry no ~');
+  const criticalBeta = renderApp(criticalSnap, { viewLayer: 'agent', language: 'en', sidebar: true, runIndex: 0, selectedNodeId: 'n3', selectedTaskId: 't3', graphFilter: 'critical', focus: 'agentTasks', motion: false }, { width: 111, height: 40, now: criticalNow, palette, theme });
+  const betaTasks = rectText(criticalBeta, criticalBeta.layout.taskList);
+  assert.ok(betaTasks.includes('side') && betaTasks.includes('~'), 'non-critical task row keeps ~ marker');
+  const pausedSnap = normalizeSnapshot({ version: 3, mode: 'live', connected: true, runs: [{ id: 'r', name: 'run', status: 'running', nodes: [
+    { id: 'p1', label: 'paused task', state: 'paused', agent: 'alpha', task_id: 'tp1' },
+    { id: 'p2', label: 'running task', state: 'running', agent: 'beta', task_id: 'tp2' },
+  ], edges: [] }], tasks: [
+    { id: 'tp1', description: 'paused task', status: 'paused' },
+    { id: 'tp2', description: 'running task', status: 'running' },
+  ] });
+  const paused = renderApp(pausedSnap, { viewLayer: 'agent', language: 'en', sidebar: true, runIndex: 0, selectedNodeId: 'p1', selectedTaskId: 'tp1', graphFilter: 'blocked', focus: 'agentTasks', motion: false }, { width: 111, height: 40, now, palette, theme });
+  const pausedLines = paused.text.split('\n');
+  const pausedAgents = pausedLines.slice(paused.layout.agents.y + 1, paused.layout.agents.y + paused.layout.agents.h - 2);
+  const pausedAlpha = pausedAgents.find(line => line.includes('@alpha'));
+  const pausedBeta = pausedAgents.find(line => line.includes('@beta'));
+  assert.ok(pausedAlpha && !pausedAlpha.includes('~'), `paused station matches blocked filter: ${pausedAlpha}`);
+  assert.ok(pausedBeta && pausedBeta.includes('~'), `running station is unmatched under blocked: ${pausedBeta}`);
+  const pausedTasks = rectText(paused, paused.layout.taskList);
+  assert.ok(pausedTasks.includes('paused task') && !pausedTasks.includes('~'), 'paused task row matches blocked filter');
+  assert.equal(stationMemberMatchesFilter({ taskId: 'tp', task: { id: 'tp', status: 'paused' } }, 'blocked'), true);
+});
+
+test('narrow Agent zh localizes the unassigned AGENT TASKS title', () => {
+  const palette = paletteAt(0); const theme = createTheme({ palette, color: false });
+  const snap = normalizeSnapshot({ version: 3, mode: 'live', connected: true, runs: [{ id: 'r', name: 'run', status: 'pending', nodes: [
+    { id: 'n', label: 'orphan work', state: 'pending', task_id: 't' },
+  ], edges: [] }], tasks: [{ id: 't', description: 'orphan work', status: 'pending' }] });
+  const frame = renderApp(snap, { viewLayer: 'agent', language: 'zh', sidebar: true, runIndex: 0, selectedNodeId: 'n', selectedTaskId: 't', focus: 'agentTasks', motion: false }, { width: 70, height: 24, now, palette, theme });
+  assert.ok(frame.text.includes('代理任务 · ? 未分配'), 'zh unassigned task panel title uses stationName');
+  assert.ok(rectText(frame, frame.layout.agents).includes('? 未分配'), 'zh roster names the unassigned station');
+});
+
+test('narrow Agent RUNS paints localized virtual badge and noWorkflow empty state', () => {
+  const palette = paletteAt(0); const theme = createTheme({ palette, color: false });
+  const virtualSnap = withOrphanRun(normalizeSnapshot({ version: 3, mode: 'live', connected: true, sessionId: 'virtual-runs', runs: [], tasks: [
+    { id: 'orphan1', description: 'orphan one', status: 'pending', agent: 'alpha' },
+  ] }));
+  for (const [language, runLabel, badge] of [['en', 'UNATTACHED TASKS', 'UNATTACHED'], ['zh', '未归属任务', '未归属']]) {
+    const frame = renderApp(virtualSnap, { viewLayer: 'agent', language, sidebar: true, runIndex: 0, selectedTaskId: 'orphan1', focus: 'runs', motion: false }, { width: 111, height: 40, now, palette, theme });
+    const rect = frame.layout.runs;
+    const line = frame.text.split('\n')[rect.y + 1];
+    const inner = line.slice(rect.x + 1, rect.x + rect.w - 1);
+    assert.ok(inner.startsWith('▸   '), `${language} virtual run leaves the status icon blank: ${inner}`);
+    assert.ok(inner.includes(runLabel), `${language} virtual run keeps label: ${inner}`);
+    const afterName = inner.slice(inner.indexOf(runLabel) + runLabel.length);
+    assert.ok(afterName.trimStart().startsWith(badge), `${language} virtual run paints explicit badge: ${inner}`);
+    const badgeOffset = inner.lastIndexOf(badge);
+    const absoluteCol = rect.x + 1 + width(inner.slice(0, badgeOffset));
+    assert.equal(frame.canvas.cells[rect.y + 1][absoluteCol].fg, palette.accent2, `${language} virtual badge uses accent2: ${inner}`);
+  }
+  for (const [language, empty] of [['en', 'No workflow yet.'], ['zh', '暂无 workflow。']]) {
+    const emptySnap = normalizeSnapshot({ version: 3, mode: 'live', connected: true, runs: [], tasks: [] });
+    const frame = renderApp(emptySnap, { viewLayer: 'agent', language, sidebar: true, runIndex: 0, focus: 'runs', motion: false }, { width: 70, height: 24, now, palette, theme });
+    assert.ok(rectText(frame, frame.layout.runs).includes(empty), `${language} empty RUNS paints noWorkflow`);
+  }
+});
+
+test('narrow Agent task painter draws zero rows for a two-row or one-row viewport without border writes', () => {
+  const palette = paletteAt(0); const theme = createTheme({ palette, color: false });
+  const snap = normalizeSnapshot({ version: 3, mode: 'live', connected: true, runs: [{ id: 'r', name: 'run', status: 'running', nodes: [{ id: 'n', label: 'primary', state: 'running', agent: 'alpha', task_id: 't' }], edges: [] }], tasks: [{ id: 't', description: 'primary', status: 'running', percent: 42 }] });
+  const run = snap.runs[0];
+  for (const height of [2, 1]) {
+    const canvas = new Canvas(70, 4);
+    const rect = { x: 0, y: 1, w: 70, h: height };
+    const result = renderNarrowAgentTasks(canvas, rect, run, snap, {
+      runIndex: 0, selectedNodeId: 'n', selectedTaskId: 't', focus: 'agentTasks', graphFilter: 'all', motion: false,
+    }, { palette, language: 'en', time: 0, now, motion: false, criticalIds: new Set() });
+    assert.equal(result.layout.viewportRows, 0);
+    assert.equal(result.viewportH, 0);
+    assert.equal(result.layout.visible.length, 0);
+    assert.equal(result.region, null);
+    assert.equal(result.bar, null);
+    assert.equal(result.scroll, 0);
+    const lines = canvas.toString(theme).split('\n');
+    assert.ok(!lines.join('\n').includes('primary'), 'no task row painted into a zero-row viewport');
+    if (height === 2) {
+      assert.match(lines[rect.y + rect.h - 1], /^╰─*╯$/, 'bottom border row untouched by zero-row task painter');
+      assert.equal(lines[rect.y + rect.h].trim(), '', 'rows below the panel stay untouched');
+    }
+  }
+});
+
+test('narrow Agent details bar and viewport stay strictly inside the small details rect', () => {
+  const palette = paletteAt(0); const theme = createTheme({ palette, color: false });
+  const longSnap = normalizeSnapshot({ version: 3, mode: 'live', connected: true, runs: [{ id: 'r', name: 'run', status: 'running', nodes: [
+    { id: 'n', label: 'long subject', state: 'running', agent: 'alpha', task_id: 't' },
+  ], edges: [] }], tasks: [{
+    id: 't', description: 'long subject', status: 'running', percent: 33,
+    summary: 'summary '.repeat(40),
+    children: Array.from({ length: 12 }, (_, index) => ({ id: `c${index}`, description: `child ${index}`, status: index % 2 ? 'running' : 'completed' })),
+    logs: Array.from({ length: 20 }, (_, index) => `log ${index}`),
+    tokenRate: Array.from({ length: 20 }, (_, index) => index),
+  }] });
+  const ui = { viewLayer: 'agent', language: 'en', sidebar: true, runIndex: 0, selectedNodeId: 'n', selectedTaskId: 't', focus: 'details', motion: false };
+  const opts = { width: 54, height: 42, now, palette, theme };
+  const frame = renderApp(longSnap, ui, opts);
+  const rect = frame.layout.details;
+  const details = frame.scroll.details;
+  assert.ok(details, 'details scroll bucket exists');
+  assert.ok(details.maxScroll > 0, 'long details content scrolls');
+  assert.ok(details.contentH > details.viewportH);
+  assert.ok(details.viewportH <= rect.h - 2, 'details viewport excludes both border rows');
+  assert.ok(details.bar, 'details scrollbar present');
+  assert.ok(details.bar.x > rect.x && details.bar.x + details.bar.w < rect.x + rect.w, `details bar x strictly inside: ${JSON.stringify(details.bar)} rect ${JSON.stringify(rect)}`);
+  assert.ok(details.bar.y > rect.y && details.bar.y + details.bar.h < rect.y + rect.h, `details bar y strictly inside: ${JSON.stringify(details.bar)} rect ${JSON.stringify(rect)}`);
+  assert.ok(rect.y + rect.h <= 42 - 2, 'details rect ends above the footer');
+  const lines = frame.text.split('\n');
+  const footer = lines.slice(40);
+  assert.equal(footer.length, 2);
+  for (const line of footer) assert.equal(width(line), 54);
+  assert.match(footer.join('\n'), /Help/);
+  const scrolled = renderApp(longSnap, { ...ui, detailsScroll: 999 }, opts);
+  assert.deepEqual(scrolled.text.split('\n').slice(40), footer, 'scrolling details never touches the footer');
+  assert.ok(!footer.join('\n').includes('long subject'), 'details content never leaks into footer');
+});
 test('graph cell borders stay on their declared column and row', () => {
   for (const [columns, rows] of [[120, 40], [112, 36]]) {
     const result = renderApp(snapshot, { ...ui, graphScroll: 0, graphScrollTarget: 0, selectedNodeId: 'api' }, {

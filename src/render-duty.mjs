@@ -71,7 +71,7 @@ function dutyBody(canvas, full, snapshot, ui, {
   const status = showTask ? task.status : node ? node.state : run?.status;
   const color = status ? statusColor(palette, status) : palette.dim;
   const stats = run ? runStats(run) : null;
-  const compact = viewportH <= 5;
+  const compact = viewportH <= 6;
   const subjectLabel = showTask ? task.description
     : node ? node.label : run ? displayRunName(run, language) : t(language, 'noWorkflow');
   const subjectId = showTask ? task.id : node ? node.id : run ? run.id : '—';
@@ -111,7 +111,7 @@ function dutyBody(canvas, full, snapshot, ui, {
       [[`${statusIcon(status)} ${status ? statusLabel(language, status).toUpperCase() : '—'}  ${elapsed}  ${t(language, 'attempt', { count: attempt })}`, { fg: color, bold: true }]],
       [[`${identity}${unlinked ? ` · ${t(language, 'noNodeShort')}` : ''}`, { fg: palette.text, bold: true }]],
       [[t(language, 'dutyProgress', { done: stats?.done ?? 0, total: stats?.total ?? 0, percent: progress.label }), { fg: palette.text }], [` · ${retryText}`, { fg: palette.faint }]],
-      [[fit(errorText, Math.max(8, Math.floor(w * 0.55))), {
+      [[fit(errorText, Math.max(8, w - 2)), {
         fg: errorMissing ? palette.faint : palette.failed, dim: errorMissing,
       }], [' · ', { fg: palette.faint }], [activityText, {
         fg: activity?.stalled ? palette.warn : palette.dim,
@@ -129,6 +129,7 @@ function dutyBody(canvas, full, snapshot, ui, {
       ], palette, palette.panel);
       y++;
     }
+    if (diagnosis && y < bottom) y = diagnosisCompactSection(canvas, x, y, w, diagnosis, { palette, language, record });
     return y;
   }
 
