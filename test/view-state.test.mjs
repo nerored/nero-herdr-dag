@@ -717,7 +717,7 @@ test('run switching, overview and follow focus the layer and layout region', () 
   assert.equal(agentWide.ui.focus, 'agents', 'Agent switchRun focuses AGENTS');
   agentWide.showRunOverview();
   assert.equal(agentWide.ui.runOverview, true);
-  assert.equal(agentWide.ui.focus, 'agents', 'Agent run overview focuses AGENTS');
+  assert.equal(agentWide.ui.focus, 'details', 'Agent run overview focuses details');
   agentWide.ui.follow = true;
   agentWide.ui.graphFilter = 'failed';
   agentWide.ui.runPinned = true;
@@ -743,7 +743,7 @@ test('run switching, overview and follow focus the layer and layout region', () 
   dagNarrow.setViewLayer('dag', { persist: false });
   dagNarrow.acceptSnapshot(snapshot, { silent: true });
   dagNarrow.switchRun(1);
-  assert.equal(dagNarrow.ui.focus, 'details', 'DAG narrow switchRun lands on details');
+  assert.equal(dagNarrow.ui.focus, 'cells', 'DAG narrow switchRun lands on cells');
   dagNarrow.showRunOverview();
   assert.equal(dagNarrow.ui.focus, 'details');
 });

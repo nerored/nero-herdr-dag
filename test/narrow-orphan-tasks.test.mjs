@@ -5,7 +5,9 @@ import { renderApp, taskListLayout } from '../src/render.mjs';
 import { withOrphanRun } from '../src/orphan-run.mjs';
 import { paletteAt, createTheme } from '../src/theme.mjs';
 import { filterSwitcher, switcherItems } from '../src/view-state.mjs';
-import { hitTargetAt } from '../src/view-model.mjs';
+import { attachFrame, hitTargetAt } from '../src/view-model.mjs';
+import { fullStationRoster, stationTaskRows } from '../src/graph-scene.mjs';
+import { agentRosterLayout, agentTaskListLayout } from '../src/render-view.mjs';
 import { advanceRunSelection, reconcileRunSelection } from '../src/view-state.mjs';
 import { dutyFocusForKey } from '../src/viewer-keymap.mjs';
 import { createViewerSession } from '../src/viewer-session.mjs';
@@ -844,6 +846,81 @@ test('v1, v2, and v3 compose the same virtual membership and wide TASKS scope', 
       'v' + version + ' wide scope');
     assert.equal(geometry.scopeCount, 2, 'v' + version + ' scope count uses full membership');
   }
+});
+
+test('narrow Agent roster and AGENT TASKS keep post-4096 virtual stations selectable', () => {
+  const tasks = Array.from({ length: 4096 }, (_, index) => ({
+    id: `a${index}`, description: `A${String(index).padStart(4, '0')}`,
+    status: 'running', agent: 'A', percent: 50,
+  }));
+  tasks.push(
+    { id: 'b4096', description: 'Zeta', status: 'pending', agent: 'B' },
+    { id: 'b4097', description: 'Beta', status: 'running', agent: 'B', percent: 10 },
+    { id: 'b4098', description: 'Alpha', status: 'running', agent: 'B', percent: 20 },
+    { id: 'b4099', description: 'Delta', status: 'completed', agent: 'B' },
+  );
+  const snapshot = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'narrow-agent-cap',
+    updatedAt: '2026-12-16T12:00:00Z', runs: [], tasks,
+  });
+  const palette = paletteAt(0);
+  const theme = createTheme({ palette, color: false });
+  const session = createViewerSession({ terminalWidth: () => 70, terminalHeight: () => 24 });
+  session.ui.follow = false;
+  session.acceptSnapshot(snapshot, { silent: true });
+  session.setViewLayer('agent', { persist: false });
+  const render = () => {
+    const frame = renderApp(session.vm, { width: 70, height: 24, time: 0, now: 1_000_000, palette, theme });
+    attachFrame(session.vm, frame);
+    return frame;
+  };
+  let frame = render();
+  const virtualIndex = session.snapshot.runs.findIndex(isVirtualRun);
+  const virtual = session.snapshot.runs[virtualIndex];
+  assert.equal(virtual.nodes.length, 4096);
+  const stationB = fullStationRoster(virtual).stations.find(station => station.agent === 'B');
+  assert.equal(stationB.members.length, 4);
+  const rosterGeometry = agentRosterLayout(frame.layout.agents, fullStationRoster(virtual).stations, {
+    scroll: session.ui.agentScroll ?? session.ui.agentScrollTarget,
+  });
+  const rowIndex = rosterGeometry.visible.findIndex(station => station.key === stationB.key);
+  assert.ok(rowIndex >= 0, 'the post-4096 station is painted in the narrow roster');
+  const stationHit = hitTargetAt(session.vm, frame.layout.agents.x + 2, rosterGeometry.contentTop + rowIndex);
+  assert.equal(stationHit.kind, 'station');
+  assert.equal(stationHit.nodeId, null);
+  assert.equal(stationHit.taskId, stationB.primaryNode.taskId);
+  session.selectStationFromPointer(stationHit.nodeId, { taskId: stationHit.taskId, stationKey: stationHit.stationKey });
+  assert.equal(session.ui.selectedNodeId, undefined);
+  assert.equal(session.ui.selectedTaskId, 'b4098', 'task-backed station selects its first task row');
+  assert.equal(session.ui.selectedTaskUnlinked, true);
+  assert.equal(session.ui.runIndex, virtualIndex);
+  assert.equal(session.ui.focus, 'agents');
+  frame = render();
+  assert.equal(frame.scroll.agentTasks.contentH, 4);
+  assert.match(frame.text, /AGENT TASKS · @B/);
+  assert.match(frame.text, /Alpha/);
+  assert.match(frame.text, /Beta/);
+  const rows = stationTaskRows(virtual, stationB.key, {
+    selectedNodeId: session.ui.selectedNodeId, selectedTaskId: session.ui.selectedTaskId,
+  });
+  const geometry = agentTaskListLayout(frame.layout.taskList, rows, {
+    scroll: session.ui.agentTasksScroll ?? session.ui.agentTasksScrollTarget, compact: true,
+  });
+  const taskIndex = geometry.visible.findIndex(row => row.taskId === 'b4097');
+  assert.ok(taskIndex >= 0);
+  const taskHit = hitTargetAt(session.vm, geometry.contentX + 1, geometry.contentTop + taskIndex * geometry.rowHeight + 1);
+  assert.equal(taskHit.kind, 'agent-task');
+  assert.equal(taskHit.nodeId, null);
+  assert.equal(taskHit.taskId, 'b4097');
+  assert.equal(session.selectAgentTask(taskHit), true);
+  assert.equal(session.ui.selectedNodeId, undefined);
+  assert.equal(session.ui.selectedTaskId, 'b4097');
+  assert.equal(session.ui.selectedTaskUnlinked, true);
+  assert.equal(session.ui.runIndex, virtualIndex);
+  assert.equal(session.ui.focus, 'tasks');
+  frame = render();
+  assert.equal(frame.detailsKey, 'task:b4097');
+  assert.equal(frame.scroll.agentTasks.contentH, 4, 'post-4096 station list stays visible');
 });
 
 test('a virtual fold attempt never writes a view-side fold key', async () => {

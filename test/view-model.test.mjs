@@ -18,7 +18,8 @@ import {
 import { baseUi, themeFor } from './helpers.mjs';
 import { switcherItems, filterSwitcher } from '../src/view-state.mjs';
 import { displayRunName } from '../src/render-view.mjs';
-import { buildAgentScene } from '../src/graph-scene.mjs';
+import { buildAgentScene, fullStationRoster, stationTaskRows } from '../src/graph-scene.mjs';
+import { agentRosterLayout, agentTaskListLayout } from '../src/render-view.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const { palette, theme } = themeFor(0);
@@ -236,6 +237,57 @@ test('agent folds are per-run session state and never invoke persistence', () =>
   const key = buildAgentScene(snapshot.runs[0]).stations[0].key;
   assert.deepEqual([...vm.ui.foldedStations], [key]);
   assert.deepEqual(writes, []);
+});
+
+test('agent task rows and narrow roster rows resolve from current geometry', () => {
+  const snapshot = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'agent-row-hits',
+    runs: [{ id: 'run_rows', name: 'Rows', status: 'running', createdAt: '2026-12-16T11:00:00Z', nodes: [
+      { id: 'n1', state: 'running', agent: 'alpha', task_id: 't1', percent: 50 },
+      { id: 'n2', state: 'pending', agent: 'alpha', task_id: 't2', percent: 0 },
+      { id: 'n3', state: 'pending', agent: 'beta', task_id: 't3', percent: 0 },
+    ], edges: [] }],
+    tasks: [
+      { id: 't1', description: 'One', status: 'running', agent: 'alpha', percent: 50 },
+      { id: 't2', description: 'Two', status: 'pending', agent: 'alpha' },
+      { id: 't3', description: 'Three', status: 'pending', agent: 'beta' },
+    ],
+  });
+  const options = (width, height) => ({
+    width, height, time: FIXED_TIME, now: FIXED_NOW, palette, theme,
+  });
+  const ui = fixtureUi({ viewLayer: 'agent', focus: 'agents', selectedNodeId: 'n1', selectedTaskId: 't1' });
+  const wideVm = buildViewModel(snapshot, ui);
+  const wideFrame = attachFrame(wideVm, renderApp(wideVm, options(140, 42)));
+  const alpha = fullStationRoster(snapshot.runs[0]).stations.find(station => station.agent === 'alpha');
+  const rows = stationTaskRows(snapshot.runs[0], alpha.key, { selectedNodeId: 'n1', selectedTaskId: 't1' });
+  const geometry = agentTaskListLayout(wideFrame.layout.taskList, rows, {
+    scroll: wideVm.ui.agentTasksScroll ?? wideVm.ui.agentTasksScrollTarget,
+    compact: false,
+  });
+  const rowIndex = geometry.visible.findIndex(row => row.nodeId === 'n2');
+  assert.ok(rowIndex >= 0);
+  const target = hitTargetAt(wideVm, geometry.contentX + 1, geometry.contentTop + rowIndex * geometry.rowHeight + 1);
+  assert.deepEqual(target, {
+    kind: 'agent-task', runId: 'run_rows', stationKey: alpha.key,
+    nodeId: 'n2', taskId: 't2', rowKey: 'node:run_rows:n2',
+  });
+  // Stale selected station removes the row geometry target without falling through.
+  wideVm.snapshot = { ...snapshot, runs: [{ ...snapshot.runs[0], nodes: snapshot.runs[0].nodes.filter(node => node.id !== 'n2') }] };
+  assert.equal(hitTargetAt(wideVm, geometry.contentX + 1, geometry.contentTop + rowIndex * geometry.rowHeight + 1), null);
+
+  const narrowUi = fixtureUi({ viewLayer: 'agent', focus: 'agents', selectedNodeId: 'n1', selectedTaskId: 't1' });
+  const narrowVm = buildViewModel(snapshot, narrowUi);
+  const narrowFrame = attachFrame(narrowVm, renderApp(narrowVm, options(70, 24)));
+  const roster = agentRosterLayout(narrowFrame.layout.agents, fullStationRoster(snapshot.runs[0]).stations, {
+    scroll: narrowUi.agentScroll ?? narrowUi.agentScrollTarget,
+  });
+  const betaIndex = roster.visible.findIndex(station => station.agent === 'beta');
+  assert.ok(betaIndex >= 0);
+  const stationTarget = hitTargetAt(narrowVm, narrowFrame.layout.agents.x + 2, roster.contentTop + betaIndex);
+  assert.equal(stationTarget.kind, 'station');
+  assert.equal(stationTarget.stationKey, JSON.stringify(['agent', 'beta']));
+  assert.equal(stationTarget.nodeId, 'n3');
 });
 
 test('hitTargetAt resolves painted subjects and refuses a missing subject', () => {

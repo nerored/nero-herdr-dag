@@ -467,6 +467,25 @@ test('dutyFocusForKey and GLOBAL_KEYMAP map keys per layer', () => {
     resolveKey(GLOBAL_KEYMAP, '2', undefined, { ui: { viewLayer: 'dag', focus: 'graph' }, context: {} }),
     { id: 'dutyFocus', value: { focus: 'cells' } },
   );
+  for (const focus of ['agents', 'tasks']) {
+    assert.deepEqual(
+      resolveKey(GLOBAL_KEYMAP, 'n', undefined, { ui: { viewLayer: 'agent', focus }, context: {} }),
+      { id: 'stepNode', value: 1 },
+    );
+    assert.deepEqual(
+      resolveKey(GLOBAL_KEYMAP, 'N', undefined, { ui: { viewLayer: 'agent', focus }, context: {} }),
+      { id: 'stepNode', value: -1 },
+    );
+  }
+  assert.equal(
+    resolveKey(GLOBAL_KEYMAP, 'n', undefined, { ui: { viewLayer: 'dag', focus: 'tasks' }, context: {} })?.id,
+    'keyboardScroll',
+    'DAG focus tasks keeps the scroll fallback, not station/task stepping',
+  );
+  assert.equal(
+    resolveKey(GLOBAL_KEYMAP, 'n', undefined, { ui: { viewLayer: 'dag', focus: 'graph' }, context: {} })?.id,
+    'stepNode',
+  );
 });
 
 test('viewer duty keys reach Agent and DAG regions at 70x24 and 111x40', async () => {

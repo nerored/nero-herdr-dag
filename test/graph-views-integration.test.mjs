@@ -9,7 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { DemoEngine } from '../src/demo.mjs';
 import { computeLayout } from '../src/graph.mjs';
 import { KAOMOJI_FRAMES, KAOMOJI_INTERVAL_MS } from '../src/graph-cells.mjs';
-import { buildAgentScene, buildGraphOverlay } from '../src/graph-scene.mjs';
+import { buildAgentScene, buildGraphOverlay, fullStationRoster, stationTaskRows } from '../src/graph-scene.mjs';
+import { agentRosterLayout, agentTaskListLayout } from '../src/render-view.mjs';
 import { normalizeSnapshot } from '../src/model.mjs';
 import { renderApp, taskListLayout } from '../src/render.mjs';
 import { createTheme, palettes, paletteFor } from '../src/theme.mjs';
@@ -283,6 +284,103 @@ test('full viewer station pointer dispatch, n/N walk, station fold and station h
     const ownerRows = frameLines(viewer.lastRender.text).slice(ownerRect.y, ownerRect.y + ownerRect.h);
     assert.ok(ownerRows.some(line => line.includes('▶')), 'owning station is visibly highlighted');
     assert.match(viewer.lastRender.text, /run the test suite/);
+  }
+});
+
+test('full viewer agent task rows, Tab and n/N walk tasks and stations wide and narrow', async () => {
+  for (const { width, height } of [{ width: 140, height: 42 }, { width: 70, height: 24 }]) {
+    const { viewer } = await makeViewer({ width, height, snapshot: viewSnapshot(), viewLayer: 'agent' });
+    ensureFollow(viewer, false);
+    viewer.draw();
+    const run = viewer.snapshot.runs[0];
+    const forgeKey = JSON.stringify(['agent', 'forge']);
+    let frame = viewer.lastRender;
+    let stationPoint;
+    if (width >= 112) {
+      const rect = frame.hitboxes.stations.get(forgeKey);
+      assert.ok(rect);
+      stationPoint = { x: rect.x + 1, y: rect.y + 1 };
+    } else {
+      const geometry = agentRosterLayout(frame.layout.agents, fullStationRoster(run).stations, {
+        scroll: viewer.ui.agentScroll ?? viewer.ui.agentScrollTarget,
+      });
+      const index = geometry.visible.findIndex(station => station.key === forgeKey);
+      assert.ok(index >= 0);
+      stationPoint = { x: frame.layout.agents.x + 2, y: geometry.contentTop + index };
+    }
+    viewer.selectAt(stationPoint.x, stationPoint.y);
+    viewer.draw();
+    assert.equal(viewer.ui.focus, 'agents');
+    assert.equal(viewer.ui.selectedNodeId, 'api');
+    assert.equal(viewer.ui.selectedTaskId, 'st_api');
+    assert.match(viewer.lastRender.text, /AGENT TASKS · @forge/);
+
+    // Click the second task row (ship) through the real pointer path.
+    frame = viewer.lastRender;
+    const rows = stationTaskRows(run, forgeKey, {
+      selectedNodeId: viewer.ui.selectedNodeId, selectedTaskId: viewer.ui.selectedTaskId,
+    });
+    assert.deepEqual(rows.map(row => row.taskId), ['st_api', 'st_ship']);
+    const geometry = agentTaskListLayout(frame.layout.taskList, rows, {
+      scroll: viewer.ui.agentTasksScroll ?? viewer.ui.agentTasksScrollTarget,
+      compact: frame.layout.layout !== 'investigation',
+    });
+    const shipIndex = geometry.visible.findIndex(row => row.taskId === 'st_ship');
+    assert.ok(shipIndex >= 0);
+    viewer.selectAt(geometry.contentX + 1, geometry.contentTop + shipIndex * geometry.rowHeight + 1);
+    viewer.draw();
+    assert.equal(viewer.ui.focus, 'tasks');
+    assert.equal(viewer.ui.selectedNodeId, 'ship');
+    assert.equal(viewer.ui.selectedTaskId, 'st_ship');
+    assert.equal(viewer.lastRender.detailsKey, 'task:st_ship');
+    assert.match(viewer.lastRender.text, /TASK · st_ship/);
+
+    // Tab cycles the selected station task rows and wraps; n/N step task rows.
+    press(viewer, 'Tab');
+    viewer.draw();
+    assert.equal(viewer.ui.focus, 'tasks');
+    assert.equal(viewer.ui.selectedTaskId, 'st_api');
+    assert.equal(viewer.ui.selectedNodeId, 'api');
+    press(viewer, 'n');
+    viewer.draw();
+    assert.equal(viewer.ui.focus, 'tasks');
+    assert.equal(viewer.ui.selectedTaskId, 'st_ship');
+    press(viewer, 'N');
+    viewer.draw();
+    assert.equal(viewer.ui.focus, 'tasks');
+    assert.equal(viewer.ui.selectedTaskId, 'st_api');
+
+    // Focus agents: hardcoded station order forge(api/st_api) ->
+    // probe(tests/st_tests) -> scribe(docs/st_docs) -> wrap.
+    press(viewer, '2');
+    assert.equal(viewer.ui.focus, 'agents');
+    viewer.draw();
+    press(viewer, 'Tab');
+    assert.equal(viewer.ui.focus, 'agents');
+    assert.equal(viewer.ui.selectedNodeId, 'tests', `${width}: Tab next station node`);
+    assert.equal(viewer.ui.selectedTaskId, 'st_tests', `${width}: Tab next station task`);
+    press(viewer, 'n');
+    viewer.draw();
+    assert.equal(viewer.ui.focus, 'agents');
+    assert.equal(viewer.ui.selectedNodeId, 'docs', `${width}: n steps to scribe node`);
+    assert.equal(viewer.ui.selectedTaskId, 'st_docs', `${width}: n steps to scribe task`);
+    press(viewer, 'N');
+    assert.equal(viewer.ui.focus, 'agents');
+    assert.equal(viewer.ui.selectedNodeId, 'tests', `${width}: N steps back to probe node`);
+    assert.equal(viewer.ui.selectedTaskId, 'st_tests', `${width}: N steps back to probe task`);
+    press(viewer, 'N');
+    assert.equal(viewer.ui.focus, 'agents');
+    assert.equal(viewer.ui.selectedNodeId, 'api', `${width}: N wraps to forge node`);
+    assert.equal(viewer.ui.selectedTaskId, 'st_api', `${width}: N wraps to forge task`);
+    viewer.handleKey('Tab', { sequence: 'Tab', name: 'tab', shift: true });
+    assert.equal(viewer.ui.focus, 'agents');
+    assert.equal(viewer.ui.selectedNodeId, 'docs', `${width}: Shift+Tab wraps to scribe node`);
+    assert.equal(viewer.ui.selectedTaskId, 'st_docs', `${width}: Shift+Tab wraps to scribe task`);
+    press(viewer, 'Tab');
+    assert.equal(viewer.ui.selectedNodeId, 'api', `${width}: Tab wraps to forge node`);
+    assert.equal(viewer.ui.selectedTaskId, 'st_api', `${width}: Tab wraps to forge task`);
+    viewer.draw();
+    assert.equal(viewer.lastRender.detailsKey, 'node:run_views:api');
   }
 });
 

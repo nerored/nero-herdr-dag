@@ -111,7 +111,8 @@ export function ensureSelectionState(ui, state) {
     // A virtual run never auto-picks a node, so any node still present there
     // was explicitly clicked or cycled. Keep it as the subject while details
     // is focused too; only a node that vanished from the group is cleared.
-    const focusOwnsNode = ui.focus === 'graph' || ui.focus === 'cells'
+    const focusOwnsNode = ui.focus === 'graph' || ui.focus === 'cells' || ui.focus === 'agents'
+      || (ui.viewLayer === 'agent' && ui.focus === 'tasks')
       || (ui.focus === 'details' && isVirtualRun(run));
     const nodeOwnsSubject = focusOwnsNode
       && run?.nodes.some(node => node.id === ui.selectedNodeId);
@@ -267,15 +268,16 @@ export function revealScrollOffset(offset, index, viewport, maxScroll = Infinity
 
 const viewLayerOf = ui => (ui?.viewLayer === 'dag' ? 'dag' : 'agent');
 
-// Run selection focuses the layer-appropriate subject: the AGENTS workspace in
-// Agent layer, and the graph (wide) or details body (duty) in the DAG layer.
+// Node run selection focuses the layer-appropriate subject: the AGENTS
+// workspace in Agent layer, graph in wide DAG, cells in narrow DAG and the
+// details overlay when expanded.
 function runSelectionFocus(ui, structural) {
   const layer = viewLayerOf(ui);
   if (ui.expanded || structural === 'expanded') {
     return { focus: 'details', lastFocus: layer === 'agent' ? 'agents' : 'graph' };
   }
   if (layer === 'agent') return { focus: 'agents' };
-  return { focus: structural === 'duty' ? 'details' : 'graph' };
+  return { focus: structural === 'duty' ? 'cells' : 'graph' };
 }
 
 export function selectRunById(ui, state, runId, scrollInfo = {}, { structural } = {}) {
@@ -340,15 +342,8 @@ export function selectRunOverview(ui, state, runId, scrollInfo = {}, { structura
   ui.followTarget = undefined;
   ui.manualScroll = false;
   const layer = viewLayerOf(ui);
-  if (ui.expanded || structural === 'expanded') {
-    ui.focus = 'details';
-    ui.lastFocus = layer === 'agent' ? 'agents' : 'graph';
-  } else if (layer === 'agent') {
-    ui.focus = 'agents';
-  } else {
-    ui.focus = 'details';
-    ui.lastFocus = 'graph';
-  }
+  ui.focus = 'details';
+  ui.lastFocus = layer === 'agent' ? 'agents' : 'graph';
   return true;
 }
 

@@ -187,7 +187,13 @@ export function createViewerInput(ctx) {
       return;
     }
     if (target.kind === 'station') {
-      session.selectStationFromPointer(target.nodeId);
+      session.selectStationFromPointer(target.nodeId, {
+        taskId: target.taskId, stationKey: target.stationKey,
+      });
+      return;
+    }
+    if (target.kind === 'agent-task') {
+      session.selectAgentTask(target);
       return;
     }
     if (target.kind === 'node') {

@@ -287,7 +287,7 @@ export const GLOBAL_KEYMAP = Object.freeze([
   {
     id: 'stepNode',
     when: ui => ui.focus === 'graph' || ui.focus === 'cells' ||
-      (ui.viewLayer === 'agent' && ui.focus === 'agents'),
+      (ui.viewLayer === 'agent' && (ui.focus === 'agents' || ui.focus === 'tasks')),
     match: key => (key === 'n' ? 1 : key === 'N' ? -1 : undefined),
   },
   { id: 'undo', match: key => (key === 'u' ? true : undefined) },

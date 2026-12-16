@@ -11,7 +11,8 @@ import {
 import { baseUi as makeBaseUi, themeFor } from './helpers.mjs';
 import { createViewerSession } from '../src/viewer-session.mjs';
 import { hitTargetAt } from '../src/view-model.mjs';
-import { buildAgentScene, buildGraphOverlay } from '../src/graph-scene.mjs';
+import { buildAgentScene, buildGraphOverlay, fullStationRoster, stationTaskRows } from '../src/graph-scene.mjs';
+import { agentTaskListLayout } from '../src/render-view.mjs';
 
 const now = 1_000_000;
 const { palette, theme } = themeFor(0);
@@ -592,6 +593,58 @@ test('a reordered row resolves the task under the pointer from the current snaps
   const staleClick = selectTaskAtPoint(staleUi, reduced, painted.layout.sidebar, oldAlphaRect.x, oldAlphaRect.y);
   assert.equal(staleClick.handled, true);
   assert.equal(staleUi.selectedTaskId, 'st_alpha');
+});
+
+test('agent station click keeps the full task list and a row hit selects the exact member', () => {
+  const snapshot = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'agent-row-click',
+    runs: [{ id: 'run_rows', name: 'Rows', status: 'running', createdAt: '2026-12-16T11:00:00Z', nodes: [
+      { id: 'n1', state: 'running', agent: 'alpha', task_id: 't1', percent: 50 },
+      { id: 'n2', state: 'pending', agent: 'alpha', task_id: 't2' },
+    ], edges: [] }],
+    tasks: [
+      { id: 't1', description: 'Alpha one', status: 'running', agent: 'alpha', percent: 50 },
+      { id: 't2', description: 'Alpha two', status: 'pending', agent: 'alpha' },
+    ],
+  });
+  const session = createViewerSession({ terminalWidth: () => 140, terminalHeight: () => 42 });
+  session.ui.follow = false;
+  session.acceptSnapshot(snapshot, { silent: true });
+  session.setViewLayer('agent', { persist: false });
+  const paint = () => {
+    const frame = renderApp(session.vm, { ...renderOptions, width: 140, height: 42 });
+    session.vm.frame = frame;
+    return frame;
+  };
+  let frame = paint();
+  const alpha = fullStationRoster(snapshot.runs[0]).stations.find(station => station.agent === 'alpha');
+  const rect = frame.hitboxes.stations.get(alpha.key);
+  assert.ok(rect);
+  const stationHit = hitTargetAt(session.vm, rect.x + 1, rect.y + 1);
+  assert.equal(stationHit.kind, 'station');
+  session.selectStationFromPointer(stationHit.nodeId, { taskId: stationHit.taskId, stationKey: stationHit.stationKey });
+  frame = paint();
+  assert.equal(frame.scroll.agentTasks.contentH, 2, 'station click shows every member task row');
+  assert.match(frame.text, /Alpha one/);
+  assert.match(frame.text, /Alpha two/);
+  const rows = stationTaskRows(snapshot.runs[0], alpha.key, {
+    selectedNodeId: session.ui.selectedNodeId, selectedTaskId: session.ui.selectedTaskId,
+  });
+  const geometry = agentTaskListLayout(frame.layout.taskList, rows, {
+    scroll: session.ui.agentTasksScroll ?? session.ui.agentTasksScrollTarget, compact: false,
+  });
+  const rowIndex = geometry.visible.findIndex(row => row.nodeId === 'n2');
+  assert.ok(rowIndex >= 0);
+  const rowHit = hitTargetAt(session.vm, geometry.contentX + 1, geometry.contentTop + rowIndex * geometry.rowHeight + 1);
+  assert.equal(rowHit.kind, 'agent-task');
+  assert.equal(rowHit.nodeId, 'n2');
+  assert.equal(rowHit.taskId, 't2');
+  assert.equal(session.selectAgentTask(rowHit), true);
+  assert.equal(session.ui.selectedNodeId, 'n2');
+  assert.equal(session.ui.selectedTaskId, 't2');
+  assert.equal(session.ui.focus, 'tasks');
+  frame = paint();
+  assert.equal(frame.detailsKey, 'task:t2');
 });
 
 // --- phase 4 regressions (xf-input) ---------------------------------------

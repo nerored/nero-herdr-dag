@@ -1,8 +1,12 @@
 import { isVirtualRun } from './model.mjs';
-import { buildAgentScene } from './graph-scene.mjs';
+import { buildGraphOverlay, fullStationRoster, graphScene, stationTaskRows } from './graph-scene.mjs';
+import { criticalNodeIds, focusSubgraph } from './cockpit.mjs';
+import { runSummary } from './run-summary.mjs';
 import { setStationFolded } from './view-state.mjs';
 import { smoothScroll } from './scroll.mjs';
-import { navTasks, taskAtPoint } from './render-view.mjs';
+import {
+  agentRosterAtPoint, agentTaskAtPoint, navTasks, snapshotFreshness, taskAtPoint,
+} from './render-view.mjs';
 import { clamp } from './text.mjs';
 import { advanceRunSelection } from './view-state.mjs';
 import {
@@ -150,15 +154,16 @@ export function toggleFold(vm, { persist } = {}) {
   const run = vm?.snapshot?.runs?.[vm.ui.runIndex];
   const layer = vm.ui.viewLayer === 'dag' ? 'dag' : 'agent';
   const ownsFold = layer === 'agent'
-    ? vm.ui.focus === 'agents' || vm.ui.focus === 'graph'
+    ? vm.ui.focus === 'agents' || vm.ui.focus === 'tasks' || vm.ui.focus === 'graph'
     : vm.ui.focus === 'graph';
   if (!run || isVirtualRun(run) || !ownsFold) return false;
-  const nodeId = vm.ui.selectedNodeId;
-  if (!nodeId) return false;
   if (layer === 'agent') {
-    const scene = buildAgentScene(run);
-    const station = scene.stations.find(item => item.members.some(member => member.nodeId === nodeId));
-    if (!station) return false;
+    const stations = fullStationRoster(run).stations;
+    const nodeStation = vm.ui.selectedNodeId == null ? undefined : stations.find(item =>
+      item.members.some(member => member.nodeId === vm.ui.selectedNodeId));
+    const station = nodeStation ?? (vm.ui.selectedTaskId == null ? undefined : stations.find(item =>
+      item.members.some(member => member.taskId === vm.ui.selectedTaskId)));
+    if (!station || station.members.every(member => member.nodeId == null)) return false;
     const current = vm.ui.foldedStations instanceof Set
       ? vm.ui.foldedStations : new Set(vm.ui.foldedStationsByRun?.get(run.id) ?? []);
     const folded = !current.has(station.key);
@@ -167,6 +172,8 @@ export function toggleFold(vm, { persist } = {}) {
     vm.ui.manualScroll = false;
     return true;
   }
+  const nodeId = vm.ui.selectedNodeId;
+  if (!nodeId) return false;
   if (vm.ui.folded.has(nodeId)) vm.ui.folded.delete(nodeId);
   else vm.ui.folded.add(nodeId);
   if (vm.ui.foldedByRun instanceof Map) {
@@ -279,16 +286,65 @@ export function hitTargetAt(vm, x, y) {
   const currentRun = id => (vm.snapshot.runs ?? []).find(run => run.id === id);
   const currentTask = id => navTasks(vm.snapshot).some(task => task.id === id);
   const currentNode = (runId, nodeId) => currentRun(runId)?.nodes?.some(node => node.id === nodeId);
-  if (hitboxes.stations) {
-    for (const [stationKey, rect] of hitboxes.stations) {
-      if (!inside(rect, x, y)) continue;
-      const run = currentRun(frame.run?.id);
-      if (!run || ui.viewLayer === 'dag') return null;
-      const scene = buildAgentScene(run);
-      const station = scene.stations.find(item => item.key === stationKey);
-      const node = station?.members.find(member => member.nodeId === rect.nodeId);
-      if (!station || !node) return null;
-      return { kind: 'station', stationKey, nodeId: node.nodeId };
+  const effectiveLayer = ui.viewLayer === 'dag' ? 'dag' : 'agent';
+  const agentRun = effectiveLayer === 'agent' ? currentRun(frame.run?.id) : undefined;
+  const agentLayout = effectiveLayer === 'agent' && frame.layout?.layer === 'agent' ? frame.layout : undefined;
+  const agentOverlay = () => {
+    if (!agentRun) return undefined;
+    const filter = ui.graphFilter ?? 'all';
+    let criticalIds;
+    if (filter === 'critical') {
+      const now = Date.now();
+      const freshness = snapshotFreshness(vm.snapshot, { now, staleAfterMs: ui.staleAfterMs });
+      const viewNow = freshness.stale ? freshness.frozenNow : now;
+      criticalIds = criticalNodeIds(runSummary(agentRun, { now: viewNow }));
+    }
+    const scene = graphScene(focusSubgraph(agentRun, ui.graphFocus), 'agent');
+    return buildGraphOverlay(scene, {
+      selectedNodeId: ui.selectedNodeId,
+      selectedTaskId: ui.selectedTaskId,
+      graphFilter: filter,
+      criticalIds,
+      foldedStations: ui.foldedStationsByRun?.get(agentRun.id) ?? new Set(),
+    });
+  };
+  if (effectiveLayer === 'agent') {
+    if (!agentRun) {
+      if (hitboxes.stations && [...hitboxes.stations.values()].some(rect => inside(rect, x, y))) return null;
+    } else {
+      const roster = fullStationRoster(agentRun);
+      const narrowRoster = agentLayout?.layout === 'duty' && agentLayout.agents;
+      if (narrowRoster) {
+        const station = agentRosterAtPoint(agentLayout.agents, roster.stations, {
+          scroll: ui.agentScroll ?? ui.agentScrollTarget,
+        }, x, y);
+        if (station) {
+          const member = station.primaryNode ?? station.members[0];
+          if (member?.nodeId != null) return { kind: 'station', stationKey: station.key, nodeId: member.nodeId };
+          if (member?.taskId != null) return { kind: 'station', stationKey: station.key, nodeId: null, taskId: member.taskId };
+          return null;
+        }
+        if (inside(agentLayout.agents, x, y)) return null;
+      } else if (hitboxes.stations) {
+        let overlay;
+        for (const [stationKey, rect] of hitboxes.stations) {
+          if (!inside(rect, x, y)) continue;
+          const station = roster.stations.find(item => item.key === stationKey);
+          if (!station) return null;
+          if (rect.nodeId != null) {
+            const member = station.members.find(item => item.nodeId === rect.nodeId);
+            if (!member) return null;
+            overlay ??= agentOverlay();
+            const displayed = overlay?.displayByStation.get(stationKey);
+            if (!displayed || displayed.id !== rect.nodeId) return null;
+            return { kind: 'station', stationKey, nodeId: displayed.id };
+          }
+          const member = station.primaryNode ?? station.members[0];
+          if (member?.nodeId != null) return { kind: 'station', stationKey, nodeId: member.nodeId };
+          if (member?.taskId != null) return { kind: 'station', stationKey, nodeId: null, taskId: member.taskId };
+          return null;
+        }
+      }
     }
   }
   if (hitboxes.context) {
@@ -310,6 +366,36 @@ export function hitTargetAt(vm, x, y) {
     if (!inside(rect, x, y)) continue;
     if (!currentNode(frame.run?.id, id)) return null;
     return { kind: 'node', id };
+  }
+  if (effectiveLayer === 'agent' && agentLayout?.taskList) {
+    if (!agentRun) {
+      if (inside(agentLayout.taskList, x, y)) return null;
+    } else {
+      const roster = fullStationRoster(agentRun);
+      const station = !ui.runOverview
+        ? (ui.selectedNodeId != null
+          ? roster.stations.find(item => item.members.some(member => member.nodeId === ui.selectedNodeId))
+          : roster.stations.find(item => item.members.some(member => member.taskId === ui.selectedTaskId)))
+        : undefined;
+      const rows = station
+        ? stationTaskRows(agentRun, station.key, {
+          selectedNodeId: ui.selectedNodeId,
+          selectedTaskId: ui.selectedTaskId,
+          graphFilter: ui.graphFilter ?? 'all',
+        })
+        : [];
+      const row = agentTaskAtPoint(agentLayout.taskList, rows, {
+        scroll: ui.agentTasksScroll ?? ui.agentTasksScrollTarget,
+        compact: agentLayout.layout !== 'investigation',
+      }, x, y);
+      if (row) {
+        return {
+          kind: 'agent-task', runId: row.runId, stationKey: row.stationKey,
+          nodeId: row.nodeId, taskId: row.taskId, rowKey: row.key,
+        };
+      }
+      if (inside(agentLayout.taskList, x, y)) return null;
+    }
   }
   // Resolve the task row from the current snapshot and frame geometry. The
   // painted hitboxes are from the previous frame; after a status reorder the

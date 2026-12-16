@@ -411,7 +411,7 @@ export async function createViewer(options = {}, deps = {}) {
         ui.detailsScrollTarget = 0;
         ui.collapsedSections.clear();
       }
-      const nextTaskRevealKey = `${ui.selectedTaskId ?? ''}|${ui.focus}`;
+      const nextTaskRevealKey = `${ui.viewLayer ?? 'agent'}|${ui.selectedTaskId ?? ''}|${ui.selectedNodeId ?? ''}|${ui.focus}`;
       if (ui.taskRevealKey !== nextTaskRevealKey) {
         ui.taskRevealKey = nextTaskRevealKey;
         session.revealTaskSelection();

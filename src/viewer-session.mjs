@@ -3,14 +3,14 @@ import { SingleEntryCache } from './bounded-cache.mjs';
 import { commandItems, filterCommands } from './commands.mjs';
 import { saveConfig, staleAfterMs } from './config.mjs';
 import { computeLayout, graphLayoutKey } from './graph.mjs';
-import { graphScene, buildGraphOverlay } from './graph-scene.mjs';
+import { graphScene, buildGraphOverlay, fullStationRoster, stationTaskRows } from './graph-scene.mjs';
 import { languageLabel, normalizeLanguage, t } from './i18n.mjs';
 import {
   findRunningTarget, isVirtualRun, navTasks, nodeForTask, normalizeSnapshot, orphanNavTasks,
 } from './model.mjs';
 import { withOrphanRun } from './orphan-run.mjs';
 import { switcherView } from './render-overlays.mjs';
-import { agentDashboardLayout, dashboardLayout, snapshotFreshness } from './render-view.mjs';
+import { agentDashboardLayout, agentTaskListLayout, dashboardLayout, snapshotFreshness } from './render-view.mjs';
 import { runSummary } from './run-summary.mjs';
 import { keyboardScrollTarget } from './scroll.mjs';
 import { clamp } from './text.mjs';
@@ -20,7 +20,9 @@ import {
   hiddenSnapshot, holdsPendingRun, loadViewState, moveSwitcher, saveViewState, setExpanded,
   structuralFor, switcherItems, syncFoldedRun, syncFoldedStationsRun,
 } from './view-state.mjs';
-import { applySwitcherSelection, selectionScrollTarget, setNodeSubject } from './viewer-selection.mjs';
+import {
+  applySwitcherSelection, revealScrollOffset, selectionScrollTarget, setNodeSubject,
+} from './viewer-selection.mjs';
 import {
   applyFocus, buildViewModel, focusForStructural, reconcile, selectNode, selectRun, selectTask,
   toggleFold as toggleFoldInView,
@@ -371,6 +373,7 @@ export function createViewerSession({
       applyFocus(vm, layer === 'agent' ? 'agents' : 'graph', structural, focusScroll ?? null);
       if (keepDutyList) ui.focus = keepDutyList;
       ui.selectedNodeId = target.nodeId;
+      ui.selectedTaskId = target.taskId;
       ui.selectedTaskUnlinked = false;
     } else {
       applyFocus(vm, layer === 'agent' ? 'agents' : 'tasks', structural, focusScroll ?? null);
@@ -447,17 +450,212 @@ export function createViewerSession({
     const index = paintedRun ? runIndexById(paintedRun.id) : -1;
     const run = index >= 0 ? snapshot.runs[index] : undefined;
     const clickedNode = run?.nodes?.find(node => node.id === nodeId);
-    if (!run || !clickedNode) return;
+    if (!run || !clickedNode) return false;
     setNodeSubject(ui, snapshot, nodeId, { runId: run.id, manualScroll: true });
     ui.focus = selectionFocus();
+    return true;
   }
 
-  function selectStationFromPointer(nodeId) {
-    selectNodeFromPointer(nodeId);
-    if (snapshot?.runs?.[ui.runIndex]?.nodes?.some(node => node.id === nodeId)) {
-      ui.focus = currentLayer() === 'agent' ? 'agents' : 'graph';
-      ui.manualScroll = true;
+  function agentSelectedStation(run) {
+    if (!run || ui.runOverview) return undefined;
+    const roster = fullStationRoster(run);
+    return ui.selectedNodeId != null
+      ? roster.stations.find(station => station.members.some(member => member.nodeId === ui.selectedNodeId))
+      : roster.stations.find(station => station.members.some(member => member.taskId === ui.selectedTaskId));
+  }
+
+  function agentGraphOverlay(run) {
+    const filter = ui.graphFilter ?? 'all';
+    const now = Date.now();
+    const freshness = snapshotFreshness(snapshot, { now, staleAfterMs: ui.staleAfterMs });
+    const viewNow = freshness.stale ? freshness.frozenNow : now;
+    const criticalIds = filter === 'all' ? undefined : criticalNodeIds(runSummary(run, { now: viewNow }));
+    const graphRun = focusSubgraph(run, ui.graphFocus);
+    const scene = graphScene(graphRun, 'agent');
+    const overlay = buildGraphOverlay(scene, {
+      selectedNodeId: ui.selectedNodeId,
+      selectedTaskId: ui.selectedTaskId,
+      graphFilter: filter,
+      criticalIds,
+      foldedStations: ui.foldedStationsByRun?.get(run?.id) ?? new Set(),
+    });
+    return { scene, overlay, graphRun };
+  }
+
+  function orderedAgentStations(run, layout) {
+    if (!layout || layout.perspective !== 'agent') return undefined;
+    const { overlay } = agentGraphOverlay(run);
+    const keys = [...layout.boxes.values()]
+      .sort((a, b) => a.y - b.y || a.x - b.x)
+      .map(box => box.stationKey)
+      .filter(key => overlay.displayByStation.has(key));
+    return { keys, overlay };
+  }
+
+  function agentStationMember(station) {
+    return station?.primaryNode ?? station?.members?.[0];
+  }
+
+  function agentTaskTarget(run, stationKey, row) {
+    return {
+      kind: 'agent-task', runId: run.id, stationKey,
+      nodeId: row.nodeId ?? null, taskId: row.taskId ?? null, rowKey: row.key,
+    };
+  }
+
+  function applyAgentNodeSelection(run, nodeId, { manualScroll = false } = {}) {
+    const applied = setNodeSubject(ui, snapshot, nodeId, { runId: run.id, manualScroll });
+    if (!applied) return false;
+    ui.focus = currentLayer() === 'agent' ? 'agents' : selectionFocus();
+    return true;
+  }
+
+  function applyAgentStationSelection(run, station, member, { manualScroll = false } = {}) {
+    const runIndex = snapshot.runs.indexOf(run);
+    let selected = member;
+    if (!selected || selected.nodeId == null) {
+      const rows = station
+        ? stationTaskRows(run, station.key, {
+          selectedNodeId: ui.selectedNodeId,
+          selectedTaskId: ui.selectedTaskId,
+          graphFilter: ui.graphFilter ?? 'all',
+        })
+        : [];
+      if (selected?.nodeId == null && selected?.taskId != null) {
+        const matched = rows.find(row => row.taskId === selected.taskId);
+        if (matched?.nodeId != null) selected = { nodeId: matched.nodeId };
+      }
+      if (selected?.nodeId == null) {
+        const row = rows[0];
+        if (!row?.taskId) return false;
+        if (row.nodeId != null) {
+          if (!applyAgentNodeSelection(run, row.nodeId, { manualScroll })) return false;
+          ui.selectedTaskId = row.taskId;
+          ui.selectedTaskUnlinked = false;
+          return true;
+        }
+        if (runIndex >= 0) { ui.runIndex = runIndex; ui.selectedRunId = run.id; }
+        ui.runOverview = false;
+        ui.selectedNodeId = undefined;
+        ui.selectedTaskId = row.taskId;
+        ui.selectedTaskUnlinked = true;
+        ui.focus = currentLayer() === 'agent' ? 'agents' : selectionFocus();
+        ui.follow = false;
+        ui.followTarget = undefined;
+        ui.manualScroll = manualScroll;
+        return true;
+      }
     }
+    if (!applyAgentNodeSelection(run, selected.nodeId, { manualScroll })) return false;
+    if (runIndex >= 0) { ui.runIndex = runIndex; ui.selectedRunId = run.id; }
+    return true;
+  }
+
+  function selectStationFromPointer(nodeId, { taskId, stationKey } = {}) {
+    const run = snapshot?.runs?.[ui.runIndex];
+    if (!run) return false;
+    if (currentLayer() === 'dag') {
+      if (nodeId == null) return false;
+      return selectNodeFromPointer(nodeId);
+    }
+    const roster = fullStationRoster(run);
+    let station = stationKey ? roster.stations.find(item => item.key === stationKey) : undefined;
+    if (!station && nodeId != null) {
+      station = roster.stations.find(item => item.members.some(member => member.nodeId === nodeId));
+    }
+    if (!station && taskId != null) {
+      station = roster.stations.find(item => item.members.some(member => member.taskId === taskId));
+    }
+    if (!station) return false;
+    let member;
+    if (nodeId != null) {
+      member = station.members.find(item => item.nodeId === nodeId);
+      if (!member) return false;
+    } else if (taskId != null) {
+      member = station.members.find(item => item.taskId === taskId);
+      if (!member) return false;
+    } else {
+      member = agentStationMember(station);
+    }
+    if (!member) return false;
+    return applyAgentStationSelection(run, station, member, { manualScroll: true });
+  }
+
+  function selectAgentTask(target) {
+    if (!snapshot || !target || ui.runOverview) return false;
+    const current = snapshot.runs[ui.runIndex];
+    const run = target.runId !== undefined
+      ? (current?.id === target.runId ? current : undefined)
+      : current;
+    if (!run) return false;
+    const station = fullStationRoster(run).stations.find(item => item.key === target.stationKey);
+    if (!station) return false;
+    const rows = stationTaskRows(run, station.key, {
+      selectedNodeId: ui.selectedNodeId,
+      selectedTaskId: ui.selectedTaskId,
+      graphFilter: ui.graphFilter ?? 'all',
+    });
+    const row = target.rowKey !== undefined
+      ? rows.find(item => item.key === target.rowKey)
+      : rows.find(item => (target.nodeId != null && item.nodeId === target.nodeId) ||
+        (target.nodeId == null && target.taskId != null && item.taskId === target.taskId));
+    if (!row) return false;
+    const taskInNav = row.taskId != null && navTasks(snapshot).some(task => task.id === row.taskId);
+    const virtual = isVirtualRun(run);
+    if (virtual && row.nodeId == null) {
+      if (!row.taskId || !taskInNav) return false;
+      const index = snapshot.runs.indexOf(run);
+      if (index >= 0) { ui.runIndex = index; ui.selectedRunId = run.id; }
+      ui.runOverview = false;
+      ui.selectedNodeId = undefined;
+      ui.selectedTaskId = row.taskId;
+      ui.selectedTaskUnlinked = true;
+      ui.focus = 'tasks';
+      ui.follow = false;
+      ui.followTarget = undefined;
+      ui.manualScroll = false;
+      revealAgentTaskSelection();
+      return true;
+    }
+    if (row.nodeId != null) {
+      if (virtual) {
+        if (!setNodeSubject(ui, snapshot, row.nodeId, { runId: run.id })) return false;
+        ui.selectedTaskId = row.taskId ?? undefined;
+        ui.selectedTaskUnlinked = false;
+        ui.runOverview = false;
+        ui.focus = 'tasks';
+        revealAgentTaskSelection();
+        return true;
+      }
+      if (taskInNav) {
+        if (!setNodeSubject(ui, snapshot, row.nodeId, { runId: run.id })) return false;
+        ui.selectedTaskId = row.taskId;
+        ui.selectedTaskUnlinked = false;
+        ui.runOverview = false;
+        ui.focus = 'tasks';
+        revealAgentTaskSelection();
+        return true;
+      }
+      if (!setNodeSubject(ui, snapshot, row.nodeId, { runId: run.id })) return false;
+      ui.selectedTaskId = undefined;
+      ui.selectedTaskUnlinked = false;
+      ui.runOverview = false;
+      ui.focus = 'tasks';
+      revealAgentTaskSelection();
+      return true;
+    }
+    if (!row.taskId || !taskInNav) return false;
+    const index = snapshot.runs.indexOf(run);
+    if (index >= 0) { ui.runIndex = index; ui.selectedRunId = run.id; }
+    ui.runOverview = false;
+    ui.selectedNodeId = undefined;
+    ui.selectedTaskId = row.taskId;
+    ui.selectedTaskUnlinked = true;
+    ui.focus = 'tasks';
+    ui.follow = false;
+    ui.followTarget = undefined;
+    revealAgentTaskSelection();
+    return true;
   }
 
   function cycleTaskSelection(direction) {
@@ -482,37 +680,82 @@ export function createViewerSession({
     return true;
   }
 
+  function moveAgentStation(run, direction) {
+    if (!run) return false;
+    let layout = vm.frame?.graph?.layout;
+    if (!layout && currentStructural() === 'investigation' && !ui.expanded) {
+      layout = graphLayoutInfo()?.layout;
+    }
+    const ordered = orderedAgentStations(run, layout);
+    if (ordered?.keys.length) {
+      const { keys, overlay } = ordered;
+      const current = agentSelectedStation(run)?.key
+        ?? (ui.selectedNodeId != null ? layout.nodeToStation?.get(ui.selectedNodeId) : undefined)
+        ?? overlay.selectedStationKey;
+      const currentIndex = keys.indexOf(current);
+      const nextIndex = currentIndex < 0
+        ? (direction > 0 ? 0 : keys.length - 1)
+        : (currentIndex + direction + keys.length) % keys.length;
+      const displayNode = overlay.displayByStation.get(keys[nextIndex]);
+      if (displayNode?.id && applyAgentNodeSelection(run, displayNode.id)) {
+        if (ui.graphFocus) ui.graphFocus = displayNode.id;
+        return true;
+      }
+    }
+    const roster = fullStationRoster(run).stations;
+    if (!roster.length) return false;
+    const current = agentSelectedStation(run);
+    const currentIndex = current ? roster.findIndex(station => station.key === current.key) : -1;
+    const nextIndex = currentIndex < 0
+      ? (direction > 0 ? 0 : roster.length - 1)
+      : (currentIndex + direction + roster.length) % roster.length;
+    const station = roster[nextIndex];
+    const member = agentStationMember(station);
+    if (!member || !applyAgentStationSelection(run, station, member)) return false;
+    if (ui.graphFocus && ui.selectedNodeId) ui.graphFocus = ui.selectedNodeId;
+    return true;
+  }
+
+  function moveAgentTask(run, direction) {
+    if (!run) return false;
+    const station = agentSelectedStation(run);
+    if (!station) return false;
+    const rows = stationTaskRows(run, station.key, {
+      selectedNodeId: ui.selectedNodeId,
+      selectedTaskId: ui.selectedTaskId,
+      graphFilter: ui.graphFilter ?? 'all',
+    });
+    if (!rows.length) return false;
+    let current = -1;
+    if (ui.selectedNodeId != null) current = rows.findIndex(row => row.nodeId === ui.selectedNodeId);
+    if (current < 0 && ui.selectedTaskId != null) current = rows.findIndex(row => row.taskId === ui.selectedTaskId);
+    const next = current < 0
+      ? (direction > 0 ? 0 : rows.length - 1)
+      : (current + direction + rows.length) % rows.length;
+    return selectAgentTask(agentTaskTarget(run, station.key, rows[next]));
+  }
+
   function stepGraphNode(direction) {
     const run = snapshot?.runs[ui.runIndex];
-    if (!run?.nodes?.length) return;
+    if (!run) return;
+    if (currentLayer() === 'agent') {
+      if (ui.focus === 'tasks') { moveAgentTask(run, direction); return; }
+      if (ui.focus === 'agents' || ui.focus === 'graph') {
+        if (moveAgentStation(run, direction)) scrollSelectedIntoView();
+        return;
+      }
+      return;
+    }
+    if (!run.nodes?.length) return;
     const layout = vm.frame?.graph?.layout;
     let next;
-    if (layout?.perspective === 'agent') {
-      const graphRun = focusSubgraph(run, ui.graphFocus);
-      const scene = graphScene(graphRun, 'agent');
-      const filter = ui.graphFilter ?? 'all';
-      const now = Date.now();
-      const freshness = snapshotFreshness(snapshot, { now, staleAfterMs: ui.staleAfterMs });
-      const viewNow = freshness.stale ? freshness.frozenNow : now;
-      const criticalIds = filter === 'all' ? undefined : criticalNodeIds(runSummary(run, { now: viewNow }));
-      const overlay = buildGraphOverlay(scene, {
-        selectedNodeId: ui.selectedNodeId,
-        selectedTaskId: ui.selectedTaskId,
-        graphFilter: filter,
-        criticalIds,
-        foldedStations: ui.foldedStationsByRun?.get(run?.id) ?? new Set(),
-      });
-      const ordered = [...layout.boxes.values()]
-        .sort((a, b) => a.y - b.y || a.x - b.x)
-        .map(box => overlay.displayByStation.get(box.stationKey)?.id)
-        .filter(Boolean);
-      next = ordered.length ? nextNodeId(layout, ui.selectedNodeId, direction, ordered) : undefined;
-    } else if (layout) next = nextNodeId(layout, ui.selectedNodeId, direction);
+    if (layout) next = nextNodeId(layout, ui.selectedNodeId, direction);
     const fallback = run.nodes[
       (Math.max(0, run.nodes.findIndex(node => node.id === ui.selectedNodeId)) + direction + run.nodes.length)
         % run.nodes.length
-    ].id;
+    ]?.id;
     const nodeId = next ?? fallback;
+    if (nodeId === undefined) return;
     setNodeSubject(ui, snapshot, nodeId, { runId: run.id });
     ui.focus = selectionFocus();
     if (ui.graphFocus) ui.graphFocus = nodeId;
@@ -890,8 +1133,52 @@ export function createViewerSession({
       : Math.max(1, Math.floor(info.viewportH / 2));
   }
 
+  function revealAgentTaskSelection() {
+    if (currentLayer() !== 'agent' || !snapshot) return;
+    const run = snapshot.runs[ui.runIndex];
+    if (!run) return;
+    const station = agentSelectedStation(run);
+    if (!station) return;
+    const rows = stationTaskRows(run, station.key, {
+      selectedNodeId: ui.selectedNodeId,
+      selectedTaskId: ui.selectedTaskId,
+      graphFilter: ui.graphFilter ?? 'all',
+    });
+    let index = -1;
+    if (ui.selectedNodeId != null) index = rows.findIndex(row => row.nodeId === ui.selectedNodeId);
+    if (index < 0 && ui.selectedTaskId != null) index = rows.findIndex(row => row.taskId === ui.selectedTaskId);
+    if (index < 0) return;
+    let layout = vm.frame?.layout?.layer === 'agent' && vm.frame.layout.taskList
+      ? vm.frame.layout : null;
+    if (!layout) {
+      const fallback = agentDashboardLayout(terminalWidth(), terminalHeight(), {
+        sidebar: sidebarEnabled(), expanded: false,
+      });
+      if (fallback.layout !== 'expanded' && fallback.layout !== 'tiny' && fallback.taskList) layout = fallback;
+    }
+    if (!layout?.taskList) return;
+    const geometry = agentTaskListLayout(layout.taskList, rows, {
+      scroll: ui.agentTasksScrollTarget ?? 0,
+      compact: layout.layout !== 'investigation',
+    });
+    if (!geometry.viewportRows) return;
+    const offset = revealScrollOffset(
+      clamp(ui.agentTasksScrollTarget ?? 0, 0, geometry.maxScroll),
+      index,
+      geometry.viewportRows,
+      geometry.maxScroll,
+    );
+    ui.agentTasksScrollTarget = offset;
+    ui.agentTasksScroll = offset;
+  }
+
   function revealTaskSelection() {
-    if (ui.focus !== 'tasks' || !snapshot) return;
+    if (!snapshot) return;
+    if (currentLayer() === 'agent') {
+      if (ui.focus === 'tasks') revealAgentTaskSelection();
+      return;
+    }
+    if (ui.focus !== 'tasks') return;
     const tasks = vm.frame?.layout?.layout === 'duty'
       ? orphanNavTasks(snapshot)
       : navTasks(snapshot);
@@ -1095,6 +1382,19 @@ export function createViewerSession({
   }
 
   function cycle(direction) {
+    if (currentLayer() === 'agent') {
+      const owner = ui.expanded
+        ? (ui.lastFocus === 'tasks' ? 'tasks' : 'agents')
+        : (ui.focus === 'tasks' ? 'tasks' : 'agents');
+      const run = snapshot?.runs?.[ui.runIndex];
+      if (owner === 'tasks') moveAgentTask(run, direction);
+      else moveAgentStation(run, direction);
+      if (ui.expanded) {
+        ui.focus = 'details';
+        ui.lastFocus = owner;
+      }
+      return;
+    }
     const owner = ui.expanded
       ? (ui.lastFocus === 'tasks' ? 'tasks' : 'graph')
       : (ui.focus === 'tasks' ? 'tasks' : 'graph');
@@ -1318,6 +1618,7 @@ export function createViewerSession({
     selectNodeFromContext,
     selectNodeFromPointer,
     selectStationFromPointer,
+    selectAgentTask,
     cycleTaskSelection,
     stepDutyTask,
     stepGraphNode,
@@ -1342,6 +1643,7 @@ export function createViewerSession({
     dispatchKeyboardScroll,
     regionStep,
     revealTaskSelection,
+    revealAgentTaskSelection,
     scrollHelpPage,
     openSettingsMenu,
     applyLanguage,
