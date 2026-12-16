@@ -19,6 +19,118 @@ import { structuralFor } from './view-state.mjs';
 export const HEADER_H = 3;
 export const FOOTER_H = 2;
 
+const AGENT_INVESTIGATION_MIN_WIDTH = 112;
+
+const agentRect = (x, y, w, h) => ({ x, y, w: Math.max(0, w), h: Math.max(0, h) });
+
+export function agentDashboardLayout(width, height, { sidebar = true, expanded = false } = {}) {
+  const W = Math.max(0, Math.floor(Number(width) || 0));
+  const H = Math.max(0, Math.floor(Number(height) || 0));
+  const header = agentRect(0, 0, W, 3);
+  const footer = agentRect(0, H - 2, W, 2);
+  const body = agentRect(0, 3, W, H - 5);
+  const base = { header, footer, body, sidebar: null, graph: null, runs: null, agents: null, taskList: null, details: body, layer: 'agent', tiny: false };
+  if (expanded) return { ...base, details: body, layout: 'expanded', mode: W >= AGENT_INVESTIGATION_MIN_WIDTH ? 'columns' : 'single' };
+  if (W >= AGENT_INVESTIGATION_MIN_WIDTH) {
+    const leftW = Math.min(28, Math.max(20, Math.round(W * 0.18)));
+    const inspectorW = Math.min(50, Math.max(38, Math.round(W * 0.34)));
+    const ix = W - inspectorW;
+    const taskListH = Math.min(18, Math.max(9, Math.round(body.h * 0.44)));
+    const split = Math.min(taskListH, body.h);
+    const details = agentRect(ix, body.y + split, inspectorW, body.h - split);
+    const runs = sidebar ? agentRect(0, body.y, leftW, body.h) : null;
+    const agents = sidebar
+      ? agentRect(leftW + 1, body.y, W - leftW - inspectorW - 2, body.h)
+      : agentRect(0, body.y, W - inspectorW - 1, body.h);
+    return {
+      ...base,
+      runs,
+      agents,
+      taskList: agentRect(ix, body.y, inspectorW, split),
+      details,
+      layout: 'investigation',
+      mode: 'columns',
+    };
+  }
+  if (body.h < 16) return { ...base, tiny: true, layout: 'tiny', mode: 'single', details: body };
+  const runsH = Math.min(5, Math.max(3, Math.floor(body.h * 0.16)));
+  const detailsH = Math.min(12, Math.max(4, Math.floor(body.h * 0.28)));
+  const remaining = body.h - runsH - detailsH;
+  let agentsH = Math.min(12, Math.max(4, Math.floor(remaining * 0.42)));
+  if (remaining - agentsH < 4) agentsH = Math.max(3, remaining - 4);
+  const tasksH = remaining - agentsH;
+  const runs = agentRect(0, body.y, body.w, runsH);
+  const agents = agentRect(0, runs.y + runs.h, body.w, agentsH);
+  const taskList = agentRect(0, agents.y + agents.h, body.w, tasksH);
+  const details = agentRect(0, taskList.y + taskList.h, body.w, detailsH);
+  return { ...base, runs, agents, taskList, details, layout: 'duty', mode: 'single' };
+}
+
+export function agentHistoryLayout(rect, snapshot, ui = {}) {
+  const runs = snapshot?.runs ?? [];
+  const viewportH = Math.max(0, Math.floor((rect.h - 4) / 2));
+  const contentTop = rect.y + 2;
+  const maxScroll = Math.max(0, runs.length - viewportH);
+  const offset = scrollOffset(ui.runsScroll, maxScroll);
+  const visible = runs.slice(offset, offset + viewportH);
+  const geometry = scrollbarGeometry({ y: contentTop, trackHeight: viewportH * 2, viewport: viewportH, content: runs.length, offset, unitHeight: 2 });
+  const bar = geometry ? { x: rect.x + rect.w - 2, w: 1, ...geometry } : null;
+  const region = viewportH > 0 ? { x: rect.x + 1, y: contentTop, w: Math.max(0, rect.w - 2), h: viewportH * 2 } : null;
+  return { offset, maxScroll, viewportH, contentH: runs.length, visible, bar, region };
+}
+
+export function agentTaskRowHeight(contentWidth, { compact = false } = {}) {
+  if (compact) return 2;
+  return contentWidth >= 40 ? 5 : contentWidth >= 28 ? 4 : 3;
+}
+
+export function agentTaskListLayout(rect, rows, { scroll = 0, compact = false } = {}) {
+  const list = rows ?? [];
+  const contentX = rect.x + 2;
+  const contentW = Math.max(0, rect.w - 4);
+  const contentTop = rect.y + (compact ? 1 : 2);
+  const available = Math.max(0, rect.h - (compact ? 2 : 3));
+  const rowHeight = agentTaskRowHeight(contentW, { compact });
+  const viewportRows = Math.max(0, Math.floor(available / rowHeight));
+  const maxScroll = Math.max(0, list.length - viewportRows);
+  const offset = viewportRows > 0 ? scrollOffset(scroll, maxScroll) : 0;
+  const visible = list.slice(offset, offset + viewportRows);
+  const geometry = scrollbarGeometry({ y: contentTop, trackHeight: viewportRows * rowHeight, viewport: viewportRows, content: list.length, offset, unitHeight: rowHeight });
+  const bar = geometry ? { x: Math.max(contentX + contentW, rect.x + rect.w - 2), w: 1, ...geometry } : null;
+  const region = viewportRows > 0 ? { x: contentX, y: contentTop, w: contentW, h: viewportRows * rowHeight } : null;
+  return { rowHeight, viewportRows, offset, maxScroll, visible, contentX, contentW, contentTop, bar, region };
+}
+
+export function agentTaskAtPoint(rect, rows, options, x, y) {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return undefined;
+  const geometry = agentTaskListLayout(rect, rows, options);
+  if (!geometry.viewportRows || x < geometry.contentX || x >= geometry.contentX + geometry.contentW ||
+      (geometry.bar && x >= geometry.bar.x) || y < geometry.contentTop ||
+      y >= geometry.contentTop + geometry.viewportRows * geometry.rowHeight) return undefined;
+  return geometry.visible[Math.floor((y - geometry.contentTop) / geometry.rowHeight)];
+}
+
+export function agentRosterLayout(rect, stations, { scroll = 0 } = {}) {
+  const list = stations ?? [];
+  const contentTop = rect.y + 1;
+  const viewport = Math.max(0, rect.h - 2);
+  const maxScroll = Math.max(0, list.length - viewport);
+  const offset = scrollOffset(scroll, maxScroll);
+  const visible = list.slice(offset, offset + viewport);
+  const geometry = scrollbarGeometry({ y: contentTop, trackHeight: viewport, viewport, content: list.length, offset });
+  const bar = geometry ? { x: rect.x + rect.w - 2, w: 1, ...geometry } : null;
+  const region = viewport > 0 ? { x: rect.x + 1, y: contentTop, w: Math.max(0, rect.w - 2), h: viewport } : null;
+  return { offset, maxScroll, viewport, contentH: list.length, visible, contentTop, bar, region };
+}
+
+export function agentRosterAtPoint(rect, stations, options, x, y) {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return undefined;
+  const geometry = agentRosterLayout(rect, stations, options);
+  if (!geometry.viewport || x < rect.x + 1 || x >= rect.x + rect.w - 2 ||
+      y < geometry.contentTop || y >= geometry.contentTop + geometry.viewport) return undefined;
+  return geometry.visible[y - geometry.contentTop];
+}
+
 // A connected capture older than this is no longer evidence of live work. The
 // threshold is shared with the viewer so direct render calls and `--help`
 // cannot disagree; callers may override it per frame through `ui.staleAfterMs`.
