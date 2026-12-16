@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import { findRunningTarget, normalizeSnapshot } from '../src/model.mjs';
 import { width as textWidth } from '../src/text.mjs';
 import {
-  advanceRunSelection, followTargetForRun, holdsPendingRun,
+  advanceRunSelection, collapseTransition, expandTransition, followTargetForRun, holdsPendingRun,
   newlyObservedRun, reconcileRunSelection,
 } from '../src/view-state.mjs';
 import {
   applyFocusRequest, applyHelpScroll, createViewer, createViewerState,
-  focusForStructural, helpKeyAction, helpScrollForKey, transitionChanges,
+  dutyFocusForKey, focusForStructural, helpKeyAction, helpScrollForKey, transitionChanges,
 } from '../src/viewer.mjs';
+import { GLOBAL_KEYMAP, resolveKey } from '../src/viewer-keymap.mjs';
 import { selectionScrollTarget } from '../src/viewer-selection.mjs';
 import { buildAgentScene, buildGraphOverlay } from '../src/graph-scene.mjs';
 import { focusSubgraph } from '../src/cockpit.mjs';
@@ -267,7 +268,6 @@ test('agent n/N steps painted critical-filter station display, not the station p
       { id: 'tb2', description: 'B2', status: 'completed' },
     ],
   }, { silent: true });
-  session.setGraphPerspective('agent', { persist: false }); session.ui.viewLayer = 'agent';
   session.ui.graphFilter = 'critical';
   session.ui.selectedNodeId = 'a1';
   session.ui.selectedTaskId = 'ta1';
@@ -304,10 +304,8 @@ test('agent session render and navigation stay inside focused subgraph', () => {
   session.acceptSnapshot({ version: 3, mode: 'live', connected: true, sessionId: 'focus-agent', runs: [run], tasks: [
     { id: 'ta', description: 'A', status: 'failed' }, { id: 'tb', description: 'B', status: 'running' }, { id: 'tc', description: 'C', status: 'pending' }, { id: 'td', description: 'D', status: 'pending' },
   ] }, { silent: true });
-  session.setGraphPerspective('agent', { persist: false }); session.ui.viewLayer = 'agent';
   session.ui.selectedNodeId = 'b'; session.ui.selectedTaskId = 'tb'; session.ui.graphFocus = 'b'; session.ui.graphFilter = 'failed';
   const focusedRun = focusSubgraph(run, 'b');
-  session.ui.viewLayer = 'agent';
   const focusedVm = buildViewModel({ ...session.snapshot, runs: [focusedRun] }, session.ui);
   const frame = renderApp(focusedVm, { width: 140, height: 42, time: 0, now: 1_000_000, palette, theme });
   attachFrame(focusedVm, frame);
@@ -397,6 +395,118 @@ test('F-156 --once uses the documented frame while watch mode follows the pane',
   // --width widens only the --once frame; watch mode keeps the pane width.
   const watch = await frame({ width: 40 }, { columns: 100, rows: 30 });
   assert.equal(textWidth(watch[0]), 100);
+});
+
+test('Agent and DAG focus contracts are layer-aware at wide and narrow widths', () => {
+  const info = {
+    runs: { viewportH: 3, maxScroll: 6 },
+    agents: { viewportH: 4, maxScroll: 8 },
+    agentTasks: { viewportH: 4, maxScroll: 5 },
+    cells: { viewportH: 3, maxScroll: 2 },
+    tasks: { viewportH: 4, maxScroll: 4 },
+    graph: { viewportH: 10, maxScroll: 20 },
+    details: { viewportH: 8, maxScroll: 10 },
+  };
+  for (const structural of ['duty', 'investigation']) {
+    assert.equal(focusForStructural('runs', structural, info, { viewLayer: 'agent' }), 'runs');
+    assert.equal(focusForStructural('agents', structural, info, { viewLayer: 'agent' }), 'agents');
+    assert.equal(focusForStructural('tasks', structural, info, { viewLayer: 'agent' }), 'tasks');
+    assert.equal(focusForStructural('details', structural, info, { viewLayer: 'agent' }), 'details');
+    assert.equal(focusForStructural('graph', structural, info, { viewLayer: 'agent' }), 'agents');
+    assert.equal(focusForStructural('cells', structural, info, { viewLayer: 'agent' }), 'agents');
+    assert.equal(focusForStructural(undefined, structural, info, { viewLayer: 'agent' }), 'agents');
+    assert.equal(focusForStructural('tasks', structural, { ...info, agentTasks: { viewportH: 0 } }, { viewLayer: 'agent' }), 'details');
+  }
+  assert.equal(focusForStructural('runs', 'investigation', info, { viewLayer: 'dag' }), 'tasks');
+  assert.equal(focusForStructural('cells', 'investigation', info, { viewLayer: 'dag' }), 'graph');
+  assert.equal(focusForStructural('tasks', 'investigation', info, { viewLayer: 'dag' }), 'tasks');
+  assert.equal(focusForStructural('details', 'investigation', info, { viewLayer: 'dag' }), 'details');
+  assert.equal(focusForStructural('graph', 'investigation', info, { viewLayer: 'dag' }), 'graph');
+  assert.equal(focusForStructural('runs', 'duty', info, { viewLayer: 'dag' }), 'runs');
+  assert.equal(focusForStructural('cells', 'duty', info, { viewLayer: 'dag' }), 'cells');
+  assert.equal(focusForStructural('tasks', 'duty', info, { viewLayer: 'dag' }), 'tasks');
+  assert.equal(focusForStructural('details', 'duty', info, { viewLayer: 'dag' }), 'details');
+  assert.equal(focusForStructural('agents', 'duty', info, { viewLayer: 'dag' }), 'details');
+
+  const legacy = createViewerState({ focus: 'graph' });
+  assert.equal(legacy.focus, 'agents', 'legacy focus normalizes through the Agent contract');
+  const dagState = createViewerState({ viewLayer: 'dag', focus: 'agents' });
+  assert.equal(dagState.focus, 'graph', 'DAG state normalizes a legacy agents focus');
+
+  assert.deepEqual(
+    expandTransition({ focus: 'agents', lastFocus: 'agents', expanded: false, viewLayer: 'agent' }),
+    { expanded: true, focus: 'details', lastFocus: 'agents', returnFocus: 'agents', follow: false },
+  );
+  assert.deepEqual(
+    collapseTransition({ expanded: true, returnFocus: 'agents', lastFocus: 'agents', viewLayer: 'agent' }),
+    { expanded: false, focus: 'agents' },
+  );
+  assert.equal(expandTransition({ expanded: false, viewLayer: 'agent' }).returnFocus, 'agents');
+});
+
+test('dutyFocusForKey and GLOBAL_KEYMAP map keys per layer', () => {
+  assert.deepEqual(
+    ['1', '2', '3', '4'].map(key => dutyFocusForKey(key, { viewLayer: 'agent' })),
+    ['runs', 'agents', 'tasks', 'details'],
+  );
+  assert.deepEqual(
+    ['1', '2', '3', '4'].map(key => dutyFocusForKey(key)),
+    ['runs', 'cells', 'details', 'tasks'],
+  );
+  assert.deepEqual(
+    ['1', '2', '3', '4'].map(key => dutyFocusForKey(key, { viewLayer: 'dag' })),
+    ['runs', 'cells', 'details', 'tasks'],
+  );
+  for (const [key, focus] of [['1', 'runs'], ['2', 'agents'], ['3', 'tasks'], ['4', 'details']]) {
+    assert.deepEqual(
+      resolveKey(GLOBAL_KEYMAP, key, undefined, { ui: { viewLayer: 'agent', focus: 'agents' }, context: {} }),
+      { id: 'dutyFocus', value: { focus } },
+    );
+  }
+  assert.deepEqual(
+    resolveKey(GLOBAL_KEYMAP, '2', undefined, { ui: { viewLayer: 'dag', focus: 'graph' }, context: {} }),
+    { id: 'dutyFocus', value: { focus: 'cells' } },
+  );
+});
+
+test('viewer duty keys reach Agent and DAG regions at 70x24 and 111x40', async () => {
+  const snapshot = normalizeSnapshot({
+    version: 3, sessionId: 'keys', connected: true, mode: 'live',
+    runs: [{
+      id: 'run_a', name: 'run_a', status: 'running', createdAt: at(0),
+      nodes: [
+        { id: 'n0', label: 'alpha', state: 'running', agent: 'forge', task_id: 't0' },
+        { id: 'n1', label: 'beta', state: 'pending', agent: 'probe', task_id: 't1' },
+      ], edges: [],
+    }],
+    tasks: [
+      { id: 't0', description: 'Task zero', status: 'running', agent: 'forge' },
+      { id: 't1', description: 'Task one', status: 'pending', agent: 'probe' },
+      { id: 'orphan', description: 'Orphan task', status: 'running' },
+    ],
+  });
+  for (const [columns, rows] of [[70, 24], [111, 40]]) {
+    const agentViewer = await makeFocusViewer({ columns, rows });
+    agentViewer.ui.follow = false;
+    agentViewer.acceptSnapshot(snapshot, { silent: true });
+    agentViewer.draw();
+    const expectedAgent = { 1: 'runs', 2: 'agents', 3: 'tasks', 4: 'details' };
+    for (const key of ['1', '2', '3', '4']) {
+      agentViewer.handleKey(key, { sequence: key, name: key });
+      assert.equal(agentViewer.ui.focus, expectedAgent[key], `${columns}x${rows} Agent key ${key}`);
+    }
+    const dagViewer = await makeFocusViewer({ columns, rows });
+    dagViewer.ui.follow = false;
+    dagViewer.ui.viewLayer = 'dag';
+    dagViewer.ui.focus = 'details';
+    dagViewer.acceptSnapshot(snapshot, { silent: true });
+    dagViewer.draw();
+    const expectedDag = { 1: 'runs', 2: 'cells', 3: 'details', 4: 'tasks' };
+    for (const key of ['1', '2', '3', '4']) {
+      dagViewer.handleKey(key, { sequence: key, name: key });
+      assert.equal(dagViewer.ui.focus, expectedDag[key], `${columns}x${rows} DAG key ${key}`);
+    }
+  }
 });
 
 test('F-75 viewer instances never share navigation state', async () => {

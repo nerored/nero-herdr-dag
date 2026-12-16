@@ -9,6 +9,9 @@ import { DemoEngine } from '../src/demo.mjs';
 import { computeLayout, graphLayoutKey } from '../src/graph.mjs';
 import { normalizeSnapshot } from '../src/model.mjs';
 import { renderApp, taskListLayout } from '../src/render.mjs';
+import { createViewerSession } from '../src/viewer-session.mjs';
+import { createViewerInput } from '../src/viewer-input.mjs';
+import { attachFrame, settleScroll } from '../src/view-model.mjs';
 import { PRODUCT_VERSION } from '../src/render-chrome.mjs';
 import { keyboardScrollTarget } from '../src/scroll.mjs';
 import { width as textWidth } from '../src/text.mjs';
@@ -535,7 +538,7 @@ test('1/2/3/4 request RUNS, CELLS, DUTY, and TASKS with a structural fallback', 
   assert.equal(focusForStructural('cells', 'investigation'), 'graph');
   assert.equal(focusForStructural('details', 'investigation'), 'details');
 
-  const ui = { focus: 'graph', lastFocus: 'graph' };
+  const ui = { focus: 'graph', lastFocus: 'graph', viewLayer: 'dag' };
   assert.equal(applyFocusRequest(ui, 'graph', 'duty'), 'details');
   assert.equal(ui.lastFocus, 'graph');
   applyFocusRequest(ui, 'tasks', 'duty');
@@ -544,6 +547,14 @@ test('1/2/3/4 request RUNS, CELLS, DUTY, and TASKS with a structural fallback', 
   assert.equal(applyFocusRequest(ui, 'runs', 'duty'), 'runs');
   assert.equal(applyFocusRequest(ui, 'cells', 'duty'), 'cells');
   assert.equal(applyFocusRequest(ui, 'cells', 'investigation'), 'graph');
+
+  const agentUi = { focus: 'graph', lastFocus: 'graph', viewLayer: 'agent' };
+  assert.equal(applyFocusRequest(agentUi, 'graph', 'duty'), 'agents');
+  assert.equal(applyFocusRequest(agentUi, 'cells', 'investigation'), 'agents');
+  assert.equal(applyFocusRequest(agentUi, 'agents', 'investigation'), 'agents');
+  assert.equal(applyFocusRequest(agentUi, 'tasks', 'duty'), 'tasks');
+  assert.equal(applyFocusRequest(agentUi, 'runs', 'duty'), 'runs');
+  assert.equal(applyFocusRequest(agentUi, 'details', 'investigation'), 'details');
 });
 
 test('duty scroll keys move only the painted focused region', () => {
@@ -999,6 +1010,8 @@ test('view preferences never load or save under the pending placeholder session'
   assert.deepEqual(loads, ['session-one']);
 
   viewer.ui.viewLayer = 'dag';
+  viewer.ui.focus = 'graph';
+  viewer.ui.selectedNodeId = 'api';
   viewer.handleKey(' ');
   await viewer.flushPendingWrites();
   assert.equal(saves.length, 1);
@@ -1009,6 +1022,207 @@ test('view preferences never load or save under the pending placeholder session'
   assert.equal(result.kind, 'ok');
   assert.deepEqual(loads, ['session-one', 'session-two']);
   await viewer.close({ code: 0 });
+});
+
+function layerSnapshot() {
+  const nodes = [];
+  const tasks = [];
+  for (let index = 0; index < 8; index += 1) {
+    nodes.push({
+      id: `n${index}`, label: `task ${index}`, state: index === 0 ? 'running' : 'pending',
+      agent: 'forge', task_id: `t${index}`, percent: index === 0 ? 40 : 0,
+    });
+    tasks.push({ id: `t${index}`, description: `Task ${index}`, status: index === 0 ? 'running' : 'pending', agent: 'forge' });
+  }
+  for (let index = 0; index < 18; index += 1) {
+    nodes.push({
+      id: `s${index}`, label: `station task ${index}`, state: 'pending',
+      agent: `agent-${index}`, task_id: `st${index}`, percent: 0,
+    });
+    tasks.push({ id: `st${index}`, description: `Station task ${index}`, status: 'pending', agent: `agent-${index}` });
+  }
+  return normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'layer-scroll',
+    runs: [{ id: 'run', name: 'Run', status: 'running', nodes, edges: [] }], tasks,
+  });
+}
+
+function layerInput(session, { width = 120, height = 40 } = {}) {
+  const state = {
+    pagerActive: false, closing: false, ignoreKeysUntil: 0, mousePendingUntil: 0, rawInput: Buffer.alloc(0),
+  };
+  return createViewerInput({
+    session, state,
+    requestFrame: () => {}, draw: () => {}, close: () => {}, openRecordInPager: () => {},
+    setMouseCapture: () => {}, engine: { reset: () => {} }, interactive: false, demoMode: false,
+    diagnosisForKey: () => null, diagnosisForSelection: () => null, recordForSelection: () => null,
+    terminalWidth: () => width, terminalHeight: () => height,
+  });
+}
+
+function renderSessionFrame(session, width, height) {
+  const frame = renderApp(session.vm, {
+    width, height, time: 0, now: Date.UTC(2026, 10, 16, 12, 0, 0), palette, theme,
+  });
+  attachFrame(session.vm, frame);
+  return frame;
+}
+
+test('Agent and DAG task scroll targets are isolated and page steps use viewportH-4', () => {
+  const snapshot = layerSnapshot();
+  const agent = createViewerSession({ terminalWidth: () => 120, terminalHeight: () => 40 });
+  agent.acceptSnapshot(snapshot, { silent: true });
+  agent.ui.follow = false;
+  agent.ui.selectedNodeId = 'n0';
+  agent.ui.selectedTaskId = 't0';
+  agent.ensureSelection();
+  const agentFrame = renderSessionFrame(agent, 120, 40);
+  assert.ok(agentFrame.scroll.agentTasks.maxScroll > 0, 'Agent task panel scrolls');
+  const agentTasksRect = agentFrame.hitboxes.regions.get('agentTasks');
+  assert.ok(agentTasksRect, 'Agent tasks region is registered');
+  assert.equal(agentFrame.hitboxes.scrollbars.has('agentTasks'), true);
+  const agentInput = layerInput(agent, { width: 120, height: 40 });
+  agentInput.onMouseEvent({ button: 65, x: agentTasksRect.x, y: agentTasksRect.y, release: false });
+  assert.ok(agent.ui.agentTasksScrollTarget > 0, 'Agent wheel scrolls AGENT TASKS');
+  assert.equal(agent.ui.tasksScrollTarget, 0, 'Agent wheel never moves the DAG task target');
+  assert.equal(agent.ui.agentScrollTarget, 0, 'Agent task wheel does not move the workspace scroll');
+  assert.equal(agent.ui.graphScrollTarget, 0);
+  assert.equal(scrollRegionForFocus('tasks', 'investigation', agentFrame.scroll, { viewLayer: 'agent' }), 'agentTasks');
+  assert.equal(scrollRegionForFocus('agents', 'investigation', agentFrame.scroll, { viewLayer: 'agent' }), 'agents');
+  assert.equal(scrollRegionForFocus('details', 'investigation', agentFrame.scroll, { viewLayer: 'agent' }), 'details');
+  agent.ui.focus = 'tasks';
+  agent.ui.agentTasksScrollTarget = 3;
+  settleScroll(agent.vm, agentFrame, { interactive: false });
+  assert.equal(agent.ui.agentTasksScroll, 3, 'Agent settleScroll advances agentTasksScroll');
+  assert.equal(agent.ui.tasksScroll, 0, 'Agent settleScroll never advances DAG tasksScroll');
+
+  agent.ui.focus = 'tasks';
+  agent.ui.agentTasksScrollTarget = 0;
+  const agentKeys = layerInput(agent, { width: 120, height: 40 });
+  agentKeys.handleKey('j', { name: 'down' });
+  assert.equal(agent.ui.agentTasksScrollTarget, 1, 'Agent keyboard scroll moves AGENT TASKS');
+  assert.equal(agent.ui.tasksScrollTarget, 0);
+  const agentScrollInfo = agentFrame.scroll.agents;
+  assert.equal(agent.regionStep('agents'), Math.max(2, agentScrollInfo.viewportH - 4));
+  assert.equal(agent.pageScrollStep('agents'), Math.max(2, agentScrollInfo.viewportH - 4));
+  agent.ui.focus = 'agents';
+  agent.ui.agentTasksScrollTarget = 0;
+  const beforePage = agent.ui.agentScrollTarget;
+  const agentPageKeys = layerInput(agent, { width: 120, height: 40 });
+  agentPageKeys.handleKey('\x1b[6~', { sequence: '\x1b[6~', name: 'pagedown' });
+  assert.equal(
+    agent.ui.agentScrollTarget - beforePage,
+    Math.max(2, agentScrollInfo.viewportH - 4),
+    'Agent workspace page key uses viewportH-4',
+  );
+  assert.equal(agent.ui.agentTasksScrollTarget, 0, 'Agent workspace key never moves the task target');
+
+  const dag = createViewerSession({ terminalWidth: () => 140, terminalHeight: () => 42 });
+  dag.setViewLayer('dag', { persist: false });
+  dag.acceptSnapshot(snapshot, { silent: true });
+  dag.ui.follow = false;
+  dag.ui.selectedNodeId = 'n0';
+  dag.ui.selectedTaskId = 't0';
+  dag.ensureSelection();
+  const dagFrame = renderSessionFrame(dag, 140, 42);
+  assert.ok(dagFrame.scroll.tasks.maxScroll > 0, 'DAG sidebar task list scrolls');
+  const tasksRect = dagFrame.hitboxes.regions.get('tasks');
+  assert.ok(tasksRect, 'DAG tasks region is registered');
+  assert.equal(dagFrame.hitboxes.regions.has('agentTasks'), false, 'DAG never registers agentTasks');
+  assert.equal(scrollRegionForFocus('tasks', 'investigation', dagFrame.scroll, { viewLayer: 'dag' }), 'tasks');
+  assert.equal(dagFrame.scroll.agentTasks.viewportH, 0, 'DAG scroll bucket carries an empty Agent task slot');
+  assert.equal(dag.regionStep('graph'), Math.max(2, dagFrame.scroll.graph.viewportH - 4));
+  assert.equal(dag.pageScrollStep('graph'), Math.max(2, dagFrame.scroll.graph.viewportH - 4));
+  const dagInput = layerInput(dag, { width: 140, height: 42 });
+  dagInput.onMouseEvent({ button: 65, x: tasksRect.x, y: tasksRect.y, release: false });
+  assert.ok(dag.ui.tasksScrollTarget > 0, 'DAG sidebar wheel scrolls tasks');
+  assert.equal(dag.ui.agentTasksScrollTarget, 0, 'DAG wheel never moves the Agent task target');
+  assert.equal(dag.ui.agentScrollTarget, 0, 'DAG wheel never moves the Agent workspace target');
+  dag.ui.focus = 'tasks';
+  dag.ui.tasksScrollTarget = 0;
+  const dagKeys = layerInput(dag, { width: 140, height: 42 });
+  dagKeys.handleKey('j', { name: 'down' });
+  assert.equal(dag.ui.tasksScrollTarget, 1, 'DAG keyboard scroll moves sidebar tasks');
+  assert.equal(dag.ui.agentTasksScrollTarget, 0);
+  dag.ui.tasksScrollTarget = 2;
+  settleScroll(dag.vm, dagFrame, { interactive: false });
+  assert.equal(dag.ui.tasksScroll, 2, 'DAG settleScroll advances tasksScroll');
+  assert.equal(dag.ui.agentTasksScroll, 0, 'DAG settleScroll never advances agentTasksScroll');
+});
+
+test('sidebar toggles in both wide layers and keeps the narrow warning', async () => {
+  const snapshot = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'sidebar-session',
+    runs: [{ id: 'run', name: 'Run', status: 'running', nodes: [{ id: 'n1', label: 'n1', state: 'running', agent: 'forge', task_id: 't1' }], edges: [] }],
+    tasks: [{ id: 't1', description: 'Task', status: 'running', agent: 'forge' }],
+  });
+  const { viewer } = await createTestViewer({
+    deps: {
+      loadConfig: async () => ({ language: 'en' }),
+      loadOmoTheme: async () => 'system',
+      loadOmoAppearance: async () => ({}),
+      columns: 120, rows: 40,
+    },
+  });
+  viewer.acceptSnapshot(snapshot, { silent: true });
+  assert.equal(viewer.ui.viewLayer, 'agent');
+  viewer.handleKey('S', { sequence: 'S', name: 'S' });
+  assert.equal(viewer.ui.sidebar, false, 'Agent wide hides the history rail');
+  viewer.handleKey('S', { sequence: 'S', name: 'S' });
+  assert.equal(viewer.ui.sidebar, true);
+  viewer.handleKey('w', { sequence: 'w', name: 'w' });
+  assert.equal(viewer.ui.viewLayer, 'dag');
+  viewer.handleKey('S', { sequence: 'S', name: 'S' });
+  assert.equal(viewer.ui.sidebar, false, 'DAG wide toggles its sidebar');
+  viewer.handleKey('S', { sequence: 'S', name: 'S' });
+  assert.equal(viewer.ui.sidebar, true);
+
+  const narrow = await createTestViewer({
+    deps: {
+      loadConfig: async () => ({ language: 'en' }),
+      loadOmoTheme: async () => 'system',
+      loadOmoAppearance: async () => ({}),
+      columns: 70, rows: 24,
+    },
+  });
+  narrow.viewer.acceptSnapshot(snapshot, { silent: true });
+  narrow.viewer.handleKey('S', { sequence: 'S', name: 'S' });
+  assert.equal(narrow.viewer.ui.sidebar, true, 'narrow sidebar stays unchanged');
+  assert.equal(narrow.viewer.ui.toasts.at(-1)?.kind, 'warning');
+  assert.match(narrow.viewer.ui.toasts.at(-1)?.text ?? '', /sidebar hidden/);
+  narrow.viewer.handleKey('w', { sequence: 'w', name: 'w' });
+  assert.equal(narrow.viewer.ui.viewLayer, 'dag');
+  narrow.viewer.handleKey('S', { sequence: 'S', name: 'S' });
+  assert.equal(narrow.viewer.ui.sidebar, true);
+});
+
+test('toggleFold folds a station in Agent and a node in DAG', () => {
+  const snapshot = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'fold-layer',
+    runs: [{ id: 'run', name: 'Run', status: 'running', nodes: [{ id: 'n1', label: 'one', state: 'running', agent: 'forge', task_id: 't1' }], edges: [] }],
+    tasks: [{ id: 't1', description: 'Task', status: 'running', agent: 'forge' }],
+  });
+  const agent = createViewerSession({ terminalWidth: () => 120, terminalHeight: () => 40 });
+  agent.acceptSnapshot(snapshot, { silent: true });
+  agent.ui.selectedNodeId = 'n1';
+  agent.ui.selectedTaskId = 't1';
+  agent.ensureSelection();
+  assert.equal(agent.ui.focus, 'agents');
+  agent.foldSelectedNode();
+  const stationKey = JSON.stringify(['agent', 'forge']);
+  assert.deepEqual([...agent.ui.foldedStations], [stationKey]);
+  assert.equal(agent.ui.folded.size, 0, 'Agent folding never writes node folds');
+
+  const dag = createViewerSession({ terminalWidth: () => 120, terminalHeight: () => 40 });
+  dag.setViewLayer('dag', { persist: false });
+  dag.acceptSnapshot(snapshot, { silent: true });
+  dag.ui.selectedNodeId = 'n1';
+  dag.ui.selectedTaskId = 't1';
+  dag.ensureSelection();
+  assert.equal(dag.ui.focus, 'graph');
+  dag.foldSelectedNode();
+  assert.deepEqual([...dag.ui.folded], ['n1']);
+  assert.equal(dag.ui.foldedStations.size, 0, 'DAG folding never writes station folds');
 });
 
 test('close waits for the last preference write before exiting', async () => {
@@ -1168,8 +1382,16 @@ test('adaptive pacing idles static views and animates live or scrolling views', 
   assert.equal(needsAnimationFrame(live, { ...ui, settingsMenu: true }, { now }), false);
   assert.equal(needsAnimationFrame(live, ui, { now, pagerActive: true }), false);
   assert.equal(needsAnimationFrame(idle, ui, { now, demoMode: true }), true);
-  assert.equal(needsAnimationFrame(idle, { ...ui, graphScrollTarget: 10 }, { now }), true);
-  assert.equal(needsAnimationFrame(idle, { ...ui, detailsScrollTarget: 5 }, { now }), true);
+  for (const region of ['graph', 'tasks', 'runs', 'cells', 'details', 'agents', 'agentTasks']) {
+    const scrolling = { ...ui, [`${region}Scroll`]: 0, [`${region}ScrollTarget`]: 10 };
+    assert.equal(needsAnimationFrame(idle, scrolling, { now }), true, `${region} scrolling animates`);
+    assert.equal(needsAnimationFrame(idle, { ...scrolling, motion: false }, { now }), false, `${region} respects motion off`);
+    assert.equal(
+      needsAnimationFrame(idle, { ...ui, [`${region}Scroll`]: 4, [`${region}ScrollTarget`]: 4 }, { now }),
+      false,
+      `${region} at rest idles`,
+    );
+  }
   assert.equal(needsAnimationFrame({ runs: [], tasks: [{ id: 'st', status: 'running' }] }, ui, { now }), true);
   // A stale capture freezes its activity animations, so only scrolling still
   // justifies full-rate frames.
@@ -1179,7 +1401,13 @@ test('adaptive pacing idles static views and animates live or scrolling views', 
   };
   const staleNow = Date.parse('2026-11-10T00:05:00Z');
   assert.equal(needsAnimationFrame(staleLive, ui, { now: staleNow }), false);
-  assert.equal(needsAnimationFrame(staleLive, { ...ui, graphScrollTarget: 3 }, { now: staleNow }), true);
+  for (const region of ['graph', 'details', 'agents', 'agentTasks']) {
+    assert.equal(
+      needsAnimationFrame(staleLive, { ...ui, [`${region}Scroll`]: 0, [`${region}ScrollTarget`]: 3 }, { now: staleNow }),
+      true,
+      `stale ${region} scrolling animates`,
+    );
+  }
 });
 
 test('the wide layout never idles below 24 frames while duty idles at one', () => {
@@ -1192,6 +1420,9 @@ test('the wide layout never idles below 24 frames while duty idles at one', () =
   assert.equal(framePacingFps(idle, ui, { now, width: 70 }), 1);
   assert.equal(framePacingFps(live, ui, { now, width: 140 }), 60);
   assert.equal(framePacingFps(live, ui, { now, width: 70 }), 60);
+  assert.equal(framePacingFps(idle, { ...ui, agentsScrollTarget: 12 }, { now, width: 70 }), 60);
+  assert.equal(framePacingFps(idle, { ...ui, agentTasksScrollTarget: 12 }, { now, width: 70 }), 60);
+  assert.equal(framePacingFps(idle, { ...ui, agentTasksScroll: 12, agentTasksScrollTarget: 12 }, { now, width: 70 }), 1);
   // The floor also outranks an explicit slower preferred rate.
   assert.equal(framePacingFps(live, ui, { now, width: 140, preferredFps: 10 }), 24);
   assert.equal(framePacingFps(live, ui, { now, width: 70, preferredFps: 10 }), 10);
@@ -1218,7 +1449,7 @@ test('demo snapshots are accepted at interface speed, not frame speed', () => {
 });
 
 test('every scrollbar region eases toward its target instead of snapping', () => {
-  for (const region of ['graph', 'tasks', 'runs', 'cells', 'details']) {
+  for (const region of ['graph', 'tasks', 'runs', 'cells', 'details', 'agents', 'agentTasks']) {
     const ui = { [`${region}Scroll`]: 0, [`${region}ScrollTarget`]: 12 };
     advanceScroll(ui, region, 20, 30);
     assert.ok(ui[`${region}Scroll`] > 0, `${region} started moving`);

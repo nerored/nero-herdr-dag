@@ -151,7 +151,7 @@ const surfaceUi = {
   tour: { tour: 3 },
   plan: { focus: 'tasks', lastFocus: 'tasks', selectedNodeId: undefined, selectedTaskId: 'st_plan' },
   agent: { viewLayer: 'agent', focus: 'agents', selectedNodeId: 'api', selectedTaskId: 'st_api' },
-  dag: { viewLayer: 'dag', focus: 'graph', graphPerspective: 'task', selectedNodeId: 'api', selectedTaskId: 'st_api' },
+  dag: { viewLayer: 'dag', focus: 'graph', selectedNodeId: 'api', selectedTaskId: 'st_api' },
 };
 
 export function frameUi(surface, language) {

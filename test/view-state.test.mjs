@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { compareNavigationTasks, standaloneTasks } from '../src/model.mjs';
+import { fileURLToPath } from 'node:url';
+import { compareNavigationTasks, normalizeSnapshot, standaloneTasks } from '../src/model.mjs';
 import { navTasks } from '../src/render.mjs';
 import {
   collapseTransition, completedItems, emptyViewState, expandTransition, foldedFromView, hiddenSnapshot,
@@ -176,48 +177,231 @@ test('empty sidecars keep the exact legacy shape', async t => {
   });
 });
 
-test('session perspective commands preserve navigation state and persist once', async () => {
+test('fresh UI defaults to the Agent layer with Agent focus and scroll state', () => {
+  const session = createViewerSession();
+  assert.equal(session.ui.viewLayer, 'agent');
+  assert.equal(session.ui.viewLayerTouched, false);
+  assert.deepEqual(session.ui.focusByLayer, { agent: undefined, dag: undefined });
+  assert.equal(session.ui.focus, 'agents');
+  assert.equal(session.ui.lastFocus, 'agents');
+  assert.equal(session.ui.returnFocus, 'agents');
+  for (const field of ['agentScroll', 'agentScrollTarget', 'agentTasksScroll', 'agentTasksScrollTarget']) {
+    assert.equal(session.ui[field], 0, `${field} starts at zero`);
+  }
+  for (const legacy of ['graphPerspective', 'graphPerspectiveTouched']) {
+    assert.equal(Object.hasOwn(session.ui, legacy), false, `${legacy} is removed`);
+  }
+});
+
+test('session viewLayer commands preserve navigation state and persist once', async () => {
   const saves = [];
   const session = createViewerSession({
     statePath: '/tmp/preferences', terminalWidth: () => 120,
-    saveViewStateFn: async (_path, view) => { saves.push(view); },
+    saveViewStateFn: async (_path, view) => { saves.push(structuredClone(view)); },
   });
   session.acceptSnapshot({ version: 3, sessionId: 'perspective-session', mode: 'live', connected: true,
-    runs: [{ id: 'run', name: 'run', status: 'running', nodes: [{ id: 'node', label: 'node', state: 'running' }], edges: [] }], tasks: [] }, { silent: true });
+    runs: [{ id: 'run', name: 'run', status: 'running', nodes: [{ id: 'node', label: 'node', state: 'running', task_id: 'task' }], edges: [] }],
+    tasks: [{ id: 'task', description: 'Task', status: 'running' }] }, { silent: true });
   await session.syncViewState();
   session.ui.selectedNodeId = 'node';
   session.ui.selectedTaskId = 'task';
+  session.ui.selectedTaskUnlinked = true;
+  session.ui.runPinned = true;
+  session.ui.runOverview = false;
   session.ui.graphFilter = 'running';
   session.ui.graphFocus = 'node';
   session.ui.follow = false;
   session.ui.manualScroll = true;
-  session.setGraphPerspective('agent');
+  session.ui.detailsScroll = 7;
+  session.ui.detailsScrollTarget = 7;
+  session.ui.detailsKey = 'task:task';
+  session.ui.folded.add('node');
+  session.ui.foldedStations.add('station');
+  session.ui.focus = 'agents';
+  session.setViewLayer('dag');
   await session.flushPendingWrites();
-  assert.equal(session.ui.graphPerspective, 'agent');
+  assert.equal(session.ui.viewLayer, 'dag');
+  assert.equal(session.ui.focus, 'graph');
+  assert.equal(session.ui.focusByLayer.agent, 'agents');
   assert.equal(session.ui.selectedNodeId, 'node');
   assert.equal(session.ui.selectedTaskId, 'task');
+  assert.equal(session.ui.selectedTaskUnlinked, true);
+  assert.equal(session.ui.runPinned, true);
+  assert.equal(session.ui.runOverview, false);
   assert.equal(session.ui.graphFilter, 'running');
   assert.equal(session.ui.graphFocus, 'node');
   assert.equal(session.ui.follow, false);
   assert.equal(session.ui.manualScroll, true);
+  assert.equal(session.ui.detailsScroll, 7);
+  assert.equal(session.ui.detailsScrollTarget, 7);
+  assert.equal(session.ui.detailsKey, 'task:task');
+  assert.deepEqual([...session.ui.folded], ['node']);
+  assert.deepEqual([...session.ui.foldedStations], ['station']);
   assert.equal(saves.length, 1);
-  assert.equal(saves[0].graphPerspective, 'agent');
+  assert.equal(saves[0].viewLayer, 'dag');
+  assert.equal(saves[0].sessionId, 'perspective-session');
 });
 
-test('hydration cannot overwrite a user toggle made before load completes', async () => {
+test('invalid viewLayer is rejected while same-layer calls repaint only when changed', () => {
+  let repaints = 0;
+  const session = createViewerSession({
+    terminalWidth: () => 80, terminalHeight: () => 24,
+    requestRepaint: () => { repaints++; },
+  });
+  assert.equal(session.ui.viewLayer, 'agent');
+  assert.equal(session.setViewLayer('task', { persist: false }), false);
+  assert.equal(session.setViewLayer('bogus', { persist: false }), false);
+  assert.equal(session.ui.viewLayer, 'agent');
+  assert.equal(repaints, 0);
+  assert.equal(session.setViewLayer('agent', { persist: false }), false);
+  assert.equal(repaints, 0);
+  assert.equal(session.setViewLayer('dag', { persist: false }), true);
+  assert.equal(repaints, 1);
+  assert.equal(session.ui.focus, 'details', 'DAG narrow defaults to details');
+  assert.equal(session.setViewLayer('dag', { persist: false }), false);
+  assert.equal(repaints, 1);
+});
+
+test('layer switch keeps details focus and restores per-layer focus with fallbacks', () => {
+  const session = createViewerSession({ terminalWidth: () => 120, terminalHeight: () => 40 });
+  session.ui.focus = 'tasks';
+  session.setViewLayer('dag', { persist: false });
+  assert.equal(session.ui.focus, 'graph', 'DAG wide defaults to graph');
+  assert.equal(session.ui.focusByLayer.agent, 'tasks');
+  session.ui.focus = 'graph';
+  session.setViewLayer('agent', { persist: false });
+  assert.equal(session.ui.focus, 'tasks', 'Agent restores its saved tasks focus');
+  assert.equal(session.ui.focusByLayer.dag, 'graph');
+  session.ui.focus = 'details';
+  session.setViewLayer('dag', { persist: false });
+  assert.equal(session.ui.focus, 'details', 'details focus survives a layer switch');
+  session.setViewLayer('agent', { persist: false });
+  assert.equal(session.ui.focus, 'details');
+  const narrow = createViewerSession({ terminalWidth: () => 70, terminalHeight: () => 24 });
+  narrow.ui.focusByLayer.agent = 'not-a-region';
+  narrow.ui.focusByLayer.dag = 'graph';
+  narrow.setViewLayer('dag', { persist: false });
+  assert.equal(narrow.ui.focus, 'details', 'DAG narrow falls back to details for a wide-only saved focus');
+  narrow.ui.focus = 'agents';
+  narrow.setViewLayer('agent', { persist: false });
+  assert.equal(narrow.ui.focus, 'agents', 'Agent falls back to the AGENTS workspace for invalid saved focus');
+});
+
+test('early toggle before hydration persists after load without being overwritten', async () => {
   let release;
   const loaded = new Promise(resolve => { release = resolve; });
+  const saves = [];
   const session = createViewerSession({
-    statePath: '/tmp/preferences',
+    statePath: '/tmp/preferences', terminalWidth: () => 120, terminalHeight: () => 40,
     loadViewStateFn: async () => loaded,
+    saveViewStateFn: async (_path, view) => { saves.push(structuredClone(view)); },
   });
   session.acceptSnapshot({ version: 3, sessionId: 'async-session', mode: 'live', connected: true,
     runs: [{ id: 'run', name: 'run', status: 'running', nodes: [], edges: [] }], tasks: [] }, { silent: true });
   const hydration = session.syncViewState();
-  session.setGraphPerspective('agent', { persist: false });
-  release({ version: 1, sessionId: 'async-session', expanded: {}, graphPerspective: 'task' });
+  session.setViewLayer('dag');
+  assert.equal(session.ui.viewLayer, 'dag');
+  assert.equal(session.ui.viewLayerTouched, true);
+  release({ version: 1, sessionId: 'async-session', expanded: {}, viewLayer: 'agent' });
   await hydration;
-  assert.equal(session.ui.graphPerspective, 'agent');
+  await session.flushPendingWrites();
+  assert.equal(session.ui.viewLayer, 'dag', 'hydration never overwrites the early toggle');
+  assert.equal(saves.length, 1);
+  assert.equal(saves[0].viewLayer, 'dag');
+});
+
+test('hydrate then toggle persists the new layer and ignores the loaded value', async () => {
+  const saves = [];
+  const session = createViewerSession({
+    statePath: '/tmp/preferences', terminalWidth: () => 120, terminalHeight: () => 40,
+    loadViewStateFn: async (_path, sessionId) => ({ version: 1, sessionId, expanded: {}, viewLayer: 'dag' }),
+    saveViewStateFn: async (_path, view) => { saves.push(structuredClone(view)); },
+  });
+  session.acceptSnapshot({ version: 3, sessionId: 'hydrate-first', mode: 'live', connected: true,
+    runs: [{ id: 'run', name: 'run', status: 'running', nodes: [], edges: [] }], tasks: [] }, { silent: true });
+  await session.syncViewState();
+  assert.equal(session.ui.viewLayer, 'dag');
+  session.setViewLayer('agent');
+  await session.flushPendingWrites();
+  assert.equal(session.ui.viewLayer, 'agent');
+  assert.equal(saves.length, 1);
+  assert.equal(saves[0].viewLayer, 'agent');
+});
+
+test('demo, no-statePath, and pending sessions never write viewLayer', async () => {
+  const writes = [];
+  const snapshot = { version: 3, sessionId: 'demo-session', mode: 'demo', connected: true,
+    runs: [{ id: 'run', name: 'run', status: 'running', nodes: [], edges: [] }], tasks: [] };
+  const demo = createViewerSession({
+    statePath: '/tmp/demo-preferences',
+    loadViewStateFn: async (_path, sessionId) => ({ version: 1, sessionId, expanded: {} }),
+    saveViewStateFn: async (_path, view) => writes.push(['demo', view]),
+  });
+  demo.acceptSnapshot(snapshot, { silent: true });
+  await demo.syncViewState();
+  demo.setViewLayer('dag');
+  const noPath = createViewerSession({
+    loadViewStateFn: async (_path, sessionId) => ({ version: 1, sessionId, expanded: {} }),
+    saveViewStateFn: async (_path, view) => writes.push(['no-path', view]),
+  });
+  noPath.acceptSnapshot({ ...snapshot, mode: 'live', sessionId: 'live-session' }, { silent: true });
+  await noPath.syncViewState();
+  noPath.setViewLayer('dag');
+  const pending = createViewerSession({
+    statePath: '/tmp/pending-preferences',
+    loadViewStateFn: async (_path, sessionId) => ({ version: 1, sessionId, expanded: {} }),
+    saveViewStateFn: async (_path, view) => writes.push(['pending', view]),
+  });
+  pending.acceptSnapshot({ ...snapshot, mode: 'live', sessionId: 'pending' }, { silent: true });
+  await pending.syncViewState();
+  pending.setViewLayer('dag');
+  await demo.flushPendingWrites();
+  await noPath.flushPendingWrites();
+  await pending.flushPendingWrites();
+  assert.deepEqual(writes, []);
+});
+
+test('legacy graphPerspective is ignored for hydration and preserved on viewLayer save', async () => {
+  const saves = [];
+  const session = createViewerSession({
+    statePath: '/tmp/preferences', terminalWidth: () => 120, terminalHeight: () => 40,
+    loadViewStateFn: async (_path, sessionId) => ({
+      version: 1, sessionId, expanded: {}, graphPerspective: 'agent',
+    }),
+    saveViewStateFn: async (_path, view) => { saves.push(structuredClone(view)); },
+  });
+  session.acceptSnapshot({ version: 3, sessionId: 'legacy-session', mode: 'live', connected: true,
+    runs: [{ id: 'run', name: 'run', status: 'running', nodes: [], edges: [] }], tasks: [] }, { silent: true });
+  await session.syncViewState();
+  assert.equal(session.ui.viewLayer, 'agent', 'legacy graphPerspective never sets the layer');
+  session.setViewLayer('dag');
+  await session.flushPendingWrites();
+  assert.equal(saves.length, 1);
+  assert.equal(saves[0].viewLayer, 'dag');
+  assert.equal(saves[0].graphPerspective, 'agent', 'legacy field is preserved untouched');
+});
+
+test('session isolation keeps viewLayer sidecars per session', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'dag-view-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const stateFile = join(directory, 'session.json');
+  await saveViewState(stateFile, { version: 1, sessionId: 'session-a', expanded: {}, viewLayer: 'dag' });
+  const session = createViewerSession({
+    statePath: stateFile, terminalWidth: () => 120, terminalHeight: () => 40,
+  });
+  session.acceptSnapshot({ version: 3, sessionId: 'session-a', mode: 'live', connected: true,
+    runs: [{ id: 'run', name: 'run', status: 'running', nodes: [], edges: [] }], tasks: [] }, { silent: true });
+  await session.syncViewState();
+  assert.equal(session.ui.viewLayer, 'dag');
+  session.acceptSnapshot({ version: 3, sessionId: 'session-b', mode: 'live', connected: true,
+    runs: [{ id: 'run', name: 'run', status: 'running', nodes: [], edges: [] }], tasks: [] }, { silent: true });
+  await session.syncViewState();
+  assert.equal(session.ui.viewLayer, 'agent', 'session-b defaults to Agent instead of inheriting session-a');
+  const fresh = createViewerSession({ statePath: stateFile, terminalWidth: () => 120, terminalHeight: () => 40 });
+  fresh.acceptSnapshot({ version: 3, sessionId: 'session-b', mode: 'live', connected: true,
+    runs: [{ id: 'run', name: 'run', status: 'running', nodes: [], edges: [] }], tasks: [] }, { silent: true });
+  await fresh.syncViewState();
+  assert.equal(fresh.ui.viewLayer, 'agent', 'session-b does not inherit session-a viewLayer');
 });
 
 test('graph layout cache identity changes with perspective', () => {
@@ -228,35 +412,50 @@ test('graph layout cache identity changes with perspective', () => {
   );
 });
 
-test('session layout cache rebuilds when perspective switches', () => {
-  const session = createViewerSession({ terminalWidth: () => 120, terminalHeight: () => 40 });
+test('graphLayoutInfo uses Agent and DAG layout rects and never reuses a stale layer layout', () => {
+  const session = createViewerSession({ terminalWidth: () => 121, terminalHeight: () => 40 });
   session.acceptSnapshot({ version: 3, sessionId: 'layout-session', mode: 'live', connected: true,
-    runs: [{ id: 'run', name: 'run', status: 'running', nodes: [{ id: 'node', label: 'node', state: 'running' }], edges: [] }], tasks: [] }, { silent: true });
-  const before = session.graphLayoutInfo();
-  session.setGraphPerspective('agent', { persist: false });
-  const after = session.graphLayoutInfo();
-  assert.notEqual(after.layout.key, before.layout.key);
-  assert.match(after.layout.key, /\"agent\"/);
-});
-
-test('demo sessions and sessions without a state path never write preferences', async () => {
-  const writes = [];
-  const snapshot = { version: 3, sessionId: 'demo-session', mode: 'demo', connected: true,
-    runs: [{ id: 'run', name: 'run', status: 'running', nodes: [], edges: [] }], tasks: [] };
-  const demo = createViewerSession({
-    statePath: '/tmp/demo-preferences',
-    loadViewStateFn: async (_path, sessionId) => ({ version: 1, sessionId, expanded: {} }),
-    saveViewStateFn: async () => writes.push('demo'),
-  });
-  demo.acceptSnapshot(snapshot, { silent: true });
-  await demo.syncViewState();
-  demo.setGraphPerspective('agent');
-  const noPath = createViewerSession({ saveViewStateFn: async () => writes.push('no-path') });
-  noPath.acceptSnapshot({ ...snapshot, mode: 'live', sessionId: 'live-session' }, { silent: true });
-  noPath.setGraphPerspective('agent');
-  await demo.flushPendingWrites();
-  await noPath.flushPendingWrites();
-  assert.deepEqual(writes, []);
+    runs: [{ id: 'run', name: 'run', status: 'running', nodes: [
+      { id: 'n1', label: 'node one', state: 'running', agent: 'alpha', task_id: 't1' },
+      { id: 'n2', label: 'node two', state: 'pending', agent: 'beta', task_id: 't2' },
+      { id: 'n3', label: 'node three', state: 'pending', agent: 'gamma', task_id: 't3' },
+    ], edges: [{ from: 'n1', to: 'n2' }] }],
+    tasks: [
+      { id: 't1', description: 'A', status: 'running' },
+      { id: 't2', description: 'B', status: 'pending' },
+      { id: 't3', description: 'C', status: 'pending' },
+    ] }, { silent: true });
+  const agent = session.graphLayoutInfo();
+  assert.equal(agent.width, 52, 'Agent content width is agents.w - 4');
+  assert.equal(agent.height, 31, 'Agent content height is agents.h - 4');
+  assert.equal(agent.layout.perspective, 'agent');
+  session.ui.graphFocus = 'n1';
+  const focused = session.graphLayoutInfo();
+  assert.notEqual(focused.layout.key, agent.layout.key, 'focus subgraph changes the Agent scene key');
+  session.ui.graphFocus = undefined;
+  const baseline = session.graphLayoutInfo();
+  const before = session.graphLayoutCacheStats;
+  assert.equal(session.graphLayoutInfo().layout, baseline.layout, 'same layer/width/run hits the cache');
+  assert.equal(session.graphLayoutCacheStats.hits, before.hits + 1);
+  const agentBuilds = session.graphLayoutCacheStats.builds;
+  session.setViewLayer('dag', { persist: false });
+  const dag = session.graphLayoutInfo();
+  assert.equal(dag.width, 52, 'DAG content width is graph.w - 4 at the same frame width');
+  assert.equal(dag.layout.perspective, 'task');
+  assert.notEqual(dag.layout.key, baseline.layout.key, 'same width/run layer switch must not reuse the Agent layout');
+  assert.equal(session.graphLayoutCacheStats.builds, agentBuilds + 1);
+  assert.equal(session.graphLayoutCacheStats.size, 1, 'single-entry cache keeps one layout');
+  const folded = session.graphLayoutInfo();
+  session.ui.folded.add('n1');
+  const foldedLayout = session.graphLayoutInfo();
+  assert.notEqual(foldedLayout.layout.key, folded.layout.key, 'fold changes the layout key');
+  const narrow = createViewerSession({ terminalWidth: () => 70, terminalHeight: () => 24 });
+  narrow.acceptSnapshot({ version: 3, sessionId: 'narrow-layout', mode: 'live', connected: true,
+    runs: [{ id: 'run', name: 'run', status: 'running', nodes: [{ id: 'n1', agent: 'alpha', state: 'running' }], edges: [] }], tasks: [] }, { silent: true });
+  assert.equal(narrow.graphMetrics(), null, 'Agent narrow has no graph layout metrics');
+  assert.equal(narrow.graphLayoutInfo(), null);
+  narrow.setViewLayer('dag', { persist: false });
+  assert.equal(narrow.graphLayoutInfo(), null, 'DAG narrow has no graph layout metrics');
 });
 
 test('write failures toast and close flushes the pending preference write', async () => {
@@ -269,7 +468,7 @@ test('write failures toast and close flushes the pending preference write', asyn
   session.acceptSnapshot({ version: 3, sessionId: 'failure-session', mode: 'live', connected: true,
     runs: [{ id: 'run', name: 'run', status: 'running', nodes: [], edges: [] }], tasks: [] }, { silent: true });
   await session.syncViewState();
-  session.setGraphPerspective('agent');
+  session.setViewLayer('dag');
   assert.equal(session.ui.toasts.length, 0);
   release();
   await session.flushPendingWrites();
@@ -282,19 +481,9 @@ test('write failures toast and close flushes the pending preference write', asyn
   failed.acceptSnapshot({ version: 3, sessionId: 'failed-session', mode: 'live', connected: true,
     runs: [{ id: 'run', name: 'run', status: 'running', nodes: [], edges: [] }], tasks: [] }, { silent: true });
   await failed.syncViewState();
-  failed.setGraphPerspective('agent');
+  failed.setViewLayer('dag');
   await failed.flushPendingWrites();
   assert.match(failed.ui.toasts.at(-1)?.text ?? '', /view preferences/);
-});
-
-test('invalid session perspective is rejected and duty mode reports wide-only storage', () => {
-  const session = createViewerSession({ terminalWidth: () => 80 });
-  assert.equal(session.ui.graphPerspective, 'task');
-  assert.equal(session.setGraphPerspective('bogus'), false);
-  assert.equal(session.ui.graphPerspective, 'task');
-  session.setGraphPerspective('agent', { persist: false });
-  assert.equal(session.ui.graphPerspective, 'agent');
-  assert.match(session.ui.toasts.at(-1)?.text ?? '', /graph view is stored/);
 });
 
 test('a different session does not inherit view preferences', async t => {
@@ -508,4 +697,73 @@ test('clearing a cancelled run keeps its queued linked tasks visible', () => {
     visible.tasks.map(task => task.id),
     ['queued_task', 'blocked_task', 'scheduled_task', 'running_task', 'paused_task'],
   );
+});
+
+test('run switching, overview and follow focus the layer and layout region', () => {
+  const snapshot = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'run-focus',
+    runs: [
+      { id: 'run_a', name: 'run_a', status: 'running', nodes: [{ id: 'a0', label: 'a0', state: 'running', agent: 'forge', task_id: 'ta' }], edges: [] },
+      { id: 'run_b', name: 'run_b', status: 'running', nodes: [{ id: 'b0', label: 'b0', state: 'running', agent: 'probe', task_id: 'tb' }], edges: [] },
+    ],
+    tasks: [
+      { id: 'ta', description: 'A', status: 'running', agent: 'forge' },
+      { id: 'tb', description: 'B', status: 'running', agent: 'probe' },
+    ],
+  });
+  const agentWide = createViewerSession({ terminalWidth: () => 120, terminalHeight: () => 40 });
+  agentWide.acceptSnapshot(snapshot, { silent: true });
+  agentWide.switchRun(1);
+  assert.equal(agentWide.ui.focus, 'agents', 'Agent switchRun focuses AGENTS');
+  agentWide.showRunOverview();
+  assert.equal(agentWide.ui.runOverview, true);
+  assert.equal(agentWide.ui.focus, 'agents', 'Agent run overview focuses AGENTS');
+  agentWide.ui.follow = true;
+  agentWide.ui.graphFilter = 'failed';
+  agentWide.ui.runPinned = true;
+  agentWide.follow();
+  assert.equal(agentWide.ui.focus, 'agents', 'Agent follow keeps AGENTS focused');
+  assert.equal(agentWide.ui.graphFilter, 'failed', 'follow preserves the active filter');
+  assert.equal(agentWide.ui.runPinned, true, 'follow preserves the pinned run');
+
+  const dagWide = createViewerSession({ terminalWidth: () => 120, terminalHeight: () => 40 });
+  dagWide.setViewLayer('dag', { persist: false });
+  dagWide.acceptSnapshot(snapshot, { silent: true });
+  dagWide.switchRun(1);
+  assert.equal(dagWide.ui.focus, 'graph', 'DAG wide switchRun focuses the graph');
+  dagWide.showRunOverview();
+  assert.equal(dagWide.ui.focus, 'details', 'DAG run overview focuses details');
+  dagWide.ui.follow = true;
+  dagWide.ui.graphFilter = 'failed';
+  dagWide.follow();
+  assert.equal(dagWide.ui.focus, 'graph', 'DAG wide follow focuses the graph');
+  assert.equal(dagWide.ui.graphFilter, 'failed', 'DAG follow preserves the active filter');
+
+  const dagNarrow = createViewerSession({ terminalWidth: () => 70, terminalHeight: () => 24 });
+  dagNarrow.setViewLayer('dag', { persist: false });
+  dagNarrow.acceptSnapshot(snapshot, { silent: true });
+  dagNarrow.switchRun(1);
+  assert.equal(dagNarrow.ui.focus, 'details', 'DAG narrow switchRun lands on details');
+  dagNarrow.showRunOverview();
+  assert.equal(dagNarrow.ui.focus, 'details');
+});
+
+test('production source has no graphPerspective reads outside legacy validation', async () => {
+  const root = fileURLToPath(new URL('../src/', import.meta.url));
+  const files = (await readdir(root)).filter(name => name.endsWith('.mjs')).sort();
+  const hits = [];
+  for (const name of files) {
+    const lines = (await readFile(join(root, name), 'utf8')).split('\n');
+    lines.forEach((line, index) => {
+      if (line.includes('graphPerspective')) hits.push({ file: name, line: index + 1, text: line.trim() });
+    });
+  }
+  assert.ok(hits.length > 0, 'the legacy validation remains present');
+  assert.deepEqual([...new Set(hits.map(hit => hit.file))], ['view-state.mjs']);
+  for (const hit of hits) {
+    assert.ok(
+      hit.text.startsWith('//') || hit.text.includes("hasOwn(saved, 'graphPerspective')"),
+      `unexpected production read at ${hit.file}:${hit.line}: ${hit.text}`,
+    );
+  }
 });

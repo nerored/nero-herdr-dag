@@ -10,7 +10,7 @@ import {
 } from './model.mjs';
 import { withOrphanRun } from './orphan-run.mjs';
 import { switcherView } from './render-overlays.mjs';
-import { dashboardLayout, snapshotFreshness } from './render-view.mjs';
+import { agentDashboardLayout, dashboardLayout, snapshotFreshness } from './render-view.mjs';
 import { runSummary } from './run-summary.mjs';
 import { keyboardScrollTarget } from './scroll.mjs';
 import { clamp } from './text.mjs';
@@ -22,7 +22,7 @@ import {
 } from './view-state.mjs';
 import { applySwitcherSelection, selectionScrollTarget, setNodeSubject } from './viewer-selection.mjs';
 import {
-  applyFocus, buildViewModel, reconcile, selectNode, selectRun, selectTask,
+  applyFocus, buildViewModel, focusForStructural, reconcile, selectNode, selectRun, selectTask,
   toggleFold as toggleFoldInView,
 } from './view-model.mjs';
 import { helpScrollMetrics, movementKey } from './viewer-keymap.mjs';
@@ -38,7 +38,7 @@ export function createViewerState({
   noMotion = false, language = 'en', themeName, fps = 60,
   staleAfter = staleAfterMs(), ...overrides
 } = {}) {
-  return {
+  const state = {
     runIndex: 0,
     selectedRunId: undefined,
     runPinned: false,
@@ -47,8 +47,9 @@ export function createViewerState({
     // Triage state: graph filter/focus, task scope, and collapsed sections.
     graphFilter: 'all',
     graphFocus: undefined,
-    graphPerspective: 'task',
-    graphPerspectiveTouched: false,
+    viewLayer: 'agent',
+    viewLayerTouched: false,
+    focusByLayer: { agent: undefined, dag: undefined },
     foldedStationsByRun: new Map(),
     foldedStationsRunId: undefined,
     foldedStations: new Set(),
@@ -61,8 +62,8 @@ export function createViewerState({
     paletteIndex: 0,
     tour: 0,
     undoClear: null,
-    focus: 'graph',
-    lastFocus: 'graph',
+    focus: 'agents',
+    lastFocus: 'agents',
     mouseCapture: true,
     selectedNodeId: undefined,
     selectedTaskId: undefined,
@@ -85,9 +86,13 @@ export function createViewerState({
     foldedByRun: new Map(),
     graphScroll: 0,
     graphScrollTarget: 0,
+    agentScroll: 0,
+    agentScrollTarget: 0,
     manualScroll: false,
     tasksScroll: 0,
     tasksScrollTarget: 0,
+    agentTasksScroll: 0,
+    agentTasksScrollTarget: 0,
     runsScroll: 0,
     runsScrollTarget: 0,
     cellsScroll: 0,
@@ -97,7 +102,7 @@ export function createViewerState({
     detailsKey: undefined,
     taskRevealKey: undefined,
     expanded: false,
-    returnFocus: 'graph',
+    returnFocus: 'agents',
     switcher: null,
     hiddenRunIds: new Set(),
     hiddenTaskIds: new Set(),
@@ -107,6 +112,16 @@ export function createViewerState({
     toasts: [],
     ...overrides,
   };
+  // Legacy/non-agent focus values normalize through the layer contract; the
+  // fresh state stays Agent unless a caller explicitly opens the DAG layer.
+  if (state.viewLayer !== 'agent' && state.viewLayer !== 'dag') state.viewLayer = 'agent';
+  state.focus = focusForStructural(state.focus, 'investigation', undefined, {
+    viewLayer: state.viewLayer,
+  });
+  if (!state.focusByLayer || typeof state.focusByLayer !== 'object') {
+    state.focusByLayer = { agent: undefined, dag: undefined };
+  }
+  return state;
 }
 
 // The duty body does not paint the tier-3 verbose blocks yet, so `d` is a
@@ -119,7 +134,14 @@ export function detailsVerboseAvailable(structural) {
 // A scroll key may only move a painted region. Duty lists fall back to the duty
 // body when the terminal is too short to paint them; investigation keeps its
 // existing graph/tasks/details mapping.
-export function scrollRegionForFocus(focus, structural, scrollInfo = {}) {
+export function scrollRegionForFocus(focus, structural, scrollInfo = {}, { viewLayer = 'dag' } = {}) {
+  if (viewLayer === 'agent') {
+    if (structural === 'expanded' || focus === 'details') return 'details';
+    const region = focus === 'runs' ? 'runs'
+      : focus === 'tasks' || focus === 'agentTasks' ? 'agentTasks'
+        : 'agents';
+    return (scrollInfo?.[region]?.viewportH ?? 0) > 0 ? region : 'details';
+  }
   if (structural === 'investigation') {
     if (focus === 'details') return 'details';
     if (focus === 'runs') return (scrollInfo.runs?.viewportH ?? 0) > 0 ? 'runs' : 'graph';
@@ -137,12 +159,16 @@ export function scrollRegionForFocus(focus, structural, scrollInfo = {}) {
 // Focus is translated to the existing keyboardScrollTarget vocabulary, then the
 // returned region is restored to runs/cells when those are the painted duty
 // lists.
-export function keyboardScrollIntent(key, pressed, focus, structural, scrollInfo = {}, { pageSize } = {}) {
-  const region = scrollRegionForFocus(focus, structural, scrollInfo);
+export function keyboardScrollIntent(key, pressed, focus, structural, scrollInfo = {}, { pageSize, viewLayer = 'dag' } = {}) {
+  const region = scrollRegionForFocus(focus, structural, scrollInfo, { viewLayer });
   if (!region) return null;
   const info = scrollInfo?.[region] ?? {};
-  const mappedFocus = region === 'runs' ? 'tasks' : region === 'cells' ? 'graph' : region;
-  const size = pageSize ?? Math.max(1, Math.floor((info.viewportH ?? 2) / 2));
+  const mappedFocus = region === 'runs' || region === 'agentTasks' ? 'tasks'
+    : region === 'cells' || region === 'agents' ? 'graph' : region;
+  const viewportH = info.viewportH ?? 2;
+  const size = pageSize ?? (region === 'graph' || region === 'agents'
+    ? Math.max(2, viewportH - 4)
+    : Math.max(1, Math.floor(viewportH / 2)));
   const options = { pageSize: size, maxScroll: Math.max(0, info.maxScroll ?? 0) };
   const target = keyboardScrollTarget(key, mappedFocus, options) ??
     keyboardScrollTarget(pressed?.name, mappedFocus, options);
@@ -182,6 +208,35 @@ export function createViewerSession({
   const graphLayoutCache = new SingleEntryCache('graph-layout');
   const ui = createViewerState({ noMotion, language, themeName, fps, staleAfter });
   const vm = buildViewModel(null, ui);
+  let layerPersistPending = false;
+
+  function currentLayer() {
+    return ui.viewLayer === 'dag' ? 'dag' : 'agent';
+  }
+
+  function currentStructural() {
+    const layout = vm.frame?.layout?.layout;
+    if (layout === 'tiny') return 'duty';
+    return layout ?? structuralFor(terminalWidth(), {
+      expanded: ui.expanded, sidebar: sidebarEnabled(),
+    });
+  }
+
+  function selectionFocus() {
+    if (currentLayer() === 'agent') return 'agents';
+    return currentStructural() === 'duty' ? 'cells' : 'graph';
+  }
+
+  function destinationFocus(layer, saved, structural) {
+    if (ui.expanded || structural === 'expanded') return 'details';
+    if (layer === 'agent') {
+      return ['runs', 'agents', 'tasks', 'details'].includes(saved) ? saved : 'agents';
+    }
+    if (structural === 'duty') {
+      return ['runs', 'cells', 'tasks', 'details'].includes(saved) ? saved : 'details';
+    }
+    return saved === 'tasks' || saved === 'details' || saved === 'graph' ? saved : 'graph';
+  }
 
   function addToast(text, kind = 'info', at = Date.now()) {
     ui.toasts.push({ id: ++toastId, text, kind, at });
@@ -303,16 +358,22 @@ export function createViewerSession({
     // subject underneath it instead of dragging focus back to a hidden pane.
     const keepDutyList = structural === 'duty' && (ui.focus === 'runs' || ui.focus === 'cells')
       ? ui.focus : undefined;
+    const layer = currentLayer();
+    const frameLayout = vm.frame?.layout;
+    const frameLayer = frameLayout?.layer === 'agent' ? 'agent' : 'dag';
+    const frameStructural = frameLayout?.layout === 'tiny' ? 'duty' : frameLayout?.layout;
+    const focusScroll = vm.frame && frameLayer === layer && frameStructural === structural
+      ? vm.frame.scroll : undefined;
     if (target.kind === 'node') {
       const index = runIndexById(target.runId);
       if (index >= 0) ui.runIndex = index;
       ui.selectedRunId = target.runId;
-      applyFocus(vm, 'graph', structural, vm.frame?.scroll);
+      applyFocus(vm, layer === 'agent' ? 'agents' : 'graph', structural, focusScroll ?? null);
       if (keepDutyList) ui.focus = keepDutyList;
       ui.selectedNodeId = target.nodeId;
       ui.selectedTaskUnlinked = false;
     } else {
-      applyFocus(vm, 'tasks', structural, vm.frame?.scroll);
+      applyFocus(vm, layer === 'agent' ? 'agents' : 'tasks', structural, focusScroll ?? null);
       if (keepDutyList) ui.focus = keepDutyList;
       ui.selectedTaskId = target.taskId;
       ui.selectedTaskUnlinked = !nodeForTask(snapshot, target.taskId);
@@ -346,7 +407,7 @@ export function createViewerSession({
   // Pointer targets are resolved against the painted frame; these commands own
   // the subject writes so the input module never mutates the view model.
   function selectRunFromPointer(runId) {
-    selectRun(vm, runId, { overview: true });
+    selectRun(vm, runId, { overview: true, structural: currentStructural() });
   }
 
   function selectNodeFromContext(nodeId) {
@@ -375,9 +436,9 @@ export function createViewerSession({
     ui.manualScroll = false;
     if (ui.expanded) {
       ui.focus = 'details';
-      ui.lastFocus = 'graph';
+      ui.lastFocus = currentLayer() === 'agent' ? 'agents' : 'graph';
     } else {
-      ui.focus = vm.frame?.layout?.layout === 'duty' ? 'cells' : 'graph';
+      ui.focus = selectionFocus();
     }
   }
 
@@ -388,13 +449,13 @@ export function createViewerSession({
     const clickedNode = run?.nodes?.find(node => node.id === nodeId);
     if (!run || !clickedNode) return;
     setNodeSubject(ui, snapshot, nodeId, { runId: run.id, manualScroll: true });
-    ui.focus = vm.frame?.layout?.layout === 'duty' ? 'cells' : 'graph';
+    ui.focus = selectionFocus();
   }
 
   function selectStationFromPointer(nodeId) {
     selectNodeFromPointer(nodeId);
     if (snapshot?.runs?.[ui.runIndex]?.nodes?.some(node => node.id === nodeId)) {
-      ui.focus = 'graph';
+      ui.focus = currentLayer() === 'agent' ? 'agents' : 'graph';
       ui.manualScroll = true;
     }
   }
@@ -453,7 +514,7 @@ export function createViewerSession({
     ].id;
     const nodeId = next ?? fallback;
     setNodeSubject(ui, snapshot, nodeId, { runId: run.id });
-    ui.focus = vm.frame?.layout?.layout === 'duty' ? 'cells' : 'graph';
+    ui.focus = selectionFocus();
     if (ui.graphFocus) ui.graphFocus = nodeId;
     scrollSelectedIntoView();
   }
@@ -487,7 +548,7 @@ export function createViewerSession({
     const currentRun = snapshot.runs[ui.runIndex];
     syncFoldedStationsRun(ui, currentRun?.id);
     const index = (ui.runIndex + direction + snapshot.runs.length) % snapshot.runs.length;
-    selectRun(vm, snapshot.runs[index].id, { overview: ui.runOverview });
+    selectRun(vm, snapshot.runs[index].id, { overview: ui.runOverview, structural: currentStructural() });
     syncFoldedStationsRun(ui, snapshot.runs[index].id);
   }
 
@@ -542,7 +603,9 @@ export function createViewerSession({
       addToast(t(ui.language, 'switcherEmpty'), 'warning');
       return;
     }
-    const applied = applySwitcherSelection(ui, snapshot, item, vm.frame?.scroll);
+    const applied = applySwitcherSelection(ui, snapshot, item, vm.frame?.scroll, {
+      structural: currentStructural(),
+    });
     if (!applied.handled) {
       addToast(t(ui.language, applied.stale ? 'toastSwitcherStale' : 'toastTaskUnlinked', {
         id: item.id,
@@ -583,7 +646,7 @@ export function createViewerSession({
     const run = snapshot?.runs?.[ui.runIndex];
     switch (id) {
       case 'overview':
-        if (run) selectRun(vm, run.id, { overview: true });
+        if (run) selectRun(vm, run.id, { overview: true, structural: currentStructural() });
         break;
       case 'find':
         closePalette();
@@ -602,7 +665,7 @@ export function createViewerSession({
         break;
       case 'view-task':
       case 'view-agent':
-        setGraphPerspective(id === 'view-task' ? 'task' : 'agent');
+        setViewLayer(id === 'view-task' ? 'dag' : 'agent');
         break;
       case 'focus': {
         if (!run?.nodes?.length) break;
@@ -613,7 +676,7 @@ export function createViewerSession({
           ui.selectedTaskId = run.nodes.find(node => node.id === nodeId)?.taskId;
           ui.selectedTaskUnlinked = false;
         }
-        ui.focus = vm.frame?.layout?.layout === 'duty' ? 'cells' : 'graph';
+        ui.focus = selectionFocus();
         ui.graphFocus = nodeId;
         ui.follow = false;
         break;
@@ -654,7 +717,7 @@ export function createViewerSession({
 
   function foldSelectedNode() {
     toggleFoldInView(vm, {
-      persist: ui.graphPerspective === 'task' ? (runId, nodeId, expanded) => {
+      persist: currentLayer() === 'dag' ? (runId, nodeId, expanded) => {
         const sessionKey = viewSessionKey(snapshot);
         if (statePath && viewState && sessionKey && viewState.sessionId === sessionKey) {
           setExpanded(viewState, runId, nodeId, expanded);
@@ -670,6 +733,17 @@ export function createViewerSession({
   }
 
   function graphMetrics() {
+    if (currentLayer() === 'agent') {
+      if (ui.expanded) return null;
+      const layout = agentDashboardLayout(terminalWidth(), terminalHeight(), {
+        sidebar: sidebarEnabled(), expanded: false,
+      });
+      if (layout.layout !== 'investigation' || !layout.agents) return null;
+      return {
+        width: Math.max(8, layout.agents.w - 4),
+        height: Math.max(3, layout.agents.h - 4),
+      };
+    }
     const layout = dashboardLayout(terminalWidth(), terminalHeight(), {
       sidebar: sidebarEnabled(), expanded: ui.expanded,
     });
@@ -684,17 +758,30 @@ export function createViewerSession({
     syncFoldedStationsRun(ui, run.id);
     const metrics = graphMetrics();
     if (!metrics) return null;
-    const foldedStations = ui.foldedStations ?? ui.foldedStationsByRun.get(run.id) ?? new Set();
-    const perspective = ui.graphPerspective ?? 'task';
-    const scene = perspective === 'agent' ? graphScene(run, 'agent') : undefined;
-    const key = graphLayoutKey(run, metrics.width, {
-      folded: ui.folded, perspective, foldedStations, scene,
-    });
+    const folded = ui.folded ?? new Set();
+    if (currentLayer() === 'agent') {
+      const graphRun = focusSubgraph(run, ui.graphFocus);
+      const foldedStations = ui.foldedStations ?? ui.foldedStationsByRun?.get(run.id) ?? new Set();
+      const scene = graphScene(graphRun, 'agent');
+      const key = graphLayoutKey(graphRun, metrics.width, {
+        folded, perspective: 'agent', foldedStations, scene,
+      });
+      const layout = graphLayoutCache.get(key, () => {
+        try {
+          return computeLayout(graphRun, metrics.width, {
+            folded, perspective: 'agent', foldedStations, scene,
+          });
+        } catch {
+          // Let renderApp handle and report a cyclic layout.
+          return null;
+        }
+      });
+      return { ...metrics, layout };
+    }
+    const key = graphLayoutKey(run, metrics.width, { folded, perspective: 'task' });
     const layout = graphLayoutCache.get(key, () => {
       try {
-        return computeLayout(run, metrics.width, {
-          folded: ui.folded, perspective, foldedStations, scene,
-        });
+        return computeLayout(run, metrics.width, { folded, perspective: 'task' });
       } catch {
         // Let renderApp handle and report a cyclic layout.
         return null;
@@ -708,7 +795,9 @@ export function createViewerSession({
     return Math.max(0, info.layout.height - info.height);
   }
 
-  function pageScrollStep() {
+  function pageScrollStep(region) {
+    const info = region ? vm.frame?.scroll?.[region] : undefined;
+    if (info && Number.isFinite(info.viewportH)) return Math.max(2, info.viewportH - 4);
     return Math.max(2, (graphMetrics()?.height ?? 4) - 4);
   }
 
@@ -720,6 +809,24 @@ export function createViewerSession({
         ui.graphScrollTarget + delta,
         0,
         vm.frame?.scroll?.graph?.maxScroll ?? maxGraphScroll(),
+      );
+      return;
+    }
+    if (region === 'agents') {
+      ui.follow = false;
+      ui.manualScroll = true;
+      ui.agentScrollTarget = clamp(
+        (ui.agentScrollTarget ?? 0) + delta,
+        0,
+        vm.frame?.scroll?.agents?.maxScroll ?? maxGraphScroll(),
+      );
+      return;
+    }
+    if (region === 'agentTasks') {
+      ui.agentTasksScrollTarget = clamp(
+        (ui.agentTasksScrollTarget ?? 0) + delta,
+        0,
+        vm.frame?.scroll?.agentTasks?.maxScroll ?? 0,
       );
       return;
     }
@@ -762,12 +869,14 @@ export function createViewerSession({
       stepDutyTask(movement === 'down' ? 1 : -1);
       return true;
     }
-    // Page size only needs the graph's larger step; every other painted region
-    // uses half its viewport inside keyboardScrollIntent.
-    const pageSize = scrollRegionForFocus(ui.focus, structural, scrollInfo) === 'graph'
-      ? pageScrollStep()
-      : undefined;
-    const intent = keyboardScrollIntent(key, pressed, ui.focus, structural, scrollInfo, { pageSize });
+    // Page size only needs the larger graph/agents step; every other painted
+    // region uses half its viewport inside keyboardScrollIntent.
+    const viewLayer = currentLayer();
+    const region = scrollRegionForFocus(ui.focus, structural, scrollInfo, { viewLayer });
+    const pageSize = region === 'graph' || region === 'agents' ? pageScrollStep(region) : undefined;
+    const intent = keyboardScrollIntent(key, pressed, ui.focus, structural, scrollInfo, {
+      pageSize, viewLayer,
+    });
     if (!intent) return false;
     scrollRegionBy(intent.region, intent.delta);
     return true;
@@ -776,7 +885,7 @@ export function createViewerSession({
   function regionStep(region) {
     const info = vm.frame?.scroll?.[region];
     if (!info) return 1;
-    return region === 'graph'
+    return region === 'graph' || region === 'agents'
       ? Math.max(2, info.viewportH - 4)
       : Math.max(1, Math.floor(info.viewportH / 2));
   }
@@ -862,7 +971,8 @@ export function createViewerSession({
     if (!info?.layout) return;
     const target = selectionScrollTarget(ui, snapshot, info.layout, info.height);
     if (target === undefined) return;
-    ui.graphScrollTarget = target;
+    if (currentLayer() === 'agent') ui.agentScrollTarget = target;
+    else ui.graphScrollTarget = target;
   }
 
   async function syncViewState(isCurrent = () => true) {
@@ -878,7 +988,7 @@ export function createViewerSession({
       if (!isCurrent()) return;
       viewState = loaded;
       viewStateSessionId = sessionKey;
-      if (!ui.graphPerspectiveTouched) ui.graphPerspective = loaded.graphPerspective ?? 'task';
+      if (!ui.viewLayerTouched) ui.viewLayer = loaded.viewLayer ?? 'agent';
       // Saved fold keys are per (run,node). Load a set for every visible
       // producer run so switching runs never borrows another run's same-id
       // folds. A virtual run is never foldable, so a stale sidecar key for its
@@ -901,9 +1011,18 @@ export function createViewerSession({
       ui.foldedRunId = runId;
       ui.folded = new Set(runId === undefined ? [] : ui.foldedByRun.get(runId) ?? []);
       syncFoldedStationsRun(ui, runId);
+      if (layerPersistPending) {
+        layerPersistPending = false;
+        if (statePath && viewState.sessionId === sessionKey && snapshot?.mode !== 'demo') {
+          viewState.viewLayer = currentLayer();
+          trackWrite(saveViewStateFn(statePath, viewState))
+            .catch(error => addToast(t(ui.language, 'toastViewPreferences', { error: error.message }), 'failed'));
+        }
+      }
       requestRepaint();
     } catch (error) {
       if (!isCurrent()) return;
+      layerPersistPending = false;
       viewState = undefined;
       viewStateSessionId = undefined;
       addToast(t(ui.language, 'toastViewPreferences', { error: error.message }), 'failed');
@@ -1022,29 +1141,46 @@ export function createViewerSession({
     ui.graphFocus = undefined;
   }
 
-  function setGraphPerspective(perspective, { persist = true } = {}) {
-    if (!['task', 'agent'].includes(perspective)) return false;
-    const changed = ui.graphPerspective !== perspective;
-    ui.graphPerspectiveTouched = true;
-    ui.graphPerspective = perspective;
-    if (changed) requestRepaint();
-    const structural = vm.frame?.layout?.layout ?? structuralFor(terminalWidth(), {
-      expanded: ui.expanded, sidebar: sidebarEnabled(),
-    });
-    if (structural !== 'investigation') addToast(t(ui.language, 'toastGraphViewWideOnly'), 'warning');
-    if (persist) {
-      const sessionKey = viewSessionKey(snapshot);
-      if (statePath && viewState && sessionKey && viewState.sessionId === sessionKey && snapshot?.mode !== 'demo') {
-        viewState.graphPerspective = perspective;
-        trackWrite(saveViewStateFn(statePath, viewState))
-          .catch(error => addToast(t(ui.language, 'toastViewPreferences', { error: error.message }), 'failed'));
-      }
+  function persistViewLayer(layer) {
+    const sessionKey = viewSessionKey(snapshot);
+    if (!statePath || !sessionKey || snapshot?.mode === 'demo') {
+      layerPersistPending = false;
+      return;
     }
+    if (viewState && viewState.sessionId === sessionKey) {
+      layerPersistPending = false;
+      viewState.viewLayer = layer;
+      trackWrite(saveViewStateFn(statePath, viewState))
+        .catch(error => addToast(t(ui.language, 'toastViewPreferences', { error: error.message }), 'failed'));
+      return;
+    }
+    // Hydration has not finished (or has not started) for this session yet;
+    // apply and save the user's layer once the matching view state loads.
+    layerPersistPending = true;
+  }
+
+  function setViewLayer(layer, { persist = true } = {}) {
+    if (layer !== 'agent' && layer !== 'dag') return false;
+    const previous = currentLayer();
+    const changed = ui.viewLayer !== layer;
+    ui.viewLayerTouched = true;
+    if (!ui.focusByLayer || typeof ui.focusByLayer !== 'object') {
+      ui.focusByLayer = { agent: undefined, dag: undefined };
+    }
+    if (ui.focus && ui.focus !== 'details') ui.focusByLayer[previous] = ui.focus;
+    if (changed) {
+      ui.viewLayer = layer;
+      if (ui.focus !== 'details') {
+        ui.focus = destinationFocus(layer, ui.focusByLayer[layer], currentStructural());
+      }
+      requestRepaint();
+    }
+    if (persist) persistViewLayer(layer);
     return changed;
   }
 
-  function toggleGraphPerspective() {
-    return setGraphPerspective(ui.graphPerspective === 'task' ? 'agent' : 'task');
+  function toggleViewLayer() {
+    return setViewLayer(currentLayer() === 'agent' ? 'dag' : 'agent');
   }
 
   function focusGraphNode() {
@@ -1061,7 +1197,7 @@ export function createViewerSession({
       ui.selectedTaskId = run.nodes.find(node => node.id === nodeId)?.taskId;
       ui.selectedTaskUnlinked = false;
     }
-    ui.focus = vm.frame?.layout?.layout === 'duty' ? 'cells' : 'graph';
+    ui.focus = selectionFocus();
     ui.graphFocus = nodeId;
     ui.follow = false;
     ui.followTarget = undefined;
@@ -1070,7 +1206,7 @@ export function createViewerSession({
   function showRunOverview() {
     const run = snapshot?.runs?.[ui.runIndex];
     if (!run) return false;
-    selectRun(vm, run.id, { overview: true });
+    selectRun(vm, run.id, { overview: true, structural: currentStructural() });
     return true;
   }
 
@@ -1121,10 +1257,13 @@ export function createViewerSession({
   }
 
   function focusDuty(focus) {
-    const structural = vm.frame?.layout?.layout ?? structuralFor(terminalWidth(), {
-      expanded: ui.expanded, sidebar: sidebarEnabled(),
-    });
-    applyFocus(vm, focus, structural, vm.frame?.scroll);
+    const structural = currentStructural();
+    const frameLayout = vm.frame?.layout;
+    const frameLayer = frameLayout?.layer === 'agent' ? 'agent' : 'dag';
+    const frameStructural = frameLayout?.layout === 'tiny' ? 'duty' : frameLayout?.layout;
+    const focusScroll = vm.frame && frameLayer === currentLayer() && frameStructural === structural
+      ? vm.frame.scroll : undefined;
+    applyFocus(vm, focus, structural, focusScroll ?? null);
     helpFrameDrawn = false;
   }
 
@@ -1221,8 +1360,8 @@ export function createViewerSession({
     invalidateHelpFrame,
     escape,
     setGraphFilter,
-    setGraphPerspective,
-    toggleGraphPerspective,
+    setViewLayer,
+    toggleViewLayer,
     focusGraphNode,
     showRunOverview,
     toggleSidebar,

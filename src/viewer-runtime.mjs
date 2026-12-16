@@ -29,7 +29,7 @@ export function needsAnimationFrame(snapshot, ui, { demoMode = false, pagerActiv
   if (!ui?.motion || pagerActive || ui.help || ui.switcher || ui.settingsMenu) return false;
   if (snapshot?.connected === false || snapshotFreshness(snapshot, { now, staleAfterMs: ui.staleAfterMs }).mode === 'saved') return false;
   if (demoMode) return true;
-  const scrolling = ['graph', 'tasks', 'runs', 'cells', 'details'].some(region =>
+  const scrolling = ['graph', 'tasks', 'runs', 'cells', 'details', 'agents', 'agentTasks'].some(region =>
     (ui[`${region}Scroll`] ?? 0) !== (ui[`${region}ScrollTarget`] ?? 0));
   if (scrolling) return true;
   const run = snapshot?.runs?.[ui.runIndex];

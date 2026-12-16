@@ -265,7 +265,20 @@ export function revealScrollOffset(offset, index, viewport, maxScroll = Infinity
   return clamp(next, 0, maxScroll);
 }
 
-export function selectRunById(ui, state, runId, scrollInfo = {}) {
+const viewLayerOf = ui => (ui?.viewLayer === 'dag' ? 'dag' : 'agent');
+
+// Run selection focuses the layer-appropriate subject: the AGENTS workspace in
+// Agent layer, and the graph (wide) or details body (duty) in the DAG layer.
+function runSelectionFocus(ui, structural) {
+  const layer = viewLayerOf(ui);
+  if (ui.expanded || structural === 'expanded') {
+    return { focus: 'details', lastFocus: layer === 'agent' ? 'agents' : 'graph' };
+  }
+  if (layer === 'agent') return { focus: 'agents' };
+  return { focus: structural === 'duty' ? 'details' : 'graph' };
+}
+
+export function selectRunById(ui, state, runId, scrollInfo = {}, { structural } = {}) {
   if (!state?.runs?.length) return false;
   const index = state.runs.findIndex(run => run.id === runId);
   if (index < 0) return false;
@@ -294,18 +307,15 @@ export function selectRunById(ui, state, runId, scrollInfo = {}) {
   const runs = scrollInfo?.runs;
   ui.runsScroll = revealScrollOffset(ui.runsScroll ?? 0, index, runs?.viewportH ?? 0, runs?.maxScroll ?? Infinity);
   ui.runsScrollTarget = ui.runsScroll;
-  if (ui.expanded) {
-    ui.focus = 'details';
-    ui.lastFocus = 'graph';
-  } else {
-    ui.focus = 'graph';
-  }
+  const focus = runSelectionFocus(ui, structural);
+  ui.focus = focus.focus;
+  if (focus.lastFocus) ui.lastFocus = focus.lastFocus;
   return true;
 }
 
 // Select the run itself: clear the node/task subject so the details pane paints
 // the run summary. Node/task selections clear this flag in turn.
-export function selectRunOverview(ui, state, runId, scrollInfo = {}) {
+export function selectRunOverview(ui, state, runId, scrollInfo = {}, { structural } = {}) {
   if (!state?.runs?.length) return false;
   const index = state.runs.findIndex(run => run.id === runId);
   if (index < 0) return false;
@@ -329,15 +339,23 @@ export function selectRunOverview(ui, state, runId, scrollInfo = {}) {
   ui.follow = false;
   ui.followTarget = undefined;
   ui.manualScroll = false;
-  ui.focus = 'details';
-  ui.lastFocus = 'graph';
+  const layer = viewLayerOf(ui);
+  if (ui.expanded || structural === 'expanded') {
+    ui.focus = 'details';
+    ui.lastFocus = layer === 'agent' ? 'agents' : 'graph';
+  } else if (layer === 'agent') {
+    ui.focus = 'agents';
+  } else {
+    ui.focus = 'details';
+    ui.lastFocus = 'graph';
+  }
   return true;
 }
 
-export function applySwitcherSelection(ui, state, item, scrollInfo = {}) {
+export function applySwitcherSelection(ui, state, item, scrollInfo = {}, { structural } = {}) {
   if (!state || !item) return { handled: false, stale: true, linked: undefined };
   if (item.kind === 'run') {
-    const handled = selectRunOverview(ui, state, item.id, scrollInfo);
+    const handled = selectRunOverview(ui, state, item.id, scrollInfo, { structural });
     return { handled, stale: !handled, linked: undefined };
   }
   if (item.kind === 'node') {

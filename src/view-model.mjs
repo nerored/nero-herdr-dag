@@ -62,11 +62,13 @@ export function reconcile(vm, { snapshot = vm.snapshot, previousRunIds, hadRuns 
 
 // Selection reducers. The VM passes its own snapshot/ui pair so the reducer
 // module stays a pure state transition and every caller shares one contract.
-export function selectRun(vm, runId, { overview = false, scrollInfo = vm.frame?.scroll } = {}) {
+export function selectRun(vm, runId, {
+  overview = false, scrollInfo = vm.frame?.scroll, structural = vm.frame?.layout?.layout,
+} = {}) {
   if (!vm?.snapshot) return false;
   return overview
-    ? selectRunOverview(vm.ui, vm.snapshot, runId, scrollInfo)
-    : selectRunById(vm.ui, vm.snapshot, runId, scrollInfo);
+    ? selectRunOverview(vm.ui, vm.snapshot, runId, scrollInfo, { structural })
+    : selectRunById(vm.ui, vm.snapshot, runId, scrollInfo, { structural });
 }
 
 export function selectTask(vm, taskId) {
@@ -85,13 +87,24 @@ export function selectNode(vm, direction, {
 // to draw; last-frame metrics are the default evidence about painted regions.
 function hasPaintedMetrics(scrollInfo) {
   if (!scrollInfo) return false;
-  return ['runs', 'cells', 'tasks', 'graph', 'details']
+  return ['runs', 'cells', 'tasks', 'graph', 'agents', 'agentTasks', 'details']
     .some(region => Number.isFinite(scrollInfo?.[region]?.viewportH));
 }
 
-export function focusForStructural(focus, structural, scrollInfo) {
+export function focusForStructural(focus, structural, scrollInfo, { viewLayer = 'dag' } = {}) {
   const painted = region => (scrollInfo?.[region]?.viewportH ?? 0) > 0;
   const measured = hasPaintedMetrics(scrollInfo);
+  if (structural === 'expanded') return 'details';
+  if (viewLayer === 'agent') {
+    // Agent owns four regions at both widths. Unknown/legacy targets (graph,
+    // cells, ...) normalize to the AGENTS workspace; a measured unpainted
+    // region falls back to the details body.
+    const next = focus === 'runs' || focus === 'agents' || focus === 'tasks' || focus === 'details'
+      ? focus : 'agents';
+    if (!measured || next === 'details') return next;
+    const region = next === 'tasks' ? 'agentTasks' : next;
+    return painted(region) ? next : 'details';
+  }
   if (structural === 'duty') {
     // TASKS exists only when the renderer painted orphan rows; the measured
     // check below sends an inherited task focus back to the duty body when the
@@ -116,8 +129,11 @@ export function focusForStructural(focus, structural, scrollInfo) {
 // retained so the duty body still shows the task subject instead of silently
 // snapping back to a node.
 export function applyFocusRequest(ui, focus, structural, scrollInfo) {
-  const next = focusForStructural(focus, structural, scrollInfo);
-  if (structural === 'duty' && (focus === 'graph' || focus === 'tasks')) ui.lastFocus = focus;
+  const layer = ui?.viewLayer === 'dag' ? 'dag' : 'agent';
+  const next = focusForStructural(focus, structural, scrollInfo, { viewLayer: layer });
+  if (layer === 'dag' && structural === 'duty' && (focus === 'graph' || focus === 'tasks')) {
+    ui.lastFocus = focus;
+  }
   ui.focus = next;
   return next;
 }
@@ -132,10 +148,14 @@ export function applyFocus(vm, focus, structural, scrollInfo = vm.frame?.scroll)
 // saved key would outlive the membership that produced it.
 export function toggleFold(vm, { persist } = {}) {
   const run = vm?.snapshot?.runs?.[vm.ui.runIndex];
-  if (!run || isVirtualRun(run) || vm.ui.focus !== 'graph') return false;
+  const layer = vm.ui.viewLayer === 'dag' ? 'dag' : 'agent';
+  const ownsFold = layer === 'agent'
+    ? vm.ui.focus === 'agents' || vm.ui.focus === 'graph'
+    : vm.ui.focus === 'graph';
+  if (!run || isVirtualRun(run) || !ownsFold) return false;
   const nodeId = vm.ui.selectedNodeId;
   if (!nodeId) return false;
-  if ((vm.ui.viewLayer ?? 'agent') === 'agent') {
+  if (layer === 'agent') {
     const scene = buildAgentScene(run);
     const station = scene.stations.find(item => item.members.some(member => member.nodeId === nodeId));
     if (!station) return false;
@@ -175,13 +195,21 @@ export function advanceScroll(ui, region, maxScroll, elapsedMs, interactive = tr
 export function settleScroll(vm, frame = vm?.frame, { elapsed = 0, interactive = true } = {}) {
   if (!vm || !frame) return vm;
   const { ui } = vm;
-  // The graph region only exists in investigation. Its painted limit wins over
-  // the target computed before the frame (a resize may have shrunk it).
+  const layer = ui.viewLayer === 'dag' ? 'dag' : 'agent';
+  // The graph region only exists in DAG investigation. Its painted limit wins
+  // over the target computed before the frame (a resize may have shrunk it).
   if (frame.layout?.graph) {
     ui.graphScrollTarget = clamp(ui.graphScrollTarget, 0, frame.scroll.graph.maxScroll);
     ui.graphScroll = clamp(ui.graphScroll, 0, frame.scroll.graph.maxScroll);
   }
-  if (frame.scroll.tasks.viewportH > 0) {
+  if (layer === 'agent') {
+    if ((frame.scroll.agents?.viewportH ?? 0) > 0) {
+      advanceScroll(ui, 'agents', frame.scroll.agents.maxScroll, elapsed, interactive);
+    }
+    if ((frame.scroll.agentTasks?.viewportH ?? 0) > 0) {
+      advanceScroll(ui, 'agentTasks', frame.scroll.agentTasks.maxScroll, elapsed, interactive);
+    }
+  } else if (frame.scroll.tasks.viewportH > 0) {
     advanceScroll(ui, 'tasks', frame.scroll.tasks.maxScroll, elapsed, interactive);
   }
   for (const region of ['runs', 'cells']) {

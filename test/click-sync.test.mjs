@@ -168,7 +168,7 @@ test('station hit resolution and session helper select the displayed node and de
   session.selectStationFromPointer('n2');
   assert.equal(session.ui.selectedNodeId, 'n2');
   assert.equal(session.ui.selectedTaskId, 't2');
-  assert.equal(session.ui.focus, 'graph');
+  assert.equal(session.ui.focus, 'agents');
   assert.equal(session.ui.manualScroll, true);
   const scene = buildAgentScene(session.snapshot.runs[0]);
   const overlay = buildGraphOverlay(scene, { selectedTaskId: 't2' });
@@ -192,7 +192,7 @@ test('session navigation follows displayed stations and stays inside graph focus
   const session = createViewerSession({ terminalWidth: () => 140, terminalHeight: () => 42 });
   session.ui.follow = false;
   session.acceptSnapshot(snapshot, { silent: true });
-  session.setGraphPerspective('agent', { persist: false });
+  session.setViewLayer('agent', { persist: false });
   session.graphLayoutInfo();
   session.vm.frame = { ...session.vm.frame, graph: { layout: { ...session.graphLayoutInfo().layout, boxes: new Map([...session.graphLayoutInfo().layout.boxes].map(([key, box]) => [key, { ...box, node: undefined }])) } } };
   session.ui.selectedNodeId = 'n1';
@@ -214,7 +214,6 @@ test('agent station folds park by run, never persist, and reject virtual runs', 
   session.acceptSnapshot(snapshot, { silent: true });
   await session.syncViewState();
   session.ui.viewLayer = 'dag';
-  session.ui.graphPerspective = 'task';
   session.ui.selectedNodeId = 'a'; session.ui.focus = 'graph';
   session.foldSelectedNode();
   await session.flushPendingWrites();
@@ -246,10 +245,10 @@ test('agent station folds park by run, never persist, and reject virtual runs', 
 test('wide layers paint no perspective tabs and resolve DAG node and Agent station hits', () => {
   const snapshot = fixture();
   for (const language of ['en', 'zh']) {
-    const dagUi = baseUi({ language, viewLayer: 'dag', graphPerspective: 'agent' });
+    const dagUi = baseUi({ language, viewLayer: 'dag' });
     const dagFrame = renderApp(snapshot, dagUi, renderOptions);
     assert.equal(dagFrame.hitboxes.graphTabs, undefined, `${language} DAG paints no graph tabs`);
-    assert.equal(dagFrame.hitboxes.stations.size, 0, `${language} DAG ignores graphPerspective`);
+    assert.equal(dagFrame.hitboxes.stations.size, 0, `${language} DAG paints no station hits`);
     const nodeRect = dagFrame.hitboxes.nodes.get('a0');
     assert.ok(nodeRect, `${language} DAG paints node hits`);
     const dagVm = { snapshot, ui: dagUi, frame: dagFrame };
@@ -280,7 +279,6 @@ test('session follow centers the owning station box, distinct from selection scr
   const snapshot = normalizeSnapshot({ version: 3, mode: 'live', connected: true, sessionId: 'follow-lower', runs: [{ id: 'run_follow', status: 'running', nodes: Array.from({ length: 16 }, (_, i) => ({ id: `n${i}`, agent: `agent-${i}`, state: i === 15 ? 'running' : 'completed', task_id: `t${i}` })), edges: [] }], tasks: Array.from({ length: 16 }, (_, i) => ({ id: `t${i}`, description: `Task ${i}`, status: i === 15 ? 'running' : 'completed' })) });
   const session = createViewerSession({ terminalWidth: () => 140, terminalHeight: () => 42 });
   session.acceptSnapshot(snapshot, { silent: true });
-  session.setGraphPerspective('agent', { persist: false });
   const stationNode = snapshot.runs[0].nodes[15];
   session.ui.follow = true;
   session.ui.followTarget = { kind: 'node', runId: 'run_follow', nodeId: stationNode.id };
@@ -298,7 +296,8 @@ test('session follow centers the owning station box, distinct from selection scr
   session.ui.selectedNodeId = snapshot.runs[0].nodes[0].id;
   session.ui.follow = true;
   session.scrollSelectedIntoView(info);
-  assert.equal(session.ui.graphScrollTarget, expected);
+  assert.equal(session.ui.agentScrollTarget, expected);
+  assert.equal(session.ui.graphScrollTarget, 0, 'Agent selection scroll never writes the DAG graph target');
   assert.ok(expected > 0);
 });
 
@@ -408,7 +407,7 @@ test('an explicit virtual node survives an accept while details is focused', () 
   assert.equal(session.ui.selectedTaskUnlinked, false);
   session.expandDetails();
   assert.equal(session.ui.focus, 'details');
-  assert.equal(session.ui.lastFocus, 'graph');
+  assert.equal(session.ui.lastFocus, 'agents');
 
   session.acceptSnapshot(raw, { silent: true });
   assert.equal(session.ui.selectedNodeId, 'st_alpha', 'the explicit node survives a details-focused accept');

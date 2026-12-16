@@ -15,6 +15,7 @@ import { renderApp, taskListLayout } from '../src/render.mjs';
 import { createTheme, palettes, paletteFor } from '../src/theme.mjs';
 import { width as textWidth } from '../src/text.mjs';
 import { hitTargetAt } from '../src/view-model.mjs';
+import { createViewer } from '../src/viewer.mjs';
 import { baseUi, createTestViewer, themeFor, withTestTimeout } from './helpers.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -113,7 +114,7 @@ function cjkSnapshot() {
 
 async function makeViewer({
   width = 140, height = 42, language = 'en', snapshot = viewSnapshot(),
-  perspective = undefined, viewLayer = 'agent', columns = width, rows = height,
+  viewLayer = 'agent', columns = width, rows = height,
 } = {}) {
   const saves = [];
   const statePath = `/tmp/dag-graph-views-test-${crypto.randomUUID()}.json`;
@@ -130,7 +131,7 @@ async function makeViewer({
         version: 1,
         sessionId,
         expanded: {},
-        ...(perspective ? { graphPerspective: perspective } : {}),
+        ...(viewLayer ? { viewLayer } : {}),
       }),
       saveViewState: async (_path, view) => { saves.push(structuredClone(view)); },
       columns,
@@ -138,8 +139,6 @@ async function makeViewer({
       write: () => {},
     },
   });
-  viewer.ui.viewLayer = viewLayer;
-  if (perspective) viewer.ui.graphPerspective = perspective;
   await viewer.start();
   return { viewer, saves, written, statePath };
 }
@@ -223,7 +222,7 @@ test('full viewer station pointer dispatch, n/N walk, station fold and station h
     viewer.draw();
     assert.equal(viewer.ui.selectedNodeId, member.nodeId, 'station click selects the displayed member');
     assert.equal(viewer.ui.selectedTaskId, member.taskId, 'station click selects the member task');
-    assert.equal(viewer.ui.focus, 'graph');
+    assert.equal(viewer.ui.focus, 'agents');
     const selectedRect = viewer.lastRender.hitboxes.stations.get(stationKey);
     assert.ok(selectedRect);
     const selectedStationRows = frameLines(viewer.lastRender.text).slice(selectedRect.y, selectedRect.y + selectedRect.h);
@@ -377,33 +376,167 @@ test('full viewer preserves selection, filter, focus and follow across redraws a
   }
 });
 
-test('70x24 duty layout stores w with a wide-only toast and paints no graph', async () => {
-  for (const language of ['en', 'zh']) {
-    const { viewer } = await makeViewer({ width: 70, height: 24, language, snapshot: viewSnapshot() });
-    viewer.draw();
-    assertExactWidths(viewer.lastRender.text, 70, 24, `${language} duty before w`);
-    assert.equal(viewer.lastRender.layout.graph, null);
-    press(viewer, 'w');
-    viewer.draw();
-    assert.equal(viewer.ui.viewLayer, 'agent', `${language}: duty remains in Agent layer`);
-    assert.equal(viewer.lastRender.graph.layout, null, 'duty has no graph layout');
-    assert.equal(viewer.lastRender.hitboxes.graphTabs, undefined, 'duty paints no graph tabs');
-    assert.equal(viewer.lastRender.hitboxes.stations.size, 2, 'Agent duty paints the visible roster stations');
-    for (const agent of ['forge', 'probe']) {
-      assert.ok(viewer.lastRender.hitboxes.stations.has(JSON.stringify(['agent', agent])), `Agent duty hitboxes ${agent}`);
+const agentMarkers = language => language === 'zh'
+  ? { panel: /代理/, tasks: /代理任务/ }
+  : { panel: /AGENTS/, tasks: /AGENT TASKS/ };
+
+test('w at 120x40 and 70x24 switches the whole frame between Agent and DAG layers', async () => {
+  for (const { width, height } of [{ width: 120, height: 40 }, { width: 70, height: 24 }]) {
+    for (const language of ['en', 'zh']) {
+      const markers = agentMarkers(language);
+      const { viewer } = await makeViewer({ width, height, language, snapshot: viewSnapshot() });
+      viewer.draw();
+      assertExactWidths(viewer.lastRender.text, width, height, `${language} ${width} Agent initial`);
+      assert.equal(viewer.ui.viewLayer, 'agent');
+      assert.match(viewer.lastRender.text, markers.panel);
+      assert.match(viewer.lastRender.text, markers.tasks);
+      assert.ok(viewer.lastRender.hitboxes.regions.has('agentTasks'), 'Agent registers agentTasks');
+      assert.equal(viewer.lastRender.hitboxes.regions.has('tasks'), false, 'Agent never registers DAG tasks');
+      press(viewer, 'w');
+      viewer.draw();
+      assert.equal(viewer.ui.viewLayer, 'dag', `${language} ${width} switches to DAG`);
+      assertExactWidths(viewer.lastRender.text, width, height, `${language} ${width} DAG`);
+      assert.doesNotMatch(viewer.lastRender.text, /@forge/, 'DAG layer paints no Agent stations');
+      assert.doesNotMatch(viewer.lastRender.text, markers.tasks);
+      if (width >= 112) {
+        assert.equal(viewer.lastRender.layout.layout, 'investigation');
+        assert.equal(viewer.lastRender.graph.layout.perspective, 'task');
+        assert.ok(viewer.lastRender.hitboxes.regions.has('graph'));
+        assert.ok(viewer.lastRender.hitboxes.regions.has('tasks'));
+        assert.equal(viewer.lastRender.hitboxes.regions.has('agentTasks'), false);
+      } else {
+        assert.equal(viewer.lastRender.layout.layout, 'duty');
+        assert.equal(viewer.lastRender.graph.layout, null, 'DAG narrow has no graph canvas');
+        assert.equal(viewer.lastRender.hitboxes.stations.size, 0, 'DAG narrow paints no station hits');
+        assert.ok(viewer.lastRender.hitboxes.regions.has('runs'));
+        assert.ok(viewer.lastRender.hitboxes.regions.has('cells'));
+        assert.equal(viewer.lastRender.hitboxes.regions.has('agentTasks'), false);
+      }
+      assert.equal(viewer.ui.toasts.some(entry => entry.kind === 'warning'), false, 'switching emits no wide-only toast');
+      press(viewer, 'w');
+      viewer.draw();
+      assert.equal(viewer.ui.viewLayer, 'agent', `${language} ${width} switches back to Agent`);
+      assertExactWidths(viewer.lastRender.text, width, height, `${language} ${width} Agent back`);
+      assert.match(viewer.lastRender.text, markers.panel);
+      assert.match(viewer.lastRender.text, markers.tasks);
+      assert.ok(viewer.lastRender.hitboxes.regions.has('agentTasks'));
+      assert.equal(viewer.lastRender.hitboxes.regions.has('tasks'), false);
     }
-    const toast = viewer.ui.toasts.find(entry => entry.kind === 'warning');
-    assert.ok(toast, `${language}: wide-only toast emitted`);
-    const footer = frameLines(viewer.lastRender.text).at(-1);
-    if (language === 'zh') {
-      assert.match(toast.text, /图视图已保存；图标签仅在宽屏调查视图中可用/);
-      assert.ok(footer.includes('图视图已保存'), `zh footer toast: ${footer}`);
-    } else {
-      assert.match(toast.text, /graph view is stored; graph tabs are available in wide investigation view/);
-      assert.ok(footer.includes('graph view is stored'), `en footer toast: ${footer}`);
-    }
-    assertExactWidths(viewer.lastRender.text, 70, 24, `${language} duty after w`);
   }
+});
+
+test('default launch populates AGENTS and AGENT TASKS and shows agentTasksEmpty for overview/empty/no-station', async () => {
+  for (const { width, height } of [{ width: 112, height: 40 }, { width: 70, height: 24 }]) {
+    for (const language of ['en', 'zh']) {
+      const markers = agentMarkers(language);
+      const { viewer } = await makeViewer({ width, height, language, snapshot: viewSnapshot() });
+      viewer.draw();
+      assert.equal(viewer.ui.viewLayer, 'agent');
+      assert.equal(viewer.ui.focus, 'agents');
+      assert.match(viewer.lastRender.text, markers.panel);
+      assert.match(viewer.lastRender.text, markers.tasks);
+      assert.match(viewer.lastRender.text, /build-api|build the HTTP API/);
+      assert.match(viewer.lastRender.text, /62%/);
+      assert.ok(viewer.lastRender.hitboxes.stations.size >= 2);
+      const runRect = viewer.lastRender.hitboxes.runs.get('run_views');
+      assert.ok(runRect, `${language} ${width}: RUNS hitbox exists`);
+      viewer.selectAt(runRect.x + 1, runRect.y);
+      viewer.draw();
+      assert.equal(viewer.ui.runOverview, true);
+      const emptyPrefix = language === 'zh' ? '选择代理工作站' : 'Select an agent station';
+      assert.ok(viewer.lastRender.text.includes(emptyPrefix), `${language} ${width}: runOverview paints agentTasksEmpty`);
+      if (width >= 112) {
+        assert.match(viewer.lastRender.text, language === 'zh' ? /汇总/ : /RUN SUMMARY/);
+      } else {
+        assert.match(viewer.lastRender.text, language === 'zh' ? /运行 ·/ : /RUN ·/);
+      }
+    }
+  }
+  const noStation = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'no-station',
+    runs: [{ id: 'run_empty', name: 'No stations', status: 'pending', nodes: [], edges: [] }], tasks: [],
+  });
+  for (const { width, height } of [{ width: 112, height: 40 }, { width: 70, height: 24 }]) {
+    const { viewer } = await makeViewer({ width, height, snapshot: noStation });
+    viewer.draw();
+    assert.match(viewer.lastRender.text, /AGENT TASKS/);
+    assert.ok(viewer.lastRender.text.includes('Select an agent station'), `${width}: no-station paints agentTasksEmpty`);
+  }
+  const emptySnapshot = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'empty-run', runs: [], tasks: [],
+  });
+  for (const { width, height } of [{ width: 112, height: 40 }, { width: 70, height: 24 }]) {
+    const { viewer } = await makeViewer({ width, height, snapshot: emptySnapshot });
+    viewer.draw();
+    assert.match(viewer.lastRender.text, /AGENT TASKS/);
+    assert.ok(viewer.lastRender.text.includes('Select an agent station'), `${width}: empty run paints agentTasksEmpty`);
+  }
+});
+
+test('expanded overlay and 111<->112 resize stay coherent across layers', async () => {
+  let columns = 111;
+  const deps = {
+    loadConfig: async () => ({ language: 'en' }),
+    loadOmoTheme: async () => 'system',
+    loadOmoAppearance: async () => ({}),
+    readStateFile: async () => viewSnapshot(),
+    loadViewState: async (_path, sessionId) => ({ version: 1, sessionId, expanded: {} }),
+    saveViewState: async () => {},
+    get columns() { return columns; },
+    rows: 40,
+    write: () => {},
+  };
+  const viewer = await createViewer({
+    statePath: `/tmp/dag-resize-view-${crypto.randomUUID()}`, interactive: false,
+    noColor: true, noMotion: true, fps: 10,
+  }, deps);
+  await viewer.start();
+  assert.equal(viewer.ui.viewLayer, 'agent');
+  assert.equal(viewer.ui.focus, 'agents');
+  assert.equal(viewer.lastRender.layout.layout, 'duty', '111 is narrow Agent');
+  assert.ok(viewer.lastRender.hitboxes.regions.has('agentTasks'));
+  columns = 112;
+  viewer.draw();
+  assert.equal(viewer.ui.focus, 'agents');
+  assert.equal(viewer.lastRender.layout.layout, 'investigation', '112 is wide Agent');
+  assert.equal(viewer.lastRender.graph.layout?.perspective, 'agent');
+  assert.ok(viewer.lastRender.hitboxes.regions.has('agents'));
+  columns = 111;
+  viewer.draw();
+  assert.equal(viewer.ui.focus, 'agents');
+  assert.equal(viewer.lastRender.layout.layout, 'duty');
+  assert.equal(viewer.lastRender.graph.layout, null);
+
+  press(viewer, 'e');
+  viewer.draw();
+  assert.equal(viewer.ui.expanded, true);
+  assert.equal(viewer.ui.focus, 'details');
+  press(viewer, 'w');
+  viewer.draw();
+  assert.equal(viewer.ui.viewLayer, 'dag');
+  assert.equal(viewer.ui.expanded, true, 'layer switch keeps the expanded overlay');
+  assert.equal(viewer.ui.focus, 'details');
+  columns = 112;
+  viewer.draw();
+  assert.equal(viewer.lastRender.layout.layout, 'expanded');
+  assert.equal(viewer.ui.focus, 'details');
+  press(viewer, 'w');
+  viewer.draw();
+  assert.equal(viewer.ui.viewLayer, 'agent');
+  assert.equal(viewer.ui.expanded, true);
+  press(viewer, '\x1b');
+  viewer.draw();
+  assert.equal(viewer.ui.expanded, false);
+  assert.equal(viewer.ui.focus, 'agents');
+  columns = 111;
+  viewer.draw();
+  assert.equal(viewer.lastRender.layout.layout, 'duty');
+  press(viewer, 'w');
+  viewer.draw();
+  assert.equal(viewer.ui.viewLayer, 'dag');
+  assert.equal(viewer.ui.focus, 'details', 'DAG narrow lands on details after resize and switch');
+  assert.equal(viewer.lastRender.layout.layout, 'duty');
+  assert.equal(viewer.lastRender.graph.layout, null);
 });
 
 // ---------------------------------------------------------------------------

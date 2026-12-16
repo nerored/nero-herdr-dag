@@ -81,8 +81,14 @@ export const DUTY_FOCUS_KEYS = Object.freeze({
   '1': 'runs', '2': 'cells', '3': 'details', '4': 'tasks',
 });
 
-export function dutyFocusForKey(key) {
-  return DUTY_FOCUS_KEYS[key];
+// Agent layers keep the same 1..4 ordering but address the AGENTS workspace and
+// the AGENT TASKS inspector instead of DAG cells/orphan tasks.
+export const AGENT_DUTY_FOCUS_KEYS = Object.freeze({
+  '1': 'runs', '2': 'agents', '3': 'tasks', '4': 'details',
+});
+
+export function dutyFocusForKey(key, { viewLayer = 'dag' } = {}) {
+  return viewLayer === 'agent' ? AGENT_DUTY_FOCUS_KEYS[key] : DUTY_FOCUS_KEYS[key];
 }
 
 export function settingsHotkey(key) {
@@ -280,7 +286,8 @@ export const GLOBAL_KEYMAP = Object.freeze([
   { id: 'focusNode', match: key => (key === 'z' ? true : undefined) },
   {
     id: 'stepNode',
-    when: ui => ui.focus === 'graph' || ui.focus === 'cells',
+    when: ui => ui.focus === 'graph' || ui.focus === 'cells' ||
+      (ui.viewLayer === 'agent' && ui.focus === 'agents'),
     match: key => (key === 'n' ? 1 : key === 'N' ? -1 : undefined),
   },
   { id: 'undo', match: key => (key === 'u' ? true : undefined) },
@@ -292,7 +299,7 @@ export const GLOBAL_KEYMAP = Object.freeze([
   { id: 'restoreHidden', match: key => (key === 'X' ? true : undefined) },
   { id: 'sidebar', match: key => (key === 'S' ? true : undefined) },
   { id: 'follow', match: key => (key === 'f' ? true : undefined) },
-  { id: 'graphView', match: key => (key === 'w' ? true : undefined) },
+  { id: 'viewLayer', match: key => (key === 'w' ? true : undefined) },
   {
     id: 'demoReset',
     when: (_ui, context) => Boolean(context.demoMode),
@@ -301,8 +308,8 @@ export const GLOBAL_KEYMAP = Object.freeze([
   { id: 'verbose', match: key => (key === 'd' ? true : undefined) },
   {
     id: 'dutyFocus',
-    match: key => {
-      const focus = dutyFocusForKey(key);
+    match: (key, _pressed, ui) => {
+      const focus = dutyFocusForKey(key, { viewLayer: ui?.viewLayer === 'agent' ? 'agent' : 'dag' });
       return focus ? { focus } : undefined;
     },
   },

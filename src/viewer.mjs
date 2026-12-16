@@ -389,13 +389,21 @@ export async function createViewer(options = {}, deps = {}) {
       const structural = structuralFor(width, {
         expanded: ui.expanded, sidebar: session.sidebarEnabled(),
       });
+      const viewLayer = ui.viewLayer === 'dag' ? 'dag' : 'agent';
+      // A frame painted for the other layer has the opposite region buckets
+      // empty, so it cannot say whether this layer's regions are painted.
+      const frameLayout = vm.frame?.layout;
+      const frameLayer = frameLayout?.layer === 'agent' ? 'agent' : 'dag';
+      const frameStructural = frameLayout?.layout === 'tiny' ? 'duty' : frameLayout?.layout;
+      const focusScroll = vm.frame && frameLayer === viewLayer && frameStructural === structural
+        ? vm.frame.scroll : undefined;
       // N3: duty has no graph/task pane, so a graph/tasks focus inherited from a
       // wide frame lands on the duty body. Explicit runs/cells focus survives.
-      applyFocus(vm, ui.focus, structural, vm.frame?.scroll);
+      applyFocus(vm, ui.focus, structural, focusScroll ?? null);
       session.ensureSelection();
       if (ui.follow && session.snapshot?.connected) session.follow(now);
       // Follow may repoint the subject; the overlay still owns focus until Esc.
-      applyFocus(vm, ui.focus, structural, vm.frame?.scroll);
+      applyFocus(vm, ui.focus, structural, focusScroll ?? null);
       const nextDetailsKey = detailsSubjectKey(session.snapshot, ui);
       if (ui.detailsKey !== nextDetailsKey) {
         ui.detailsKey = nextDetailsKey;
@@ -411,7 +419,11 @@ export async function createViewer(options = {}, deps = {}) {
       const layoutInfo = session.graphLayoutInfo();
       const graphVisible = structural === 'investigation';
       session.scrollSelectedIntoView(layoutInfo);
-      if (graphVisible) {
+      if (viewLayer === 'agent') {
+        if (layoutInfo) {
+          advanceScroll(ui, 'agents', session.maxGraphScroll(layoutInfo), elapsed, interactive);
+        }
+      } else if (graphVisible) {
         advanceScroll(ui, 'graph', session.maxGraphScroll(layoutInfo), elapsed, interactive);
       }
       ui.toasts = ui.toasts.filter(toast => now - toast.at < 6500);

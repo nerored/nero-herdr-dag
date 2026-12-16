@@ -27,6 +27,8 @@ export async function loadViewState(stateFile, sessionId) {
   if (Object.hasOwn(saved, 'viewLayer') && !['agent', 'dag'].includes(saved.viewLayer)) {
     throw new Error('Invalid DAG view preferences.');
   }
+  // Legacy field: validated for backward compatibility and preserved untouched.
+  // The viewer ignores it and uses viewLayer instead.
   if (Object.hasOwn(saved, 'graphPerspective') && !['task', 'agent'].includes(saved.graphPerspective)) {
     throw new Error('Invalid DAG view preferences.');
   }
@@ -242,20 +244,21 @@ export function scrollRegionFor(structural, { sidebar = true } = {}) {
 // Overlay transitions are pure descriptors: the caller assigns them onto ui.
 // Expansion saves the owner of the subject so collapsing restores the region
 // that was active before details took the body; repeat expansion is a no-op.
-const FOCUS_REGIONS = new Set(['tasks', 'graph', 'details', 'runs', 'cells']);
+const FOCUS_REGIONS = new Set(['tasks', 'graph', 'details', 'runs', 'cells', 'agents']);
 const validFocus = value => FOCUS_REGIONS.has(value) ? value : undefined;
+const layerFallbackFocus = ui => (ui.viewLayer === 'agent' ? 'agents' : 'graph');
 
 export function expandTransition(ui = {}) {
   if (ui.expanded) {
     return { expanded: true, focus: 'details', lastFocus: ui.lastFocus, returnFocus: ui.returnFocus };
   }
-  const owner = validFocus(ui.focus) ?? 'graph';
+  const owner = validFocus(ui.focus) ?? layerFallbackFocus(ui);
   return { expanded: true, focus: 'details', lastFocus: owner, returnFocus: owner, follow: false };
 }
 
 export function collapseTransition(ui = {}) {
   if (!ui.expanded) return null;
-  const returnFocus = validFocus(ui.returnFocus) ?? validFocus(ui.lastFocus) ?? 'graph';
+  const returnFocus = validFocus(ui.returnFocus) ?? validFocus(ui.lastFocus) ?? layerFallbackFocus(ui);
   return { expanded: false, focus: returnFocus };
 }
 
