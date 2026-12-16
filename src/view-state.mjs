@@ -24,6 +24,9 @@ export async function loadViewState(stateFile, sessionId) {
       Array.isArray(saved.expanded) || Object.values(saved.expanded).some(value => typeof value !== 'boolean')) {
     throw new Error('Invalid DAG view preferences.');
   }
+  if (Object.hasOwn(saved, 'viewLayer') && !['agent', 'dag'].includes(saved.viewLayer)) {
+    throw new Error('Invalid DAG view preferences.');
+  }
   if (Object.hasOwn(saved, 'graphPerspective') && !['task', 'agent'].includes(saved.graphPerspective)) {
     throw new Error('Invalid DAG view preferences.');
   }

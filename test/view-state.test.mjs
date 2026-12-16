@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { compareNavigationTasks, standaloneTasks } from '../src/model.mjs';
 import { navTasks } from '../src/render.mjs';
 import {
-  collapseTransition, completedItems, expandTransition, foldedFromView, hiddenSnapshot,
+  collapseTransition, completedItems, emptyViewState, expandTransition, foldedFromView, hiddenSnapshot,
   loadViewState, saveViewState, setExpanded, switcherItems, syncFoldedRun,
 } from '../src/view-state.mjs';
 import { createViewerSession } from '../src/viewer-session.mjs';
@@ -50,6 +50,102 @@ test('a missing view state starts empty for the requested session', async t => {
   assert.deepEqual(await loadViewState(join(directory, 'missing.json'), 's1'), {
     version: 1, sessionId: 's1', expanded: {},
   });
+});
+
+test('optional viewLayer round-trips through save/load for agent and dag', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'dag-view-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const stateFile = join(directory, 'session.json');
+  for (const layer of ['agent', 'dag']) {
+    const view = { version: 1, sessionId: 's1', expanded: {}, viewLayer: layer };
+    await saveViewState(stateFile, view);
+    const loaded = await loadViewState(stateFile, 's1');
+    assert.equal(loaded.viewLayer, layer);
+    assert.deepEqual(loaded, view);
+  }
+});
+
+test('missing viewLayer stays absent and emptyViewState keeps its exact shape', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'dag-view-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const stateFile = join(directory, 'session.json');
+  await saveViewState(stateFile, { version: 1, sessionId: 's1', expanded: {} });
+  const loaded = await loadViewState(stateFile, 's1');
+  assert.equal(Object.hasOwn(loaded, 'viewLayer'), false);
+  assert.deepEqual(loaded, { version: 1, sessionId: 's1', expanded: {} });
+  assert.deepEqual(emptyViewState('s1'), { version: 1, sessionId: 's1', expanded: {} });
+  assert.deepEqual(emptyViewState(), { version: 1, sessionId: null, expanded: {} });
+  assert.equal(Object.hasOwn(emptyViewState('s1'), 'viewLayer'), false);
+});
+
+test('invalid viewLayer values throw the exact view preferences error', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'dag-view-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const stateFile = join(directory, 'session.json');
+  for (const bad of ['task', 'wide', '', null, 1, true]) {
+    await saveViewState(stateFile, { version: 1, sessionId: 's1', expanded: {}, viewLayer: bad });
+    await assert.rejects(
+      () => loadViewState(stateFile, 's1'),
+      error => error.message === 'Invalid DAG view preferences.',
+      `expected exact error for viewLayer ${JSON.stringify(bad)}`,
+    );
+  }
+});
+
+test('legacy graphPerspective is validated and preserved untouched alongside viewLayer', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'dag-view-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const stateFile = join(directory, 'session.json');
+  await saveViewState(stateFile, {
+    version: 1, sessionId: 's1', expanded: {}, viewLayer: 'dag', graphPerspective: 'agent',
+  });
+  assert.deepEqual(await loadViewState(stateFile, 's1'), {
+    version: 1, sessionId: 's1', expanded: {}, viewLayer: 'dag', graphPerspective: 'agent',
+  });
+  await saveViewState(stateFile, { version: 1, sessionId: 's1', expanded: {}, graphPerspective: 'agent' });
+  const legacyOnly = await loadViewState(stateFile, 's1');
+  assert.deepEqual(legacyOnly, { version: 1, sessionId: 's1', expanded: {}, graphPerspective: 'agent' });
+  assert.equal(Object.hasOwn(legacyOnly, 'viewLayer'), false);
+  await saveViewState(stateFile, {
+    version: 1, sessionId: 's1', expanded: {}, viewLayer: 'agent', graphPerspective: 'bogus',
+  });
+  await assert.rejects(
+    () => loadViewState(stateFile, 's1'),
+    error => error.message === 'Invalid DAG view preferences.',
+  );
+});
+
+test('foreign session drops viewLayer and legacy fields and returns the exact empty state', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'dag-view-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const stateFile = join(directory, 'session.json');
+  await saveViewState(stateFile, {
+    version: 1, sessionId: 's1', expanded: {}, viewLayer: 'dag', graphPerspective: 'agent',
+  });
+  assert.deepEqual(await loadViewState(stateFile, 's2'), { version: 1, sessionId: 's2', expanded: {} });
+  assert.deepEqual(await loadViewState(stateFile), { version: 1, sessionId: null, expanded: {} });
+  assert.deepEqual(await loadViewState(stateFile, null), { version: 1, sessionId: null, expanded: {} });
+});
+
+test('malformed expanded maps are still rejected with or without viewLayer', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'dag-view-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const stateFile = join(directory, 'session.json');
+  const cases = [
+    { version: 1, sessionId: 's1', expanded: [] },
+    { version: 1, sessionId: 's1', expanded: null },
+    { version: 1, sessionId: 's1', expanded: { folded: 'yes' } },
+    { version: 1, sessionId: 's1', expanded: { folded: 0 }, viewLayer: 'dag' },
+    { version: 2, sessionId: 's1', expanded: {}, viewLayer: 'agent' },
+  ];
+  for (const view of cases) {
+    await saveViewState(stateFile, view);
+    await assert.rejects(
+      () => loadViewState(stateFile, 's1'),
+      error => error.message === 'Invalid DAG view preferences.',
+      `expected rejection for ${JSON.stringify(view)}`,
+    );
+  }
 });
 
 test('graph perspective defaults to task, round-trips, and rejects invalid sidecars', async t => {
