@@ -181,6 +181,11 @@ export function readFailureEvidence(snapshot, error) {
   };
 }
 
+// The baseline signature and transition detector must agree on subject keys;
+// both build them through these helpers.
+export const nodeStateKey = (runId, nodeId) => `${runId}:${nodeId}`;
+export const taskStateKey = taskId => `task:${taskId}`;
+
 // A state key absent from the previous signature is a baseline observation,
 // not a transition. An imported/historical run, a file replaced by another
 // writer, or a run removed and re-added was never observed changing while this
@@ -190,7 +195,7 @@ export function transitionChanges(previous, current) {
   const changes = [];
   for (const run of current.runs) {
     for (const node of run.nodes) {
-      const key = `${run.id}:${node.id}`;
+      const key = nodeStateKey(run.id, node.id);
       const before = previous.get(key);
       if (before === undefined || before === node.state) continue;
       if (node.state === 'completed' || node.state === 'failed' || node.state === 'running') {
@@ -200,7 +205,7 @@ export function transitionChanges(previous, current) {
   }
   for (const task of current.tasks) {
     if (task.parentTaskId) continue;
-    const key = `task:${task.id}`;
+    const key = taskStateKey(task.id);
     const before = previous.get(key);
     if (before === undefined || before === task.status) continue;
     if (task.status === 'completed' || task.status === 'failed' || task.status === 'running') {

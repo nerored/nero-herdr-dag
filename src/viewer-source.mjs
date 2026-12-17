@@ -46,10 +46,13 @@ export function createViewerSource({
       if (generation !== loadGeneration) return { kind: 'stale', loaded: false };
       const failure = readFailureEvidence(session.snapshot, error);
       lastReadError = failure.lastReadError;
-      if (failure.placeholder) session.installPlaceholder(failure.placeholder);
-      session.invalidateViewState();
+      if (failure.placeholder) {
+        session.installPlaceholder(failure.placeholder);
+      } else {
+        session.invalidateViewState();
+        requestRepaint();
+      }
       if (!silent && toast) session.addToast(toast, 'failed');
-      requestRepaint();
       return { kind, loaded: false, error };
     };
     let raw;
@@ -87,7 +90,6 @@ export function createViewerSource({
 
   function showPlaceholder(view) {
     session.installPlaceholder(failedReadPlaceholder(statePath, lastReadError, { view }));
-    session.ensureSelection();
   }
 
   function scheduleRead() {

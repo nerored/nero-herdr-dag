@@ -332,7 +332,7 @@ The optional `<state>.view.json` sidecar is version 1:
 
 `expanded` maps a JSON `[runId,nodeId]` key to a boolean for DAG node folds.
 `viewLayer` is optional and accepts `"agent"` or `"dag"`; a missing field opens
-the Agent layer. Invalid `viewLayer` values or malformed sidecars throw
+the Agent layer. Invalid `viewLayer` values or malformed sidecar JSON/schema throw
 `Invalid DAG view preferences.`; the viewer keeps running on the Agent default
 and shows a `view preferences:` toast. A legacy `graphPerspective` field is
 optional, validated as `"task"` or `"agent"`, preserved untouched when the

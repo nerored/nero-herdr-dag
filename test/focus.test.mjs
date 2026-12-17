@@ -8,8 +8,10 @@ import {
 } from '../src/view-state.mjs';
 import {
   applyFocusRequest, applyHelpScroll, createViewer, createViewerState,
-  dutyFocusForKey, focusForStructural, helpKeyAction, helpScrollForKey, transitionChanges,
+  dutyFocusForKey, focusForStructural, helpKeyAction, helpScrollForKey, nodeStateKey,
+  scrollStepFor, taskStateKey, transitionChanges,
 } from '../src/viewer.mjs';
+import { t } from '../src/i18n.mjs';
 import { GLOBAL_KEYMAP, resolveKey } from '../src/viewer-keymap.mjs';
 import { selectionScrollTarget } from '../src/viewer-selection.mjs';
 import { buildAgentScene, buildGraphOverlay } from '../src/graph-scene.mjs';
@@ -549,4 +551,69 @@ test('F-75 viewer instances never share navigation state', async () => {
   assert.equal(first.ui.help, true);
   assert.equal(second.ui.help, false);
   assert.equal(second.ui.selectedNodeId, 'm0');
+});
+
+test('transition key helpers and scrollStepFor are the single shared rules', () => {
+  assert.equal(nodeStateKey('run_old', 'build'), 'run_old:build');
+  assert.equal(taskStateKey('st_old'), 'task:st_old');
+  const previous = new Map([
+    [nodeStateKey('run_old', 'build'), 'running'],
+    [taskStateKey('st_old'), 'running'],
+  ]);
+  const changed = normalizeSnapshot({
+    version: 2, sessionId: 's', connected: true,
+    runs: [run('run_old', at(0), [node('build', 'completed')])],
+    tasks: [{ id: 'st_old', description: 'Old task', status: 'failed' }],
+  });
+  const transitions = transitionChanges(previous, changed);
+  assert.deepEqual(transitions.map(change => change.key), [
+    nodeStateKey('run_old', 'build'), taskStateKey('st_old'),
+  ]);
+
+  assert.equal(scrollStepFor('graph', { viewportH: 10 }, 5), 6);
+  assert.equal(scrollStepFor('agents', { viewportH: 4 }, 5), 2);
+  assert.equal(scrollStepFor('tasks', { viewportH: 9 }, 5), 4);
+  assert.equal(scrollStepFor('details', { viewportH: 1 }, 5), 1);
+  assert.equal(scrollStepFor('tasks', undefined, 7), 7);
+  assert.equal(scrollStepFor('graph', { viewportH: NaN }, 9), 9);
+});
+
+test('tiny frames normalize to duty for compatibility, keyboard scroll, and verbose guards', () => {
+  const session = createViewerSession({ terminalWidth: () => 70, terminalHeight: () => 18 });
+  session.ui.follow = false;
+  const snapshot = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'tiny-frame',
+    runs: [{
+      id: 'run', name: 'run', status: 'running',
+      nodes: [{ id: 'n1', label: 'n1', state: 'running', task_id: 'linked' }],
+      edges: [],
+    }],
+    tasks: [
+      { id: 'linked', description: 'Linked', status: 'running' },
+      { id: 'orphan', description: 'Orphan', status: 'running' },
+    ],
+  });
+  session.acceptSnapshot(snapshot, { silent: true });
+  const scroll = {
+    tasks: { viewportH: 2, maxScroll: 4 },
+    details: { viewportH: 10, maxScroll: 20 },
+    agentTasks: { viewportH: 2, maxScroll: 4 },
+  };
+  session.vm.frame = { layout: { layer: 'agent', layout: 'tiny' }, scroll };
+
+  const compatible = session.frameCompatibility('agent', 'duty');
+  assert.equal(compatible.layer, 'agent');
+  assert.equal(compatible.structural, 'duty');
+  assert.equal(compatible.focusScroll, scroll);
+  assert.equal(session.frameCompatibility('dag', 'duty').focusScroll, undefined);
+  assert.equal(session.frameCompatibility('agent', 'investigation').focusScroll, undefined);
+
+  session.ui.focus = 'tasks';
+  session.dispatchKeyboardScroll('j', { name: 'down' });
+  assert.equal(session.ui.selectedTaskId, 'orphan', 'tiny frame uses the duty task-selection path');
+
+  session.ui.verbose = false;
+  session.toggleVerbose();
+  assert.equal(session.ui.verbose, false);
+  assert.equal(session.ui.toasts.at(-1)?.text, t('en', 'toastDetailsWideOnly'));
 });

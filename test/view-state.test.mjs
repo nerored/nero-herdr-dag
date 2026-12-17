@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +11,9 @@ import {
   collapseTransition, completedItems, emptyViewState, expandTransition, foldedFromView, hiddenSnapshot,
   loadViewState, saveViewState, setExpanded, switcherItems, syncFoldedRun,
 } from '../src/view-state.mjs';
-import { createViewerSession } from '../src/viewer-session.mjs';
+import { createViewerSession, createViewerState } from '../src/viewer-session.mjs';
+import { applySwitcherSelection } from '../src/viewer-selection.mjs';
+import { failedReadPlaceholder } from '../src/viewer-snapshot.mjs';
 import { graphLayoutKey } from '../src/graph.mjs';
 
 const expandedKey = (runId, nodeId) => JSON.stringify([runId, nodeId]);
@@ -765,5 +768,196 @@ test('production source has no graphPerspective reads outside legacy validation'
       hit.text.startsWith('//') || hit.text.includes("hasOwn(saved, 'graphPerspective')"),
       `unexpected production read at ${hit.file}:${hit.line}: ${hit.text}`,
     );
+  }
+});
+
+test('malformed sidecar JSON throws the exact view preferences error', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'dag-view-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const stateFile = join(directory, 'session.json');
+  for (const raw of ['{not json', '', '[1,']) {
+    writeFileSync(`${stateFile}.view.json`, raw);
+    await assert.rejects(
+      () => loadViewState(stateFile, 's1'),
+      error => error.message === 'Invalid DAG view preferences.',
+      `expected exact error for malformed JSON ${JSON.stringify(raw)}`,
+    );
+  }
+});
+
+test('installPlaceholder is atomic: snapshot, reconcile, invalidation, repaint, baseline reset', async () => {
+  let repaints = 0;
+  let loads = 0;
+  const session = createViewerSession({
+    statePath: '/tmp/placeholder-seam',
+    terminalWidth: () => 120,
+    terminalHeight: () => 40,
+    requestRepaint: () => { repaints++; },
+    loadViewStateFn: async (_path, sessionId) => {
+      loads++;
+      return { version: 1, sessionId, expanded: {} };
+    },
+    saveViewStateFn: async () => {},
+  });
+  session.ui.follow = false;
+  const running = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'placeholder-session',
+    runs: [{ id: 'run', name: 'run', status: 'running', nodes: [{ id: 'n1', label: 'n1', state: 'running', task_id: 't1' }], edges: [] }],
+    tasks: [{ id: 't1', description: 'Task', status: 'running' }],
+  });
+  session.acceptSnapshot(running, { silent: true });
+  await session.syncViewState();
+  assert.equal(loads, 1);
+  session.ui.selectedNodeId = 'n1';
+  session.ui.selectedTaskId = 't1';
+  const placeholder = {
+    ...failedReadPlaceholder('/tmp/state.json', new Error('ENOENT: no such file'), { view: 'watch' }),
+    sessionId: 'placeholder-session',
+  };
+  const repaintsBefore = repaints;
+  session.installPlaceholder(placeholder);
+  assert.equal(session.snapshot, placeholder);
+  assert.equal(session.fullSnapshot, placeholder);
+  assert.equal(session.vm.snapshot, placeholder);
+  assert.equal(session.ui.selectedRunId, undefined, 'reconcile dropped the stale run subject');
+  assert.equal(session.ui.selectedNodeId, undefined, 'reconcile dropped the stale node subject');
+  assert.equal(session.ui.selectedTaskId, undefined, 'reconcile dropped the stale task subject');
+  assert.ok(repaints > repaintsBefore, 'placement requests a repaint');
+  await session.syncViewState();
+  assert.equal(loads, 2, 'placeholder installation invalidated the hydrated view state');
+
+  session.ui.toasts = [];
+  const completed = normalizeSnapshot({
+    ...running,
+    runs: [{ id: 'run', name: 'run', status: 'completed', nodes: [{ id: 'n1', label: 'n1', state: 'completed', task_id: 't1' }], edges: [] }],
+    tasks: [{ id: 't1', description: 'Task', status: 'completed' }],
+  });
+  session.acceptSnapshot(completed, { silent: false });
+  assert.deepEqual(session.ui.toasts, [], 'the post-placeholder snapshot is a fresh baseline');
+});
+
+test('fresh follow resets scroll offsets and fold scope to the fresh run', () => {
+  const session = createViewerSession({ terminalWidth: () => 120, terminalHeight: () => 40 });
+  session.ui.follow = true;
+  const oldSnapshot = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'fresh-follow',
+    runs: [{ id: 'run_old', name: 'old', status: 'running', nodes: [{ id: 'old_node', label: 'old', state: 'running' }], edges: [] }],
+    tasks: [],
+  });
+  const nextSnapshot = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'fresh-follow',
+    runs: [
+      { id: 'run_old', name: 'old', status: 'running', nodes: [{ id: 'old_node', label: 'old', state: 'running' }], edges: [] },
+      { id: 'run_new', name: 'new', status: 'running', nodes: [{ id: 'collect', label: 'collect', state: 'running' }], edges: [] },
+    ],
+    tasks: [],
+  });
+  session.acceptSnapshot(oldSnapshot, { silent: true });
+  session.ui.folded = new Set(['old_node']);
+  session.ui.foldedRunId = 'run_old';
+  session.ui.foldedByRun = new Map([['run_old', new Set(['old_node'])]]);
+  session.ui.foldedStations = new Set(['station:old']);
+  session.ui.foldedStationsRunId = 'run_old';
+  session.ui.foldedStationsByRun = new Map([['run_old', new Set(['station:old'])]]);
+  session.ui.graphScroll = 3;
+  session.ui.graphScrollTarget = 3;
+  session.ui.cellsScroll = 4;
+  session.ui.cellsScrollTarget = 4;
+  session.ui.manualScroll = true;
+
+  session.acceptSnapshot(nextSnapshot, { silent: true });
+  assert.equal(session.ui.selectedRunId, 'run_new');
+  assert.equal(session.ui.selectedNodeId, 'collect');
+  assert.equal(session.ui.graphScroll, 0);
+  assert.equal(session.ui.graphScrollTarget, 0);
+  assert.equal(session.ui.cellsScroll, 0);
+  assert.equal(session.ui.cellsScrollTarget, 0);
+  assert.equal(session.ui.manualScroll, false);
+  assert.equal(session.ui.follow, true, 'fresh follow keeps follow enabled');
+  assert.equal(session.ui.followTarget?.runId, 'run_new');
+  assert.equal(session.ui.foldedRunId, 'run_new');
+  assert.deepEqual([...session.ui.folded], []);
+  assert.deepEqual([...session.ui.foldedByRun.get('run_old')], ['old_node'], 'old run folds were parked');
+  assert.equal(session.ui.foldedStationsRunId, 'run_new');
+  assert.deepEqual([...session.ui.foldedStations], []);
+  assert.deepEqual([...session.ui.foldedStationsByRun.get('run_old')], ['station:old']);
+});
+
+test('demo sessions never persist DAG fold preferences', async () => {
+  const writes = [];
+  const session = createViewerSession({
+    statePath: '/tmp/demo-fold',
+    loadViewStateFn: async (_path, sessionId) => ({ version: 1, sessionId, expanded: {} }),
+    saveViewStateFn: async (_path, view) => { writes.push(structuredClone(view)); },
+  });
+  session.ui.follow = false;
+  session.acceptSnapshot({
+    version: 3, sessionId: 'demo-fold', mode: 'demo', connected: true,
+    runs: [{ id: 'run', name: 'run', status: 'running', nodes: [{ id: 'n1', label: 'n1', state: 'running' }], edges: [] }],
+    tasks: [],
+  }, { silent: true });
+  await session.syncViewState();
+  session.setViewLayer('dag', { persist: false });
+  session.ui.selectedNodeId = 'n1';
+  session.ui.focus = 'graph';
+  session.foldSelectedNode();
+  await session.flushPendingWrites();
+  assert.deepEqual(writes, []);
+});
+
+test('acceptSnapshot emits transition toasts through the shared state keys', () => {
+  const session = createViewerSession();
+  session.ui.follow = false;
+  const base = {
+    version: 3, mode: 'live', connected: true, sessionId: 'transition-toast',
+    runs: [{
+      id: 'run_toast', name: 'Toast run', status: 'running',
+      nodes: [{ id: 'n1', label: 'Node one', state: 'running', task_id: 't1' }],
+      edges: [],
+    }],
+    tasks: [{ id: 't1', description: 'Task one', status: 'running' }],
+  };
+  session.acceptSnapshot(normalizeSnapshot(base), { silent: true });
+  assert.deepEqual(session.ui.toasts, []);
+  const completed = normalizeSnapshot({
+    ...base,
+    runs: [{
+      id: 'run_toast', name: 'Toast run', status: 'completed',
+      nodes: [{ id: 'n1', label: 'Node one', state: 'completed', task_id: 't1' }],
+      edges: [],
+    }],
+    tasks: [{ id: 't1', description: 'Task one', status: 'completed' }],
+  });
+  session.acceptSnapshot(completed);
+  const texts = session.ui.toasts.map(toast => toast.text).join(' | ');
+  assert.match(texts, /Node one/);
+  assert.match(texts, /Task one/);
+  assert.equal(session.ui.toasts.length, 2);
+});
+
+test('switcher node selection uses the shared layer and structural focus helper', () => {
+  const snapshot = normalizeSnapshot({
+    version: 3, sessionId: 'switcher-node-focus',
+    runs: [{ id: 'run_a', status: 'running', nodes: [{ id: 'n1', label: 'n1', state: 'running' }], edges: [] }],
+    tasks: [],
+  });
+  const item = switcherItems(snapshot, null).find(entry => entry.kind === 'node' && entry.id === 'n1');
+  assert.ok(item);
+  const cases = [
+    [{ viewLayer: 'agent' }, 'duty', 'agents', undefined],
+    [{ viewLayer: 'agent' }, 'investigation', 'agents', undefined],
+    [{ viewLayer: 'dag' }, 'duty', 'cells', undefined],
+    [{ viewLayer: 'dag' }, 'investigation', 'graph', undefined],
+    [{ viewLayer: 'agent', expanded: true }, 'expanded', 'details', 'agents'],
+    [{ viewLayer: 'dag', expanded: true }, 'expanded', 'details', 'graph'],
+  ];
+  for (const [overrides, structural, focus, lastFocus] of cases) {
+    const ui = createViewerState(overrides);
+    const result = applySwitcherSelection(ui, snapshot, item, {}, { structural });
+    assert.equal(result.handled, true, `${JSON.stringify(overrides)}/${structural} handles the node`);
+    assert.equal(ui.focus, focus, `${JSON.stringify(overrides)}/${structural} focus`);
+    if (lastFocus) {
+      assert.equal(ui.lastFocus, lastFocus, `${JSON.stringify(overrides)}/${structural} lastFocus`);
+    }
   }
 });

@@ -29,7 +29,7 @@ import {
 } from './view-model.mjs';
 import { helpScrollMetrics, movementKey } from './viewer-keymap.mjs';
 import {
-  pruneHiddenSubjects, transitionChanges, viewSessionKey,
+  nodeStateKey, pruneHiddenSubjects, taskStateKey, transitionChanges, viewSessionKey,
 } from './viewer-snapshot.mjs';
 import { criticalNodeIds, focusSubgraph, nextNodeId } from './cockpit.mjs';
 
@@ -157,6 +157,18 @@ export function scrollRegionForFocus(focus, structural, scrollInfo = {}, { viewL
   return 'details';
 }
 
+// One paging rule for keyboard scrolling, wheel/scrollbar paging, and the
+// scroll metrics helpers: the graph/AGENTS workspaces move a viewportH-4 page,
+// every other painted region moves half its viewport. `fallback` is used when
+// no finite viewport is available.
+export function scrollStepFor(region, info, fallback = 1) {
+  const viewportH = info?.viewportH;
+  if (!Number.isFinite(viewportH)) return fallback;
+  return region === 'graph' || region === 'agents'
+    ? Math.max(2, viewportH - 4)
+    : Math.max(1, Math.floor(viewportH / 2));
+}
+
 // Pure key intent used by dispatchKeyboardScroll and by the regression tests.
 // Focus is translated to the existing keyboardScrollTarget vocabulary, then the
 // returned region is restored to runs/cells when those are the painted duty
@@ -167,10 +179,9 @@ export function keyboardScrollIntent(key, pressed, focus, structural, scrollInfo
   const info = scrollInfo?.[region] ?? {};
   const mappedFocus = region === 'runs' || region === 'agentTasks' ? 'tasks'
     : region === 'cells' || region === 'agents' ? 'graph' : region;
-  const viewportH = info.viewportH ?? 2;
-  const size = pageSize ?? (region === 'graph' || region === 'agents'
-    ? Math.max(2, viewportH - 4)
-    : Math.max(1, Math.floor(viewportH / 2)));
+  const size = pageSize ?? scrollStepFor(
+    region, info, region === 'graph' || region === 'agents' ? 2 : 1,
+  );
   const options = { pageSize: size, maxScroll: Math.max(0, info.maxScroll ?? 0) };
   const target = keyboardScrollTarget(key, mappedFocus, options) ??
     keyboardScrollTarget(pressed?.name, mappedFocus, options);
@@ -224,6 +235,19 @@ export function createViewerSession({
     });
   }
 
+  // One compatibility check for the painted frame: tiny is the painted alias
+  // for duty, and a frame painted for another layer/structural class cannot
+  // supply focus scroll metrics to the frame about to be drawn.
+  function frameCompatibility(layer = currentLayer(), structural = currentStructural()) {
+    const frame = vm.frame;
+    const frameLayout = frame?.layout;
+    const frameLayer = frameLayout?.layer === 'agent' ? 'agent' : 'dag';
+    const frameStructural = frameLayout?.layout === 'tiny' ? 'duty' : frameLayout?.layout;
+    const focusScroll = frame && frameLayer === layer && frameStructural === structural
+      ? frame.scroll : undefined;
+    return { layer: frameLayer, structural: frameStructural, focusScroll };
+  }
+
   function selectionFocus() {
     if (currentLayer() === 'agent') return 'agents';
     return currentStructural() === 'duty' ? 'cells' : 'graph';
@@ -264,6 +288,18 @@ export function createViewerSession({
     ]);
   }
 
+  // Preference writes share one guard, write tracker, and failure toast so
+  // fold, layer, and pre-hydration pending-layer saves cannot drift.
+  function persistViewState(mutate) {
+    const sessionKey = viewSessionKey(snapshot);
+    if (!statePath || !sessionKey || snapshot?.mode === 'demo') return false;
+    if (!viewState || viewState.sessionId !== sessionKey) return false;
+    mutate(viewState);
+    trackWrite(saveViewStateFn(statePath, viewState))
+      .catch(error => addToast(t(ui.language, 'toastViewPreferences', { error: error.message }), 'failed'));
+    return true;
+  }
+
   function runIndexById(id) {
     return snapshot?.runs.findIndex(run => run.id === id) ?? -1;
   }
@@ -284,10 +320,10 @@ export function createViewerSession({
   function stateSignature(current) {
     const map = new Map();
     for (const run of current.runs) {
-      for (const node of run.nodes) map.set(`${run.id}:${node.id}`, node.state);
+      for (const node of run.nodes) map.set(nodeStateKey(run.id, node.id), node.state);
     }
     for (const task of current.tasks) {
-      if (!task.parentTaskId) map.set(`task:${task.id}`, task.status);
+      if (!task.parentTaskId) map.set(taskStateKey(task.id), task.status);
     }
     return map;
   }
@@ -361,11 +397,7 @@ export function createViewerSession({
     const keepDutyList = structural === 'duty' && (ui.focus === 'runs' || ui.focus === 'cells')
       ? ui.focus : undefined;
     const layer = currentLayer();
-    const frameLayout = vm.frame?.layout;
-    const frameLayer = frameLayout?.layer === 'agent' ? 'agent' : 'dag';
-    const frameStructural = frameLayout?.layout === 'tiny' ? 'duty' : frameLayout?.layout;
-    const focusScroll = vm.frame && frameLayer === layer && frameStructural === structural
-      ? vm.frame.scroll : undefined;
+    const { focusScroll } = frameCompatibility(layer, structural);
     if (target.kind === 'node') {
       const index = runIndexById(target.runId);
       if (index >= 0) ui.runIndex = index;
@@ -510,8 +542,35 @@ export function createViewerSession({
     return true;
   }
 
+  // Shared agent row transitions: linked rows move the node/task subject via
+  // the common node reducer; unlinked rows keep run context with a neutral task
+  // subject. Both clear follow/followTarget and write manualScroll consistently.
+  function applyLinkedTaskRow(run, row, { manualScroll = false, focus, syncTask = true } = {}) {
+    if (row?.nodeId == null) return false;
+    if (!setNodeSubject(ui, snapshot, row.nodeId, { runId: run.id, manualScroll })) return false;
+    ui.selectedTaskId = syncTask ? (row.taskId ?? undefined) : undefined;
+    ui.selectedTaskUnlinked = false;
+    ui.runOverview = false;
+    if (focus) ui.focus = focus;
+    return true;
+  }
+
+  function applyUnlinkedTaskRow(run, row, { manualScroll = false, focus = 'tasks' } = {}) {
+    if (!row?.taskId) return false;
+    const index = snapshot.runs.indexOf(run);
+    if (index >= 0) { ui.runIndex = index; ui.selectedRunId = run.id; }
+    ui.runOverview = false;
+    ui.selectedNodeId = undefined;
+    ui.selectedTaskId = row.taskId;
+    ui.selectedTaskUnlinked = true;
+    ui.focus = focus;
+    ui.follow = false;
+    ui.followTarget = undefined;
+    ui.manualScroll = manualScroll;
+    return true;
+  }
+
   function applyAgentStationSelection(run, station, member, { manualScroll = false } = {}) {
-    const runIndex = snapshot.runs.indexOf(run);
     let selected = member;
     if (!selected || selected.nodeId == null) {
       const rows = station
@@ -528,25 +587,15 @@ export function createViewerSession({
       if (selected?.nodeId == null) {
         const row = rows[0];
         if (!row?.taskId) return false;
+        const focus = currentLayer() === 'agent' ? 'agents' : selectionFocus();
         if (row.nodeId != null) {
-          if (!applyAgentNodeSelection(run, row.nodeId, { manualScroll })) return false;
-          ui.selectedTaskId = row.taskId;
-          ui.selectedTaskUnlinked = false;
-          return true;
+          return applyLinkedTaskRow(run, row, { manualScroll, focus });
         }
-        if (runIndex >= 0) { ui.runIndex = runIndex; ui.selectedRunId = run.id; }
-        ui.runOverview = false;
-        ui.selectedNodeId = undefined;
-        ui.selectedTaskId = row.taskId;
-        ui.selectedTaskUnlinked = true;
-        ui.focus = currentLayer() === 'agent' ? 'agents' : selectionFocus();
-        ui.follow = false;
-        ui.followTarget = undefined;
-        ui.manualScroll = manualScroll;
-        return true;
+        return applyUnlinkedTaskRow(run, row, { manualScroll, focus });
       }
     }
     if (!applyAgentNodeSelection(run, selected.nodeId, { manualScroll })) return false;
+    const runIndex = snapshot.runs.indexOf(run);
     if (runIndex >= 0) { ui.runIndex = runIndex; ui.selectedRunId = run.id; }
     return true;
   }
@@ -602,58 +651,15 @@ export function createViewerSession({
     if (!row) return false;
     const taskInNav = row.taskId != null && navTasks(snapshot).some(task => task.id === row.taskId);
     const virtual = isVirtualRun(run);
-    if (virtual && row.nodeId == null) {
-      if (!row.taskId || !taskInNav) return false;
-      const index = snapshot.runs.indexOf(run);
-      if (index >= 0) { ui.runIndex = index; ui.selectedRunId = run.id; }
-      ui.runOverview = false;
-      ui.selectedNodeId = undefined;
-      ui.selectedTaskId = row.taskId;
-      ui.selectedTaskUnlinked = true;
-      ui.focus = 'tasks';
-      ui.follow = false;
-      ui.followTarget = undefined;
-      ui.manualScroll = false;
-      revealAgentTaskSelection();
-      return true;
-    }
     if (row.nodeId != null) {
-      if (virtual) {
-        if (!setNodeSubject(ui, snapshot, row.nodeId, { runId: run.id })) return false;
-        ui.selectedTaskId = row.taskId ?? undefined;
-        ui.selectedTaskUnlinked = false;
-        ui.runOverview = false;
-        ui.focus = 'tasks';
-        revealAgentTaskSelection();
-        return true;
-      }
-      if (taskInNav) {
-        if (!setNodeSubject(ui, snapshot, row.nodeId, { runId: run.id })) return false;
-        ui.selectedTaskId = row.taskId;
-        ui.selectedTaskUnlinked = false;
-        ui.runOverview = false;
-        ui.focus = 'tasks';
-        revealAgentTaskSelection();
-        return true;
-      }
-      if (!setNodeSubject(ui, snapshot, row.nodeId, { runId: run.id })) return false;
-      ui.selectedTaskId = undefined;
-      ui.selectedTaskUnlinked = false;
-      ui.runOverview = false;
-      ui.focus = 'tasks';
+      if (!applyLinkedTaskRow(run, row, {
+        focus: 'tasks', syncTask: virtual || taskInNav,
+      })) return false;
       revealAgentTaskSelection();
       return true;
     }
     if (!row.taskId || !taskInNav) return false;
-    const index = snapshot.runs.indexOf(run);
-    if (index >= 0) { ui.runIndex = index; ui.selectedRunId = run.id; }
-    ui.runOverview = false;
-    ui.selectedNodeId = undefined;
-    ui.selectedTaskId = row.taskId;
-    ui.selectedTaskUnlinked = true;
-    ui.focus = 'tasks';
-    ui.follow = false;
-    ui.followTarget = undefined;
+    if (!applyUnlinkedTaskRow(run, row, { focus: 'tasks' })) return false;
     revealAgentTaskSelection();
     return true;
   }
@@ -889,7 +895,7 @@ export function createViewerSession({
     const run = snapshot?.runs?.[ui.runIndex];
     switch (id) {
       case 'overview':
-        if (run) selectRun(vm, run.id, { overview: true, structural: currentStructural() });
+        showRunOverview();
         break;
       case 'find':
         closePalette();
@@ -899,41 +905,26 @@ export function createViewerSession({
       case 'filter-blocked':
       case 'filter-running':
       case 'filter-critical':
-        ui.graphFilter = id.slice('filter-'.length);
-        ui.graphFocus = undefined;
+        setGraphFilter(id.slice('filter-'.length));
         break;
       case 'filter-clear':
-        ui.graphFilter = 'all';
-        ui.graphFocus = undefined;
+        setGraphFilter('all');
         break;
       case 'view-task':
       case 'view-agent':
         setViewLayer(id === 'view-task' ? 'dag' : 'agent');
         break;
-      case 'focus': {
-        if (!run?.nodes?.length) break;
-        const nodeId = ui.selectedNodeId ?? run.nodes[0].id;
-        ui.selectedNodeId = nodeId;
-        ui.runOverview = false;
-        if (!isVirtualRun(run)) {
-          ui.selectedTaskId = run.nodes.find(node => node.id === nodeId)?.taskId;
-          ui.selectedTaskUnlinked = false;
-        }
-        ui.focus = selectionFocus();
-        ui.graphFocus = nodeId;
-        ui.follow = false;
+      case 'focus':
+        focusGraphNode();
         break;
-      }
       case 'scope':
-        toggleTaskScope(run);
+        toggleRunTaskScope(run);
         break;
       case 'completed':
-        ui.completedCollapsed = !ui.completedCollapsed;
-        ui.tasksScroll = 0;
-        ui.tasksScrollTarget = 0;
+        toggleCompleted();
         break;
       case 'verbose':
-        ui.verbose = !ui.verbose;
+        toggleVerbose();
         break;
       case 'tour':
         ui.tour = 1;
@@ -942,9 +933,7 @@ export function createViewerSession({
         undoCleared();
         break;
       case 'help':
-        ui.help = true;
-        ui.helpScroll = 0;
-        helpFrameDrawn = false;
+        toggleHelp();
         break;
       case 'settings':
         openSettingsMenu();
@@ -961,12 +950,7 @@ export function createViewerSession({
   function foldSelectedNode() {
     toggleFoldInView(vm, {
       persist: currentLayer() === 'dag' ? (runId, nodeId, expanded) => {
-        const sessionKey = viewSessionKey(snapshot);
-        if (statePath && viewState && sessionKey && viewState.sessionId === sessionKey) {
-          setExpanded(viewState, runId, nodeId, expanded);
-          trackWrite(saveViewStateFn(statePath, viewState))
-            .catch(error => addToast(t(ui.language, 'toastViewPreferences', { error: error.message }), 'failed'));
-        }
+        persistViewState(view => setExpanded(view, runId, nodeId, expanded));
       } : undefined,
     });
   }
@@ -1040,8 +1024,7 @@ export function createViewerSession({
 
   function pageScrollStep(region) {
     const info = region ? vm.frame?.scroll?.[region] : undefined;
-    if (info && Number.isFinite(info.viewportH)) return Math.max(2, info.viewportH - 4);
-    return Math.max(2, (graphMetrics()?.height ?? 4) - 4);
+    return scrollStepFor(region, info, Math.max(2, (graphMetrics()?.height ?? 4) - 4));
   }
 
   function scrollRegionBy(region, delta) {
@@ -1110,9 +1093,7 @@ export function createViewerSession({
   }
 
   function dispatchKeyboardScroll(key, pressed) {
-    const structural = vm.frame?.layout?.layout ?? structuralFor(terminalWidth(), {
-      expanded: ui.expanded, sidebar: sidebarEnabled(),
-    });
+    const structural = currentStructural();
     const scrollInfo = vm.frame?.scroll ?? {};
     // The duty TASKS list is a selection list, not a scroll window. Move the
     // orphan-task subject on up/down before the generic scroll fallback; when
@@ -1138,11 +1119,7 @@ export function createViewerSession({
   }
 
   function regionStep(region) {
-    const info = vm.frame?.scroll?.[region];
-    if (!info) return 1;
-    return region === 'graph' || region === 'agents'
-      ? Math.max(2, info.viewportH - 4)
-      : Math.max(1, Math.floor(info.viewportH / 2));
+    return scrollStepFor(region, vm.frame?.scroll?.[region], 1);
   }
 
   function revealAgentTaskSelection() {
@@ -1312,11 +1289,7 @@ export function createViewerSession({
       syncFoldedStationsRun(ui, runId);
       if (layerPersistPending) {
         layerPersistPending = false;
-        if (statePath && viewState.sessionId === sessionKey && snapshot?.mode !== 'demo') {
-          viewState.viewLayer = currentLayer();
-          trackWrite(saveViewStateFn(statePath, viewState))
-            .catch(error => addToast(t(ui.language, 'toastViewPreferences', { error: error.message }), 'failed'));
-        }
+        persistViewState(view => { view.viewLayer = currentLayer(); });
       }
       requestRepaint();
     } catch (error) {
@@ -1329,9 +1302,15 @@ export function createViewerSession({
   }
 
   // The source adapter computes failure placeholders; the session remains the
-  // only owner of the visible snapshot pair and the view-state binding.
+  // only owner of the visible snapshot pair and the view-state binding. One
+  // atomic transition resets stale transition baselines, reconciles the view
+  // model, invalidates hydrated preferences, and requests a repaint.
   function installPlaceholder(placeholder) {
     snapshot = fullSnapshot = placeholder;
+    previousStates = null;
+    reconcile(vm, { snapshot });
+    invalidateViewState();
+    requestRepaint();
   }
 
   function invalidateViewState() {
@@ -1440,8 +1419,7 @@ export function createViewerSession({
 
   function escape() {
     if (ui.graphFilter !== 'all' || ui.graphFocus) {
-      ui.graphFilter = 'all';
-      ui.graphFocus = undefined;
+      setGraphFilter('all');
       return;
     }
     const collapsed = collapseTransition(ui);
@@ -1449,26 +1427,21 @@ export function createViewerSession({
   }
 
   function setGraphFilter(value) {
-    ui.graphFilter = ['all', 'failed', 'blocked', 'running', 'critical'][value];
+    ui.graphFilter = typeof value === 'string'
+      ? value
+      : ['all', 'failed', 'blocked', 'running', 'critical'][value];
     ui.graphFocus = undefined;
   }
 
   function persistViewLayer(layer) {
-    const sessionKey = viewSessionKey(snapshot);
-    if (!statePath || !sessionKey || snapshot?.mode === 'demo') {
+    if (persistViewState(view => { view.viewLayer = layer; })) {
       layerPersistPending = false;
-      return;
-    }
-    if (viewState && viewState.sessionId === sessionKey) {
-      layerPersistPending = false;
-      viewState.viewLayer = layer;
-      trackWrite(saveViewStateFn(statePath, viewState))
-        .catch(error => addToast(t(ui.language, 'toastViewPreferences', { error: error.message }), 'failed'));
       return;
     }
     // Hydration has not finished (or has not started) for this session yet;
     // apply and save the user's layer once the matching view state loads.
-    layerPersistPending = true;
+    const sessionKey = viewSessionKey(snapshot);
+    layerPersistPending = Boolean(statePath && sessionKey && snapshot?.mode !== 'demo');
   }
 
   function setViewLayer(layer, { persist = true } = {}) {
@@ -1557,9 +1530,7 @@ export function createViewerSession({
   }
 
   function toggleVerbose() {
-    const structural = vm.frame?.layout?.layout ?? structuralFor(terminalWidth(), {
-      expanded: ui.expanded, sidebar: sidebarEnabled(),
-    });
+    const structural = currentStructural();
     if (!detailsVerboseAvailable(structural)) {
       addToast(t(ui.language, 'toastDetailsWideOnly'), 'warning');
       return;
@@ -1570,11 +1541,7 @@ export function createViewerSession({
 
   function focusDuty(focus) {
     const structural = currentStructural();
-    const frameLayout = vm.frame?.layout;
-    const frameLayer = frameLayout?.layer === 'agent' ? 'agent' : 'dag';
-    const frameStructural = frameLayout?.layout === 'tiny' ? 'duty' : frameLayout?.layout;
-    const focusScroll = vm.frame && frameLayer === currentLayer() && frameStructural === structural
-      ? vm.frame.scroll : undefined;
+    const { focusScroll } = frameCompatibility(currentLayer(), structural);
     applyFocus(vm, focus, structural, focusScroll ?? null);
     helpFrameDrawn = false;
   }
@@ -1586,7 +1553,7 @@ export function createViewerSession({
   // The virtual group's scope is derived by taskListLayout from its full
   // membership. Writing that derived value into ui.taskScope would let it leak
   // onto the next real run, so the shared run/all toggle leaves it untouched.
-  function toggleTaskScope(run) {
+  function toggleRunTaskScope(run) {
     if (!isVirtualRun(run)) ui.taskScope = ui.taskScope === 'run' ? 'all' : 'run';
     ui.tasksScroll = 0;
     ui.tasksScrollTarget = 0;
@@ -1600,7 +1567,7 @@ export function createViewerSession({
       openSwitcher();
       return;
     }
-    toggleTaskScope(snapshot.runs?.[ui.runIndex]);
+    toggleRunTaskScope(snapshot.runs?.[ui.runIndex]);
   }
 
   // A failed read installs a placeholder snapshot without a draw; the pointer
@@ -1650,6 +1617,7 @@ export function createViewerSession({
     graphMetrics,
     graphLayoutInfo,
     maxGraphScroll,
+    frameCompatibility,
     pageScrollStep,
     scrollRegionBy,
     scrollRegionTo,

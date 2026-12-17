@@ -2,7 +2,7 @@ import { isVirtualRun } from './model.mjs';
 import { buildGraphOverlay, fullStationRoster, graphScene, stationTaskRows } from './graph-scene.mjs';
 import { criticalNodeIds, focusSubgraph } from './cockpit.mjs';
 import { runSummary } from './run-summary.mjs';
-import { setStationFolded } from './view-state.mjs';
+import { setStationFolded, syncFoldedRun, syncFoldedStationsRun } from './view-state.mjs';
 import { smoothScroll } from './scroll.mjs';
 import {
   agentRosterAtPoint, agentTaskAtPoint, navTasks, snapshotFreshness, taskAtPoint,
@@ -10,8 +10,8 @@ import {
 import { clamp } from './text.mjs';
 import { advanceRunSelection } from './view-state.mjs';
 import {
-  ensureSelectionState, selectNode as selectNodeInRun, selectRunById, selectRunOverview,
-  selectTaskHit,
+  ensureSelectionState, resetRunSelectionScroll, selectNode as selectNodeInRun, selectRunById,
+  selectRunOverview, selectTaskHit, setNodeSubject,
 } from './viewer-selection.mjs';
 
 // The view model is the seam between snapshot/input orchestration and the
@@ -45,20 +45,23 @@ export function reconcile(vm, { snapshot = vm.snapshot, previousRunIds, hadRuns 
       followTarget: ui.followTarget,
     });
     if (advanced.fresh) {
-      ui.runIndex = advanced.index;
-      ui.selectedRunId = advanced.selectedRunId;
-      // The fresh run owns the subject now. Move the task subject with the
-      // node instead of leaving the previous task's id in the breadcrumb.
-      const freshNode = advanced.fresh.nodes.find(node => node.state === 'running') ??
-        advanced.fresh.nodes[0];
-      ui.selectedNodeId = freshNode?.id;
+      const fresh = advanced.fresh;
+      const followTarget = advanced.followTarget;
+      // The fresh run owns the subject now. Reuse the shared node-subject
+      // reducer and run scroll reset so a fresh follow matches selectRunById
+      // and never carries the previous run's GRAPH/CELLS offsets or folds.
+      const freshNode = fresh.nodes.find(node => node.state === 'running') ?? fresh.nodes[0];
+      setNodeSubject(ui, snapshot, freshNode?.id, { runId: fresh.id, syncTask: false });
+      ui.runPinned = false;
       ui.selectedTaskId = freshNode?.taskId;
       ui.selectedTaskUnlinked = Boolean(freshNode?.taskId) &&
         !navTasks(snapshot).some(task => task.id === freshNode.taskId);
-      ui.graphScroll = 0;
-      ui.graphScrollTarget = 0;
+      resetRunSelectionScroll(ui);
       ui.manualScroll = false;
-      ui.followTarget = advanced.followTarget;
+      ui.follow = true;
+      ui.followTarget = followTarget;
+      syncFoldedRun(ui, fresh.id);
+      syncFoldedStationsRun(ui, fresh.id);
     }
   }
   return vm;

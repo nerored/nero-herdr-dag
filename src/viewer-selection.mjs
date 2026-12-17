@@ -268,6 +268,15 @@ export function revealScrollOffset(offset, index, viewport, maxScroll = Infinity
 
 const viewLayerOf = ui => (ui?.viewLayer === 'dag' ? 'dag' : 'agent');
 
+// Shared by every run switch (explicit selection and fresh-follow) so a stale
+// GRAPH/CELLS offset can never stay highlighted against the new run subject.
+export function resetRunSelectionScroll(ui) {
+  ui.graphScroll = 0;
+  ui.graphScrollTarget = 0;
+  ui.cellsScroll = 0;
+  ui.cellsScrollTarget = 0;
+}
+
 // Node run selection focuses the layer-appropriate subject: the AGENTS
 // workspace in Agent layer, graph in wide DAG, cells in narrow DAG and the
 // details overlay when expanded.
@@ -302,10 +311,7 @@ export function selectRunById(ui, state, runId, scrollInfo = {}, { structural } 
     ui.selectedTaskId = node?.taskId;
     ui.selectedTaskUnlinked = false;
   }
-  ui.graphScroll = 0;
-  ui.graphScrollTarget = 0;
-  ui.cellsScroll = 0;
-  ui.cellsScrollTarget = 0;
+  resetRunSelectionScroll(ui);
   const runs = scrollInfo?.runs;
   ui.runsScroll = revealScrollOffset(ui.runsScroll ?? 0, index, runs?.viewportH ?? 0, runs?.maxScroll ?? Infinity);
   ui.runsScrollTarget = ui.runsScroll;
@@ -331,10 +337,7 @@ export function selectRunOverview(ui, state, runId, scrollInfo = {}, { structura
   ui.selectedNodeId = undefined;
   ui.selectedTaskId = undefined;
   ui.selectedTaskUnlinked = false;
-  ui.graphScroll = 0;
-  ui.graphScrollTarget = 0;
-  ui.cellsScroll = 0;
-  ui.cellsScrollTarget = 0;
+  resetRunSelectionScroll(ui);
   const runs = scrollInfo?.runs;
   ui.runsScroll = revealScrollOffset(ui.runsScroll ?? 0, index, runs?.viewportH ?? 0, runs?.maxScroll ?? Infinity);
   ui.runsScrollTarget = ui.runsScroll;
@@ -360,12 +363,10 @@ export function applySwitcherSelection(ui, state, item, scrollInfo = {}, { struc
     setNodeSubject(ui, state, node.id, { runId: run.id });
     ui.graphFilter = 'all';
     ui.graphFocus = undefined;
-    ui.graphScroll = 0;
-    ui.graphScrollTarget = 0;
-    ui.cellsScroll = 0;
-    ui.cellsScrollTarget = 0;
-    ui.focus = ui.expanded ? 'details' : 'graph';
-    if (ui.expanded) ui.lastFocus = 'graph';
+    resetRunSelectionScroll(ui);
+    const focus = runSelectionFocus(ui, structural);
+    ui.focus = focus.focus;
+    if (focus.lastFocus) ui.lastFocus = focus.lastFocus;
     return { handled: true, stale: false, linked: true };
   }
   if (item.kind !== 'task') return { handled: false, stale: true, linked: undefined };

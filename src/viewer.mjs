@@ -25,15 +25,16 @@ import { createViewerSource, loadInitialSnapshot } from './viewer-source.mjs';
 // Snapshot I/O and validation live in viewer-snapshot.mjs. The re-export keeps
 // the published viewer imports working for one release.
 export {
-  SNAPSHOT_LIMITS, ViewerSnapshotError, boundSnapshotInput, failedReadPlaceholder,
-  pruneHiddenSubjects, readFailureEvidence, readStateFile, transitionChanges, viewSessionKey,
+  SNAPSHOT_LIMITS, ViewerSnapshotError, boundSnapshotInput, failedReadPlaceholder, nodeStateKey,
+  pruneHiddenSubjects, readFailureEvidence, readStateFile, taskStateKey, transitionChanges,
+  viewSessionKey,
 } from './viewer-snapshot.mjs';
 
 // Selection reducers live in viewer-selection.mjs. Re-exporting them keeps the
 // existing viewer imports and tests working while callers move to the module.
 export {
   alignTaskSelection, applySwitcherSelection, applyTaskSelection, ensureSelectionState,
-  revealScrollOffset, selectRunById, selectRunOverview, selectTaskAtPoint,
+  resetRunSelectionScroll, revealScrollOffset, selectRunById, selectRunOverview, selectTaskAtPoint,
   selectTaskHit, selectionScrollTarget, setNodeSubject,
 } from './viewer-selection.mjs';
 
@@ -58,6 +59,7 @@ export {
 // module. Re-exporting them keeps existing viewer imports working.
 export {
   createViewerState, detailsVerboseAvailable, keyboardScrollIntent, scrollRegionForFocus,
+  scrollStepFor,
 } from './viewer-session.mjs';
 
 // Footer chrome dispatch moved with input; re-exporting keeps existing viewer
@@ -391,11 +393,7 @@ export async function createViewer(options = {}, deps = {}) {
       const viewLayer = ui.viewLayer === 'dag' ? 'dag' : 'agent';
       // A frame painted for the other layer has the opposite region buckets
       // empty, so it cannot say whether this layer's regions are painted.
-      const frameLayout = vm.frame?.layout;
-      const frameLayer = frameLayout?.layer === 'agent' ? 'agent' : 'dag';
-      const frameStructural = frameLayout?.layout === 'tiny' ? 'duty' : frameLayout?.layout;
-      const focusScroll = vm.frame && frameLayer === viewLayer && frameStructural === structural
-        ? vm.frame.scroll : undefined;
+      const { focusScroll } = session.frameCompatibility(viewLayer, structural);
       // N3: duty has no graph/task pane, so a graph/tasks focus inherited from a
       // wide frame lands on the duty body. Explicit runs/cells focus survives.
       applyFocus(vm, ui.focus, structural, focusScroll ?? null);

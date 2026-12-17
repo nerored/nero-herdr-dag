@@ -18,7 +18,13 @@ function emptyViewState(sessionId) {
 export { emptyViewState };
 
 export async function loadViewState(stateFile, sessionId) {
-  const saved = await readJson(`${stateFile}.view.json`);
+  let saved;
+  try {
+    saved = await readJson(`${stateFile}.view.json`);
+  } catch (error) {
+    if (error instanceof SyntaxError) throw new Error('Invalid DAG view preferences.');
+    throw error;
+  }
   if (!saved) return emptyViewState(sessionId);
   if (saved.version !== 1 || !saved.expanded || typeof saved.expanded !== 'object' ||
       Array.isArray(saved.expanded) || Object.values(saved.expanded).some(value => typeof value !== 'boolean')) {

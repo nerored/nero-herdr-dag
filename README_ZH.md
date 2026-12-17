@@ -158,7 +158,7 @@ viewer 提供两个整帧图层，共享同一套规范 run、节点/任务身�
 }
 ```
 
-`expanded` 把 JSON `[runId,nodeId]` 键映射为布尔值，用于 DAG 节点折叠。`viewLayer` 为可选字段，取值 `"agent"` 或 `"dag"`；缺失时打开 Agent 层。非法 `viewLayer` 或格式错误的 sidecar 会抛出 `Invalid DAG view preferences.`，viewer 继续以 Agent 默认层运行并显示 `视图偏好：` 提示。旧字段 `graphPerspective` 为可选，取值只能是 `"task"` 或 `"agent"`，重写 sidecar 时原样保留，viewer 忽略该字段。其他 session id 的 sidecar 会按空状态加载。有真实状态路径的交互式 viewer 通过受跟踪的原子 sidecar 写入保存 `viewLayer`（包括 hydration 前的切换：在匹配的会话状态加载后补写）；写入失败会显示提示。demo 模式、没有 `--state` 的会话、尚未完成 hydration 以及 `--once` 从不写入 sidecar，`--once` 也不会在文件缺失时创建它。工作站折叠仅当前会话有效；DAG 节点折叠和 `viewLayer` 是唯二持久化的视图偏好。没有新增 CLI 参数、配置开关、依赖，也没有修改生产者或快照格式。
+`expanded` 把 JSON `[runId,nodeId]` 键映射为布尔值，用于 DAG 节点折叠。`viewLayer` 为可选字段，取值 `"agent"` 或 `"dag"`；缺失时打开 Agent 层。非法 `viewLayer` 或格式错误的 sidecar JSON/schema 会抛出 `Invalid DAG view preferences.`，viewer 继续以 Agent 默认层运行并显示 `视图偏好：` 提示。旧字段 `graphPerspective` 为可选，取值只能是 `"task"` 或 `"agent"`，重写 sidecar 时原样保留，viewer 忽略该字段。其他 session id 的 sidecar 会按空状态加载。有真实状态路径的交互式 viewer 通过受跟踪的原子 sidecar 写入保存 `viewLayer`（包括 hydration 前的切换：在匹配的会话状态加载后补写）；写入失败会显示提示。demo 模式、没有 `--state` 的会话、尚未完成 hydration 以及 `--once` 从不写入 sidecar，`--once` 也不会在文件缺失时创建它。工作站折叠仅当前会话有效；DAG 节点折叠和 `viewLayer` 是唯二持久化的视图偏好。没有新增 CLI 参数、配置开关、依赖，也没有修改生产者或快照格式。
 
 ## 从 npm 安装
 

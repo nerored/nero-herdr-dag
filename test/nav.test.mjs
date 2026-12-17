@@ -915,3 +915,29 @@ test('the tour advances through every source step and Esc closes it', async () =
   viewer.draw();
   assert.ok(!viewer.lastRender.hitboxes.tourPanel);
 });
+
+test('palette focus and verbose dispatch through the key-handler guards', async () => {
+  const viewer = await commandViewer();
+  viewer.ui.selectedNodeId = 'a';
+  viewer.ui.selectedTaskId = 'st_a';
+  viewer.ui.graphFocus = 'a';
+  runPaletteCommand(viewer, 'focus');
+  assert.equal(viewer.ui.graphFocus, undefined, 'palette focus toggles off an active graph focus');
+  assert.equal(viewer.ui.focus, 'graph');
+
+  viewer.ui.selectedNodeId = 'a';
+  viewer.ui.follow = true;
+  viewer.ui.followTarget = { kind: 'node', runId: 'run', nodeId: 'a', taskId: 'st_a' };
+  runPaletteCommand(viewer, 'focus');
+  assert.equal(viewer.ui.graphFocus, 'a');
+  assert.equal(viewer.ui.followTarget, undefined, 'palette focus clears followTarget like z');
+  assert.equal(viewer.ui.follow, false);
+
+  const narrow = await makeViewer({ columns: 70, rows: 24 });
+  narrow.acceptSnapshot(commandSnapshot(), { silent: true });
+  narrow.draw();
+  assert.equal(narrow.ui.verbose, false);
+  runPaletteCommand(narrow, 'verbose');
+  assert.equal(narrow.ui.verbose, false, 'duty layout rejects verbose from the palette');
+  assert.equal(narrow.ui.toasts.at(-1)?.text, t('en', 'toastDetailsWideOnly'));
+});

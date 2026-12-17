@@ -813,7 +813,7 @@ test('.view.json viewLayer round-trips through --once --state and PTY, defaults 
   assert.equal(invalidJson.stderr, '');
   assert.match(invalidJson.output, /AGENTS/);
   assert.match(invalidJson.output, /AGENT TASKS/);
-  assert.match(invalidJson.output, /view preferences:/);
+  assert.match(invalidJson.output, /view preferences: Invalid DAG view preferences\./);
 
   // Real PTY: w persists dag into the sidecar, --once reads it back, removal returns to Agent.
   removeSidecar(statePath);
