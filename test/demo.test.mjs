@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DemoEngine } from '../src/demo.mjs';
+import { DemoEngine, withModelNarrative } from '../src/demo.mjs';
 import { normalizeSnapshot, standaloneTasks } from '../src/model.mjs';
+import { segments } from '../src/text.mjs';
 
 const origin = 1_000_000;
 const engine = new DemoEngine({ now: origin, startOffset: 0 });
@@ -18,7 +19,11 @@ test('demo is deterministic for a fixed time and exposes four runs and detailed 
     'run_integration', 'run_goldbach', 'run_audit', 'run_docs',
   ]);
   assert.equal(run(snapshot).nodes.length, 9);
-  assert.ok(snapshot.tasks.length >= 40);
+  assert.equal(snapshot.tasks.length, 43);
+  const goldbachTasks = snapshot.tasks.filter(task => task.id.startsWith('st_gb_'));
+  assert.equal(goldbachTasks.length, 21);
+  assert.equal(goldbachTasks.reduce((count, task) => count + (task.children?.length ?? 0), 0), 25);
+  assert.equal(standaloneTasks(snapshot).length, 10);
   assert.ok(snapshot.tasks.every(task => !('spawn_spec' in task) && !('output' in task)));
 });
 
@@ -106,6 +111,47 @@ test('static runs show completed and failed evidence and child tasks', () => {
   const api = snapshot.tasks.find(task => task.id === 'st_api');
   assert.ok(api.children.length >= 1);
   assert.ok(api.children.some(child => child.id === 'st_api_lint'));
+});
+
+test('completed and running children derive from the same branch table', () => {
+  const phases = { api: [20_000, 72_000], tests: [72_000, 90_000], docs: [90_000, 100_000] };
+  for (const [id, [partialPhase, completedPhase]] of Object.entries(phases)) {
+    const partial = at(partialPhase).tasks.find(task => task.id === `st_${id}`);
+    const completed = at(completedPhase).tasks.find(task => task.id === `st_${id}`);
+    const metadata = children => children.map(({ id, description, agent, model }) => ({
+      id, description, agent, model,
+    }));
+    assert.deepEqual(metadata(partial.children), metadata(completed.children), id);
+    assert.ok(completed.children.every(child => child.status === 'completed' && child.percent === 100), id);
+    assert.ok(partial.children.some(child => child.status !== 'completed'), id);
+  }
+});
+
+test('demo model narratives truncate on grapheme boundaries', () => {
+  const cluster = '👍🏽';
+  const task = {
+    id: 'st_unicode', description: '完成报告', status: 'completed',
+    logs: [cluster.repeat(200)],
+  };
+  const narrated = withModelNarrative(task);
+  for (const field of ['thinking', 'reply']) {
+    const value = narrated[field];
+    assert.ok(value.length <= 600, `${field} length ${value.length}`);
+    assert.equal(value.toWellFormed(), value, `${field} must stay well-formed`);
+    assert.equal(segments(value).at(-1), cluster, `${field} must end on a whole grapheme`);
+    assert.ok(!value.includes('\uFFFD'), `${field} must not contain replacement characters`);
+  }
+});
+
+test('run nodes do not receive task economics', () => {
+  const raw = engine.snapshot(origin + 20_000);
+  const economics = ['costUsd', 'costStatus', 'cacheReadTokens', 'cacheWriteTokens', 'totalTokens'];
+  for (const candidate of raw.runs) {
+    for (const item of candidate.nodes) {
+      for (const field of economics) assert.ok(!(field in item), `${candidate.id}/${item.id} has ${field}`);
+    }
+  }
+  assert.ok(raw.tasks.some(task => task.costUsd !== undefined));
 });
 
 test('the active run completes exactly when its last node completes', () => {

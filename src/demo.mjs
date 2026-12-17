@@ -1,4 +1,4 @@
-import { clean } from './text.mjs';
+import { clean, graphemeSlice } from './text.mjs';
 
 export const CYCLE_MS = 160_000;
 
@@ -124,34 +124,42 @@ function childStatus(percent, threshold, completedAtThreshold) {
   return 'pending';
 }
 
+// One table owns each parent's children; the completed branch derives from the
+// same rows as the running branch so status and metadata cannot drift apart.
+const CHILDREN = {
+  api: [
+    { id: 'st_api_lint', description: 'lint changed files', agent: 'forge', model: 'acme/atlas-code', threshold: 25, completeAt: 35, from: 0 },
+    { id: 'st_api_types', description: 'typecheck api', agent: 'forge', model: 'acme/atlas-code', threshold: 50, completeAt: 65, from: 25 },
+    { id: 'st_api_tests', description: 'handler tests', agent: 'probe', model: 'acme/orion-reasoner', threshold: 70, completeAt: 90, from: 65 },
+  ],
+  tests: [
+    { id: 'st_tests_unit', description: 'unit suite', agent: 'probe', model: 'acme/orion-reasoner', threshold: 20, completeAt: 70 },
+    { id: 'st_tests_cov', description: 'coverage report', agent: 'probe', model: 'acme/orion-reasoner', threshold: 60, completeAt: 95 },
+  ],
+  docs: [
+    { id: 'st_docs_spell', description: 'spellcheck docs', agent: 'scribe', model: 'acme/quill-1', threshold: 40, completeAt: 80 },
+  ],
+};
+
 function childrenFor(id, percent, state) {
-  if (state === 'completed') {
-    if (id === 'api') return [
-      { id: 'st_api_lint', description: 'lint changed files', status: 'completed', percent: 100, agent: 'forge', model: 'acme/atlas-code' },
-      { id: 'st_api_types', description: 'typecheck api', status: 'completed', percent: 100, agent: 'forge', model: 'acme/atlas-code' },
-      { id: 'st_api_tests', description: 'handler tests', status: 'completed', percent: 100, agent: 'probe', model: 'acme/orion-reasoner' },
-    ];
-    if (id === 'tests') return [
-      { id: 'st_tests_unit', description: 'unit suite', status: 'completed', percent: 100, agent: 'probe', model: 'acme/orion-reasoner' },
-      { id: 'st_tests_cov', description: 'coverage report', status: 'completed', percent: 100, agent: 'probe', model: 'acme/orion-reasoner' },
-    ];
-    if (id === 'docs') return [
-      { id: 'st_docs_spell', description: 'spellcheck docs', status: 'completed', percent: 100, agent: 'scribe', model: 'acme/quill-1' },
-    ];
-  }
-  if (id === 'api') return [
-    { id: 'st_api_lint', description: 'lint changed files', status: childStatus(percent, 25, 35), percent: percent >= 35 ? 100 : percent, agent: 'forge', model: 'acme/atlas-code' },
-    { id: 'st_api_types', description: 'typecheck api', status: childStatus(percent, 50, 65), percent: percent >= 65 ? 100 : Math.max(0, percent - 25), agent: 'forge', model: 'acme/atlas-code' },
-    { id: 'st_api_tests', description: 'handler tests', status: childStatus(percent, 70, 90), percent: percent >= 90 ? 100 : Math.max(0, percent - 65), agent: 'probe', model: 'acme/orion-reasoner' },
-  ];
-  if (id === 'tests') return [
-    { id: 'st_tests_unit', description: 'unit suite', status: childStatus(percent, 20, 70), percent, agent: 'probe', model: 'acme/orion-reasoner' },
-    { id: 'st_tests_cov', description: 'coverage report', status: childStatus(percent, 60, 95), percent, agent: 'probe', model: 'acme/orion-reasoner' },
-  ];
-  if (id === 'docs') return [
-    { id: 'st_docs_spell', description: 'spellcheck docs', status: childStatus(percent, 40, 80), percent, agent: 'scribe', model: 'acme/quill-1' },
-  ];
-  return undefined;
+  const specs = CHILDREN[id];
+  if (!specs) return undefined;
+  return specs.map(spec => {
+    if (state === 'completed') {
+      return {
+        id: spec.id, description: spec.description, status: 'completed', percent: 100,
+        agent: spec.agent, model: spec.model,
+      };
+    }
+    const childPercent = spec.from === undefined
+      ? percent
+      : percent >= spec.completeAt ? 100 : Math.max(0, percent - spec.from);
+    return {
+      id: spec.id, description: spec.description,
+      status: childStatus(percent, spec.threshold, spec.completeAt), percent: childPercent,
+      agent: spec.agent, model: spec.model,
+    };
+  });
 }
 
 function activityFor(spec, percent, state, now, startAt) {
@@ -620,20 +628,20 @@ function withEconomics(task) {
   };
 }
 
-function withModelNarrative(task) {
+export function withModelNarrative(task) {
   if (task.thinking || task.reply) return task;
   const first = task.logs?.[0] ?? task.progress ?? task.description;
   const last = task.logs?.at(-1) ?? task.progress ?? task.description;
-  const thinking = clean(`Plan: ${task.description}. ${first}`).slice(0, 600);
+  const thinking = graphemeSlice(clean(`Plan: ${task.description}. ${first}`), 600);
   let reply;
   if (task.status === 'failed' || task.status === 'error') {
-    reply = clean(`Blocked on ${task.description}. ${task.error ?? last}`).slice(0, 600);
+    reply = graphemeSlice(clean(`Blocked on ${task.description}. ${task.error ?? last}`), 600);
   } else if (task.status === 'completed') {
-    reply = clean(`Finished ${task.description}. ${last}`).slice(0, 600);
+    reply = graphemeSlice(clean(`Finished ${task.description}. ${last}`), 600);
   } else if (task.status === 'running') {
-    reply = clean(`Working on ${task.description}. ${last}`).slice(0, 600);
+    reply = graphemeSlice(clean(`Working on ${task.description}. ${last}`), 600);
   } else {
-    reply = clean(`Waiting on ${task.description}. ${last}`).slice(0, 600);
+    reply = graphemeSlice(clean(`Waiting on ${task.description}. ${last}`), 600);
   }
   return { ...task, thinking, reply };
 }
@@ -658,7 +666,7 @@ export class DemoEngine {
 
   snapshot(now = Date.now()) {
     const { phase, cycleStart, cycle } = this.phase(now);
-    const active = activeRun(now, cycleStart, phase, cycle);
+    const active = activeRun(now, cycleStart, phase);
     const staticRuns = demoStaticRuns(now);
     return {
       version: 3,
@@ -674,8 +682,7 @@ export class DemoEngine {
         demo: { cycle, phase, cycleMs: this.cycleMs },
       },
       demo: { cycle, phase, cycleMs: this.cycleMs },
-      runs: [active.run, ...staticRuns.map(item => item.run)]
-        .map(run => ({ ...run, nodes: run.nodes.map(withEconomics) })),
+      runs: [active.run, ...staticRuns.map(item => item.run)],
       tasks: [...active.tasks, ...staticRuns.flatMap(item => item.tasks), ...standaloneTasks(now, phase)]
         .map(withModelNarrative)
         .map(withEconomics),
