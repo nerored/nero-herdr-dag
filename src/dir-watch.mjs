@@ -13,6 +13,7 @@ import { dirname, relative } from 'node:path';
 export class DirectoryWatcher {
   constructor({
     target, onChange, onError, retryBaseMs = 500, retryMaxMs = 30_000, maxAncestorDepth = 8,
+    watchFn = watch, filenameFilter,
   }) {
     this.target = target;
     this.onChange = onChange;
@@ -20,6 +21,8 @@ export class DirectoryWatcher {
     this.retryBaseMs = retryBaseMs;
     this.retryMaxMs = retryMaxMs;
     this.maxAncestorDepth = maxAncestorDepth;
+    this.watchFn = watchFn;
+    this.filenameFilter = filenameFilter;
     this.watcher = undefined;
     this.watchedDirectory = undefined;
     this.retryTimer = undefined;
@@ -54,12 +57,20 @@ export class DirectoryWatcher {
     if (this.watchedDirectory === directory) return;
     this.closeWatcher();
     // While watching an ancestor, ignore siblings: only the path component
-    // that leads to the target can mean the watch can be narrowed.
+    // that leads to the target can mean the watch can be narrowed. Once the
+    // directory itself is watched, an optional filenameFilter narrows events
+    // to one file.
     const next = relative(directory, this.target).split(/[\\/]/)[0];
+    const matches = filename => {
+      if (!filename) return true;
+      const name = String(filename);
+      if (next) return name === next;
+      return !this.filenameFilter || this.filenameFilter(name);
+    };
     let watcher;
     try {
-      watcher = watch(directory, { persistent: false }, (_event, filename) => {
-        if (this.closed || (next && filename && String(filename) !== next)) return;
+      watcher = this.watchFn(directory, { persistent: false }, (_event, filename) => {
+        if (this.closed || !matches(filename)) return;
         try {
           this.arm();
           this.onChange();
@@ -68,13 +79,13 @@ export class DirectoryWatcher {
         }
       });
     } catch (error) {
-      this.fail(error);
+      this.fail(error, 'unavailable');
       return;
     }
     watcher.on('error', error => {
       if (this.watcher !== watcher) return;
       this.closeWatcher();
-      this.fail(error);
+      this.fail(error, 'error');
     });
     this.watcher = watcher;
     this.watchedDirectory = directory;
@@ -83,11 +94,11 @@ export class DirectoryWatcher {
     this.arm();
   }
 
-  fail(error) {
+  fail(error, phase = 'error') {
     if (this.closed) return;
     // A throwing notification must not cancel the retry and leave the watch
     // dead for the rest of the session.
-    try { this.onError(error); }
+    try { this.onError(error, phase); }
     finally { this.scheduleRetry(); }
   }
 

@@ -139,6 +139,7 @@ export function createViewerRuntime({
   source,
   draw = () => {},
   stdout = process.stdout,
+  stdin = process.stdin,
   interactive = false,
   demoMode = false,
   fps = 60,
@@ -159,21 +160,54 @@ export function createViewerRuntime({
   let started = false;
   let fatalHandler;
   let ignoreKeysUntil = 0;
+  let stdinStarted = false;
+  let decoderSymbols = [];
+  let fatalReported = false;
+  const interactiveListeners = [];
+
+  function reportFatal(error) {
+    if (fatalReported) return;
+    fatalReported = true;
+    process.stderr.write(`dag-studio: fatal: ${error?.stack ?? error}\n`);
+  }
 
   function restoreTerminal() {
     if (!(interactive || stdout.isTTY)) return;
-    process.stdin.setRawMode?.(false);
+    stdin.setRawMode?.(false);
     stdout.write(terminalRestoreSequence());
   }
 
   function enterTerminal() {
     stdout.write(`\x1b[?1049h\x1b[?25l${mouseTrackingSequence(ui.mouseCapture !== false)}`);
-    process.stdin.setRawMode?.(true);
+    stdin.setRawMode?.(true);
+  }
+
+  function listen(emitter, event, handler) {
+    emitter.on(event, handler);
+    interactiveListeners.push([emitter, event, handler]);
+  }
+
+  function detachInteractive() {
+    for (const [emitter, event, handler] of interactiveListeners) {
+      emitter.removeListener(event, handler);
+    }
+    interactiveListeners.length = 0;
+    // readline marks the stream with decoder symbols and may attach an
+    // internal data listener when keypress listeners appear. Remove both so a
+    // repeated runtime on the same stdin starts clean.
+    for (const symbol of decoderSymbols) {
+      try { delete stdin[symbol]; } catch { /* non-configurable host stream */ }
+    }
+    decoderSymbols = [];
+    if (stdinStarted) {
+      stdin.pause?.();
+      stdinStarted = false;
+    }
   }
 
   function requestFrame() {
     clearTimeout(frameTimer);
-    if (closing) return;
+    if (closing || pagerActive) return;
     // The next tick draws after the current state change; tickFrame then picks
     // the adaptive interval for the following frame.
     frameDeadline = Date.now();
@@ -182,7 +216,7 @@ export function createViewerRuntime({
 
   function scheduleFrame() {
     clearTimeout(frameTimer);
-    if (closing) return;
+    if (closing || pagerActive) return;
     const delayMs = frameDelay();
     frameDeadline = Date.now() + delayMs;
     frameTimer = setTimeout(tickFrame, delayMs);
@@ -195,11 +229,7 @@ export function createViewerRuntime({
   }
 
   function tickFrame() {
-    if (closing) return;
-    if (pagerActive) {
-      frameTimer = setTimeout(tickFrame, frameDelay());
-      return;
-    }
+    if (closing || pagerActive) return;
     // Re-anchor a stale deadline so a long stall replays at most one frame
     // instead of one frame per missed interval.
     const now = Date.now();
@@ -211,7 +241,7 @@ export function createViewerRuntime({
 
   function setMouseCapture(enabled) {
     if (!session.applyMouseCapture(enabled)) return;
-    if (interactive || process.stdout.isTTY) process.stdout.write(mouseTrackingSequence(enabled));
+    if (interactive || stdout.isTTY) stdout.write(mouseTrackingSequence(enabled));
     void draw();
   }
 
@@ -228,7 +258,8 @@ export function createViewerRuntime({
   }
 
   // The pager runs asynchronously so signal handlers and terminal restore stay
-  // live while it owns the screen. The frame loop is suspended until it exits.
+  // live while it owns the screen. Frame timer scheduling is suspended until
+  // it exits.
   async function openRecordInPager(path) {
     const pager = pagerCommandFn(process.env);
     if (!pager) {
@@ -236,6 +267,7 @@ export function createViewerRuntime({
       return;
     }
     let prepared;
+    let leftTerminal = false;
     pagerActive = true;
     clearTimeout(frameTimer);
     try {
@@ -245,6 +277,7 @@ export function createViewerRuntime({
         return;
       }
       restoreTerminal();
+      leftTerminal = true;
       const child = spawnFn(pager.command, [...pager.args, prepared.path], {
         stdio: 'inherit',
         env: process.env,
@@ -267,8 +300,10 @@ export function createViewerRuntime({
       if (prepared) await rm(prepared.dir, { recursive: true, force: true }).catch(() => {});
       pagerActive = false;
       if (!closing && interactive) {
-        enterTerminal();
-        ignoreKeysUntil = Date.now() + 300;
+        if (leftTerminal) {
+          enterTerminal();
+          ignoreKeysUntil = Date.now() + 300;
+        }
         session.invalidateHelpFrame();
         requestFrame();
       }
@@ -284,14 +319,17 @@ export function createViewerRuntime({
     try { child.kill('SIGKILL'); } catch { /* already gone */ }
   }
 
-  async function close({ closePane = false, code = 0 } = {}) {
+  function detachFatalHandler() {
+    if (!fatalHandler) return;
+    process.removeListener('uncaughtException', fatalHandler);
+    process.removeListener('unhandledRejection', fatalHandler);
+    fatalHandler = undefined;
+  }
+
+  async function teardown({ closePane = false, code = 0, fatalError } = {}) {
     if (closing) return;
     closing = true;
-    if (fatalHandler) {
-      process.removeListener('uncaughtException', fatalHandler);
-      process.removeListener('unhandledRejection', fatalHandler);
-      fatalHandler = undefined;
-    }
+    detachFatalHandler();
     await closeViewer({
       timers: () => {
         clearTimeout(frameTimer);
@@ -300,7 +338,10 @@ export function createViewerRuntime({
       watcher: () => source?.closeWatcher(),
       pager: () => teardownPager(),
       pendingWrites: () => session.flushPendingWrites(),
-      terminal: () => restoreTerminal(),
+      terminal: () => {
+        detachInteractive();
+        restoreTerminal();
+      },
       closePane: async () => {
         if (!closePane || !closePaneId) return;
         try {
@@ -309,8 +350,15 @@ export function createViewerRuntime({
           process.stderr.write(`dag-studio: cannot close pane: ${error.message}\n`);
         }
       },
-      exit: () => exitFn(code),
+      exit: () => {
+        if (fatalError !== undefined) reportFatal(fatalError);
+        return exitFn(code);
+      },
     });
+  }
+
+  function close(options = {}) {
+    return teardown(options);
   }
 
   // The interactive bootstrap is the only place stdin/stdout/signals are
@@ -318,38 +366,58 @@ export function createViewerRuntime({
   // performs the exact HEAD wiring and returns after the first frame is due.
   function startInteractive(input) {
     fatalHandler = error => {
-      closing = true;
-      restoreTerminal();
-      process.stderr.write(`dag-studio: fatal: ${error?.stack ?? error}\n`);
-      exitFn(1);
+      if (closing) return;
+      void teardown({ code: 1, fatalError: error }).catch(() => {
+        detachInteractive();
+        try { restoreTerminal(); } catch { /* already restored */ }
+        reportFatal(error);
+        exitFn(1);
+      });
     };
     process.once('uncaughtException', fatalHandler);
     process.once('unhandledRejection', fatalHandler);
     try {
       enterTerminal();
-      process.stdin.resume();
+      stdin.resume();
+      stdinStarted = true;
       // Keep stdin in Buffer mode: raw X10 mouse payload bytes must reach
       // onRawInput unchanged. emitKeypressEvents decodes its own UTF-8 copy
       // for the key handler.
-      process.stdin.on('data', input.onRawInput);
+      const previousDataListeners = new Set(
+        typeof stdin.rawListeners === 'function' ? stdin.rawListeners('data') : [],
+      );
+      const previousSymbols = new Set(Object.getOwnPropertySymbols(stdin));
+      listen(stdin, 'data', input.onRawInput);
       // readline otherwise waits 500ms for a possible escape sequence before
       // emitting a lone Esc, which makes modal dismissal feel unresponsive.
-      emitKeypressEvents(process.stdin, { escapeCodeTimeout: 30 });
-      process.stdin.on('keypress', (text, pressed) => {
+      emitKeypressEvents(stdin, { escapeCodeTimeout: 30 });
+      listen(stdin, 'keypress', (text, pressed) => {
         input.handleKey(text, pressed);
         requestFrame();
       });
-      process.stdout.on('resize', () => {
+      if (typeof stdin.rawListeners === 'function') {
+        for (const listener of stdin.rawListeners('data')) {
+          if (listener === input.onRawInput || previousDataListeners.has(listener)) continue;
+          interactiveListeners.push([stdin, 'data', listener]);
+        }
+      }
+      for (const symbol of Object.getOwnPropertySymbols(stdin)) {
+        if (!previousSymbols.has(symbol)) decoderSymbols.push(symbol);
+      }
+      listen(stdout, 'resize', () => {
         session.invalidateHelpFrame();
         requestFrame();
       });
-      process.on('SIGTERM', () => { void close(); });
-      process.on('SIGINT', () => { void close(); });
-      process.on('SIGHUP', () => { void close(); });
+      const onSignal = () => { void close(); };
+      listen(process, 'SIGTERM', onSignal);
+      listen(process, 'SIGINT', onSignal);
+      listen(process, 'SIGHUP', onSignal);
       draw();
       scheduleFrame();
       started = true;
     } catch (error) {
+      detachFatalHandler();
+      detachInteractive();
       restoreTerminal();
       throw error;
     }

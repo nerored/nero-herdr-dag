@@ -308,6 +308,7 @@ export async function createViewer(options = {}, deps = {}) {
     source,
     draw: () => draw(),
     stdout,
+    stdin,
     interactive,
     demoMode,
     fps,

@@ -1,12 +1,13 @@
 import { watch } from 'node:fs';
 import { basename, dirname } from 'node:path';
+import { DirectoryWatcher } from './dir-watch.mjs';
 import { t } from './i18n.mjs';
 import {
   boundSnapshotInput, failedReadPlaceholder, readFailureEvidence, readStateFile, ViewerSnapshotError,
 } from './viewer-snapshot.mjs';
 
-// Bounded exponential watch retry. A dead watch (directory removed, EMFILE,
-// ENOSPC) is re-established instead of leaving the frame frozen forever.
+// Compatible wrapper for the shared DirectoryWatcher backoff schedule: retry
+// attempt 0 waits base, attempt 1 waits 2 * base, capped at max.
 export function watchRetryDelay(attempt, { base = 1_000, max = 30_000 } = {}) {
   return Math.min(max, base * 2 ** Math.max(0, attempt));
 }
@@ -34,26 +35,29 @@ export function createViewerSource({
   const ui = session.ui;
   let watcher;
   let watchTimer;
-  let watchRetryTimer;
-  let watchAttempt = 0;
+  let watchWarned = false;
   let lastReadError;
   let loadGeneration = 0;
   let closed = false;
 
   async function loadState(silent = false) {
     const generation = ++loadGeneration;
-    let raw;
-    try {
-      raw = await readStateFileFn(statePath);
-    } catch (error) {
+    const fail = (kind, error, toast) => {
       if (generation !== loadGeneration) return { kind: 'stale', loaded: false };
       const failure = readFailureEvidence(session.snapshot, error);
       lastReadError = failure.lastReadError;
       if (failure.placeholder) session.installPlaceholder(failure.placeholder);
       session.invalidateViewState();
-      if (!silent) session.addToast(t(ui.language, 'toastSnapshotError', { error: error.message }), 'failed');
+      if (!silent && toast) session.addToast(toast, 'failed');
       requestRepaint();
-      return { kind: 'unreadable', loaded: false, error };
+      return { kind, loaded: false, error };
+    };
+    let raw;
+    try {
+      raw = await readStateFileFn(statePath);
+    } catch (error) {
+      return fail('unreadable', error,
+        t(ui.language, 'toastSnapshotError', { error: error.message }));
     }
     if (generation !== loadGeneration) return { kind: 'stale', loaded: false };
 
@@ -62,15 +66,8 @@ export function createViewerSource({
       bounded = boundSnapshotInput(raw);
     } catch (error) {
       if (!(error instanceof ViewerSnapshotError)) throw error;
-      if (generation !== loadGeneration) return { kind: 'stale', loaded: false };
       const invalid = new ViewerSnapshotError(`invalid snapshot: ${error.message}`);
-      const failure = readFailureEvidence(session.snapshot, invalid);
-      lastReadError = failure.lastReadError;
-      if (failure.placeholder) session.installPlaceholder(failure.placeholder);
-      session.invalidateViewState();
-      if (!silent) session.addToast(t(ui.language, 'toastInvalidSnapshot'), 'failed');
-      requestRepaint();
-      return { kind: 'invalid', loaded: false, error: invalid };
+      return fail('invalid', invalid, t(ui.language, 'toastInvalidSnapshot'));
     }
     if (generation !== loadGeneration) return { kind: 'stale', loaded: false };
 
@@ -80,12 +77,7 @@ export function createViewerSource({
     if (generation !== loadGeneration) return { kind: 'stale', loaded: false };
     if (!loaded) {
       const invalid = new ViewerSnapshotError('snapshot failed schema validation');
-      const failure = readFailureEvidence(session.snapshot, invalid);
-      lastReadError = failure.lastReadError;
-      if (failure.placeholder) session.installPlaceholder(failure.placeholder);
-      session.invalidateViewState();
-      requestRepaint();
-      return { kind: 'invalid', loaded: false, error: invalid };
+      return fail('invalid', invalid);
     }
     lastReadError = undefined;
     await session.syncViewState(() => generation === loadGeneration);
@@ -98,51 +90,48 @@ export function createViewerSource({
     session.ensureSelection();
   }
 
-  function scheduleWatchRetry() {
-    try { watcher?.close(); } catch { /* already closed */ }
-    watcher = undefined;
-    if (closed) return;
-    clearTimeout(watchRetryTimer);
-    const attempt = watchAttempt++;
-    watchRetryTimer = setTimeout(() => {
-      if (closed) return;
-      setupFileWatch();
-      // Re-read after re-establishing: the file may have changed while the
-      // watch was dead. loadState's generation guard drops any stale overlap.
-      void loadState(true);
-    }, watchRetryDelay(attempt, { base: watchRetryBaseMs }));
+  function scheduleRead() {
+    clearTimeout(watchTimer);
+    watchTimer = setTimeout(() => { void loadState(); }, 50);
   }
 
   function setupFileWatch() {
     if (!statePath || closed) return;
-    clearTimeout(watchRetryTimer);
-    try {
-      watcher = watchFn(dirname(statePath), (_event, name) => {
-        if (name && String(name) !== basename(statePath)) return;
-        clearTimeout(watchTimer);
-        watchTimer = setTimeout(() => { void loadState(); }, 50);
+    clearTimeout(watchTimer);
+    if (!watcher) {
+      const stateName = basename(statePath);
+      watcher = new DirectoryWatcher({
+        target: dirname(statePath),
+        filenameFilter: name => name === stateName,
+        watchFn,
+        retryBaseMs: watchRetryBaseMs,
+        onChange: () => {
+          watchWarned = false;
+          scheduleRead();
+        },
+        onError: (error, phase = 'error') => {
+          if (watchWarned) return;
+          watchWarned = true;
+          const unavailable = phase === 'unavailable';
+          session.addToast(t(ui.language, unavailable ? 'toastWatchUnavailable' : 'toastWatchError', {
+            error: error?.message ?? String(error),
+          }), unavailable ? 'warning' : 'failed');
+        },
       });
-      watcher.on('error', error => {
-        session.addToast(t(ui.language, 'toastWatchError', { error: error.message }), 'failed');
-        scheduleWatchRetry();
-      });
-      watchAttempt = 0;
-    } catch (error) {
-      session.addToast(t(ui.language, 'toastWatchUnavailable', { error: error.message }), 'warning');
-      scheduleWatchRetry();
     }
+    watcher.start();
   }
 
-  // close() tears down the timer set and the watcher as separate steps so the
-  // documented ordering (timers -> watcher) stays observable.
+  // The runtime tears down clearTimers() and then closeWatcher() as separate
+  // steps so the documented ordering (timers -> watcher) stays observable.
   function clearTimers() {
     clearTimeout(watchTimer);
-    clearTimeout(watchRetryTimer);
+    watchTimer = undefined;
   }
 
   function closeWatcher() {
     closed = true;
-    try { watcher?.close(); } catch { /* already closed */ }
+    watcher?.stop();
     watcher = undefined;
   }
 
@@ -150,7 +139,6 @@ export function createViewerSource({
     loadState,
     showPlaceholder,
     setupFileWatch,
-    scheduleWatchRetry,
     clearTimers,
     closeWatcher,
   };

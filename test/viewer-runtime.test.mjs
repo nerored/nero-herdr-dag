@@ -12,6 +12,7 @@ import { renderApp } from '../src/render.mjs';
 import { normalizeSnapshot } from '../src/model.mjs';
 import { paletteAt, createTheme } from '../src/theme.mjs';
 import { framePacingFps } from '../src/viewer-runtime.mjs';
+import { mouseTrackingSequence } from '../src/mouse.mjs';
 
 test('frame pacing freezes saved disconnected and stale wide captures', () => {
   const ui = { motion: true, runIndex: 0 };
@@ -223,6 +224,255 @@ test('close clears the watch retry timer so a dead watch cannot re-arm', async (
     // The retry delay is 5ms; three intervals prove the timer was cleared.
     await new Promise(resolve => setTimeout(resolve, 30));
     assert.equal(watchers.length, 1, 'no retry watch was installed after close');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function makeFakeStdin() {
+  const stdin = new EventEmitter();
+  stdin.resumes = 0;
+  stdin.pauses = 0;
+  stdin.rawModes = [];
+  stdin.resume = () => { stdin.resumes++; };
+  stdin.pause = () => { stdin.pauses++; };
+  stdin.setRawMode = mode => { stdin.rawModes.push(mode); };
+  return stdin;
+}
+
+function makeFakeStdout(isTTY = true) {
+  const stdout = new EventEmitter();
+  stdout.isTTY = isTTY;
+  stdout.writes = [];
+  stdout.write = text => { stdout.writes.push(text); return true; };
+  return stdout;
+}
+
+function makeFakeSession(events = []) {
+  const session = {
+    ui: { language: 'en', motion: false, runIndex: 0, mouseCapture: true, staleAfterMs: 1_000 },
+    snapshot: null,
+    helpFrameDrawn: false,
+    addToast: () => {},
+    flushPendingWrites: async () => { events.push('pendingWrites'); },
+    invalidateHelpFrame: () => {},
+    applyMouseCapture: enabled => { session.ui.mouseCapture = enabled; return true; },
+    ensureSelection: () => {},
+  };
+  return session;
+}
+
+function runtimeFixture({
+  isTTY = true, interactive = true, draw = () => {}, exitFn, pagerCommandFn, spawnFn,
+} = {}) {
+  const events = [];
+  const toasts = [];
+  const draws = [];
+  const exits = [];
+  const stdin = makeFakeStdin();
+  const stdout = makeFakeStdout(isTTY);
+  const session = makeFakeSession(events);
+  session.addToast = (text, level) => toasts.push({ text, level });
+  const source = {
+    clearTimers: () => events.push('timers'),
+    closeWatcher: () => events.push('watcher'),
+  };
+  const runtime = createViewerRuntime({
+    session,
+    source,
+    draw: () => { draws.push(1); draw(); },
+    stdout,
+    stdin,
+    interactive,
+    exitFn: exitFn ?? (code => exits.push(code)),
+    pagerCommandFn,
+    spawnFn,
+  });
+  return { runtime, session, source, stdin, stdout, writes: stdout.writes, events, toasts, draws, exits };
+}
+
+async function waitFor(predicate, ms = 500, message = 'condition not met') {
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  try {
+    await Promise.race([
+      (async () => { while (!predicate()) await new Promise(resolve => setTimeout(resolve, 5)); })(),
+      deadline,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+test('fatal handler runs the close teardown once and detaches interactive listeners', async () => {
+  const exits = [];
+  let resolveExit;
+  const exitDone = new Promise(resolve => { resolveExit = resolve; });
+  const fixture = runtimeFixture({
+    exitFn: code => { exits.push(code); resolveExit(code); },
+  });
+  const before = {
+    uncaught: process.listenerCount('uncaughtException'),
+    unhandled: process.listenerCount('unhandledRejection'),
+    sigterm: process.listenerCount('SIGTERM'),
+    sigint: process.listenerCount('SIGINT'),
+    sighup: process.listenerCount('SIGHUP'),
+  };
+  const existingUncaught = new Set(process.listeners('uncaughtException'));
+  const originalStderr = process.stderr.write;
+  let stderr = '';
+  process.stderr.write = text => { stderr += String(text); return true; };
+  try {
+    fixture.runtime.startInteractive({ onRawInput: () => {}, handleKey: () => {} });
+    assert.equal(fixture.stdin.resumes, 1);
+    assert.equal(fixture.stdin.listenerCount('keypress'), 1);
+    assert.equal(fixture.stdout.listenerCount('resize'), 1);
+    assert.match(fixture.writes.join(''), /\x1b\[\?1049h/);
+    const drawsAfterStart = fixture.draws.length;
+    fixture.runtime.requestFrame();
+    const added = process.listeners('uncaughtException').filter(fn => !existingUncaught.has(fn));
+    assert.equal(added.length, 1);
+    added[0](new Error('fatal boom'));
+    added[0](new Error('fatal again'));
+    await withTestTimeout(exitDone, 1_000, 'fatal handler did not exit');
+    assert.deepEqual(exits, [1], 'fatal exit runs once with code 1');
+    assert.deepEqual(fixture.events, ['timers', 'watcher', 'pendingWrites']);
+    assert.match(stderr, /dag-studio: fatal: Error: fatal boom/);
+    assert.match(fixture.writes.join(''), /\x1b\[\?1049l/);
+    assert.equal(fixture.stdin.listenerCount('data'), 0);
+    assert.equal(fixture.stdin.listenerCount('keypress'), 0);
+    assert.equal(fixture.stdout.listenerCount('resize'), 0);
+    assert.equal(fixture.stdin.pauses, 1);
+    assert.equal(fixture.stdin.rawModes.at(-1), false);
+    assert.equal(process.listenerCount('uncaughtException'), before.uncaught);
+    assert.equal(process.listenerCount('unhandledRejection'), before.unhandled);
+    assert.equal(process.listenerCount('SIGTERM'), before.sigterm);
+    assert.equal(process.listenerCount('SIGINT'), before.sigint);
+    assert.equal(process.listenerCount('SIGHUP'), before.sighup);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(fixture.draws.length, drawsAfterStart, 'fatal teardown cleared the frame timer');
+  } finally {
+    process.stderr.write = originalStderr;
+    await fixture.runtime.close({ code: 0 });
+  }
+});
+
+test('close detaches interactive listeners and repeated runtimes start clean', async () => {
+  const stdin = makeFakeStdin();
+  const stdout = makeFakeStdout();
+  const handled = [];
+  const before = {
+    uncaught: process.listenerCount('uncaughtException'),
+    unhandled: process.listenerCount('unhandledRejection'),
+    sigterm: process.listenerCount('SIGTERM'),
+    sigint: process.listenerCount('SIGINT'),
+    sighup: process.listenerCount('SIGHUP'),
+  };
+  try {
+    for (let index = 0; index < 2; index++) {
+      const runtime = createViewerRuntime({
+        session: makeFakeSession(),
+        source: { clearTimers: () => {}, closeWatcher: () => {} },
+        draw: () => {},
+        stdout,
+        stdin,
+        interactive: true,
+        exitFn: code => assert.equal(code, index),
+      });
+      runtime.startInteractive({
+        onRawInput: () => {},
+        handleKey: text => handled.push(`${index}:${text}`),
+      });
+      assert.equal(stdin.listenerCount('keypress'), 1);
+      assert.equal(stdout.listenerCount('resize'), 1);
+      stdin.emit('data', Buffer.from(index === 0 ? 'a' : 'b'));
+      await runtime.close({ code: index });
+      assert.equal(stdin.listenerCount('data'), 0);
+      assert.equal(stdin.listenerCount('keypress'), 0);
+      assert.equal(stdout.listenerCount('resize'), 0);
+      assert.equal(process.listenerCount('uncaughtException'), before.uncaught);
+      assert.equal(process.listenerCount('unhandledRejection'), before.unhandled);
+      assert.equal(process.listenerCount('SIGTERM'), before.sigterm);
+      assert.equal(process.listenerCount('SIGINT'), before.sigint);
+      assert.equal(process.listenerCount('SIGHUP'), before.sighup);
+    }
+    assert.deepEqual(handled, ['0:a', '1:b']);
+    assert.equal(stdin.resumes, 2);
+    assert.equal(stdin.pauses, 2);
+  } finally {
+    stdin.removeAllListeners();
+    stdout.removeAllListeners();
+  }
+});
+
+test('setMouseCapture uses injected stdout and non-TTY streams receive no bytes', async () => {
+  const tty = runtimeFixture();
+  tty.runtime.setMouseCapture(false);
+  assert.equal(tty.writes.at(-1), mouseTrackingSequence(false));
+  assert.equal(tty.session.ui.mouseCapture, false);
+  await tty.runtime.close({ code: 0 });
+
+  const nonTty = runtimeFixture({ interactive: false, isTTY: false });
+  const realWrite = process.stdout.write;
+  let realWrites = 0;
+  process.stdout.write = () => { realWrites++; return true; };
+  try {
+    nonTty.runtime.setMouseCapture(true);
+    nonTty.runtime.restoreTerminal();
+  } finally {
+    process.stdout.write = realWrite;
+  }
+  assert.equal(nonTty.writes.length, 0, 'non-TTY stdout receives no mouse or restore bytes');
+  assert.equal(realWrites, 0, 'the real process stdout is not touched');
+  await nonTty.runtime.close({ code: 0 });
+});
+
+test('failed pager preparation does not re-enter the terminal', async () => {
+  const fixture = runtimeFixture({
+    pagerCommandFn: () => ({ command: 'cat', args: [] }),
+  });
+  await fixture.runtime.openRecordInPager(
+    join(tmpdir(), `missing-viewer-record-${crypto.randomUUID()}.json`),
+  );
+  assert.equal(fixture.writes.filter(text => text.includes('\x1b[?1049h')).length, 0);
+  assert.equal(fixture.writes.filter(text => text.includes('\x1b[?1049l')).length, 0);
+  assert.ok(fixture.toasts.some(toast => toast.text.includes('pager')));
+  await fixture.runtime.close({ code: 0 });
+});
+
+test('pager success restores then re-enters once and suspends frame scheduling', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'viewer-runtime-pager-'));
+  const recordPath = join(dir, 'record.json');
+  writeFileSync(recordPath, '{"text":"safe"}');
+  let resolveSpawn;
+  const spawnReady = new Promise(resolve => { resolveSpawn = resolve; });
+  const child = new EventEmitter();
+  child.kill = () => {};
+  let spawnArgs;
+  const fixture = runtimeFixture({
+    pagerCommandFn: () => ({ command: 'cat', args: [] }),
+    spawnFn: (command, args) => { spawnArgs = [command, args]; resolveSpawn(); return child; },
+  });
+  try {
+    fixture.runtime.requestFrame();
+    const opening = fixture.runtime.openRecordInPager(recordPath);
+    await withTestTimeout(spawnReady, 1_000, 'pager did not spawn');
+    assert.equal(spawnArgs[0], 'cat');
+    const drawsAtSpawn = fixture.draws.length;
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(fixture.draws.length, drawsAtSpawn, 'frame timer stays suspended while pager is active');
+    child.emit('exit', 0, null);
+    await withTestTimeout(opening, 1_000, 'pager did not exit');
+    assert.equal(fixture.writes.filter(text => text.includes('\x1b[?1049l')).length, 1);
+    assert.equal(fixture.writes.filter(text => text.includes('\x1b[?1049h')).length, 1);
+    const restoreIndex = fixture.writes.findIndex(text => text.includes('\x1b[?1049l'));
+    const enterIndex = fixture.writes.findIndex(text => text.includes('\x1b[?1049h'));
+    assert.ok(restoreIndex < enterIndex, 'terminal restores before re-entering');
+    assert.ok(fixture.runtime.ignoreKeysUntil > 0);
+    await waitFor(() => fixture.draws.length > drawsAtSpawn, 500, 'frame loop did not resume');
+    await fixture.runtime.close({ code: 0 });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
