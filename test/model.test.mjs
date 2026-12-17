@@ -1165,3 +1165,117 @@ test('an empty run reports percent unavailable instead of deriving from no nodes
   assert.equal(stats.done, 0);
   assert.equal(stats.finished, 0);
 });
+
+test('provable reply and output truncation cannot be masked by explicit false', () => {
+  const reply = normalizeTask({
+    id: 'st_reply_mask', status: 'completed', reply: 'x'.repeat(2000), replyTruncated: false,
+  });
+  assert.equal(reply.reply.length, 1200);
+  assert.equal(reply.replyTruncated, true);
+  assert.equal(reply.provenance.reply.truncated, true);
+
+  const replyBytes = normalizeTask({
+    id: 'st_reply_bytes_mask', status: 'completed', reply: 'excerpt', replyBytes: 5000, replyTruncated: false,
+  });
+  assert.equal(replyBytes.replyTruncated, true);
+
+  const node = normalizeRun({
+    id: 'output-mask', status: 'completed',
+    nodes: [{ id: 'n', state: 'completed', output: 'short', outputBytes: 5000, outputTruncated: false }],
+    edges: [],
+  }).nodes[0];
+  assert.equal(node.outputTruncated, true);
+
+  const complete = normalizeRun({
+    id: 'output-complete', status: 'completed',
+    nodes: [{ id: 'n', state: 'completed', output: 'short', outputTruncated: false }],
+    edges: [],
+  }).nodes[0];
+  assert.equal(complete.outputTruncated, false);
+});
+
+test('average token rate accepts numeric epoch timestamps', () => {
+  const started = Date.parse('2026-11-10T00:00:00.000Z');
+  const task = normalizeTask({
+    id: 'st_numeric_rate', status: 'completed', tokensOut: 100,
+    startedAt: started, completedAt: started + 10_000,
+  });
+  assert.deepEqual(task.tokenRate, [10]);
+  assert.equal(task.tokenRateKind, 'average');
+
+  const snake = normalizeTask({
+    id: 'st_numeric_rate_snake', status: 'completed', tokens_out: 50,
+    started_at: started, completed_at: started + 5_000,
+  });
+  assert.deepEqual(snake.tokenRate, [10]);
+  assert.equal(snake.tokenRateKind, 'average');
+});
+
+test('error kind uses one precedence chain even without an error message', () => {
+  const messageLess = normalizeTask({ id: 'st_error_kind_only', status: 'failed', error: { kind: 'timeout' } });
+  assert.equal(messageLess.error, undefined);
+  assert.equal(messageLess.errorKind, 'timeout');
+
+  const lastError = normalizeRun({
+    id: 'last-error-kind', status: 'failed',
+    nodes: [{ id: 'n', state: 'failed', last_error: { kind: 'provider_error' } }],
+    edges: [],
+  }).nodes[0];
+  assert.equal(lastError.error, undefined);
+  assert.equal(lastError.errorKind, 'provider_error');
+
+  const explicit = normalizeTask({
+    id: 'st_error_kind_precedence', status: 'failed',
+    error: { message: 'boom', kind: 'low' }, last_error: { kind: 'low-last' },
+    failure_kind: 'tool_error', errorKind: 'explicit_kind',
+  });
+  assert.equal(explicit.error, 'boom');
+  assert.equal(explicit.errorKind, 'explicit_kind');
+});
+
+test('edge endpoints normalize before node, self-edge, and dedupe checks', () => {
+  const run = normalizeRun({
+    id: 'normalized-edges', status: 'pending',
+    nodes: [
+      { id: ' alpha ', state: 'pending' },
+      { id: ' beta ', state: 'pending' },
+    ],
+    edges: [
+      { from: ' alpha ', to: ' beta ' },
+      { from: 'alpha', to: 'beta' },
+      { from: ' alpha ', to: ' alpha ' },
+      { from: ' alpha ', to: ' ghost ' },
+    ],
+  });
+  assert.deepEqual(run.nodes.map(node => node.id), ['alpha', 'beta']);
+  assert.deepEqual(run.edges, [{ from: 'alpha', to: 'beta' }]);
+  assert.deepEqual(run.warnings, [
+    { code: 'edge-dropped', from: 'alpha', to: 'alpha', reason: 'self-edge' },
+    { code: 'edge-dropped', from: 'alpha', to: 'ghost', reason: 'unknown-node' },
+  ]);
+});
+
+test('duplicate snapshot task ids keep the first task and warn deterministically', () => {
+  const snapshot = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'duplicate-tasks',
+    runs: [{
+      id: 'r', status: 'running',
+      nodes: [{ id: 'n', state: 'running', taskId: 'st_dup' }],
+      edges: [],
+    }],
+    tasks: [
+      { id: 'st_dup', description: 'first', status: 'running', agent: 'first-agent' },
+      { id: 'st_dup', description: 'second', status: 'running', agent: 'second-agent' },
+      { id: ' st_dup ', description: 'third', status: 'running' },
+      { id: 'st_other', description: 'other', status: 'pending' },
+    ],
+  });
+  assert.deepEqual(snapshot.tasks.map(task => task.id), ['st_dup', 'st_other']);
+  assert.equal(snapshot.tasks[0].description, 'first');
+  assert.equal(snapshot.runs[0].nodes[0].task.description, 'first');
+  assert.equal(snapshot.warningCount, 2);
+  assert.deepEqual(snapshot.warnings, [
+    { code: 'task-dropped', taskId: 'st_dup', reason: 'duplicate-id' },
+    { code: 'task-dropped', taskId: 'st_dup', reason: 'duplicate-id' },
+  ]);
+});

@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeRun, normalizeSnapshot } from '../src/model.mjs';
+import { normalizeRun, normalizeSnapshot, runStats } from '../src/model.mjs';
 import {
-  ORPHAN_RUN_ID, buildOrphanRun, isVirtualRun, withOrphanRun,
+  ORPHAN_RUN_ID, buildOrphanRun, isVirtualRun, virtualNodeForTask, withOrphanRun,
 } from '../src/orphan-run.mjs';
 
 const live = (fields = {}) => normalizeSnapshot({
@@ -254,4 +254,28 @@ test('membership is recomputed for a new snapshot instead of reusing stale state
   });
   assert.equal(withOrphanRun(second), second);
   assert.equal(firstProjection.runs[0].virtual.count, 1, 'the earlier snapshot keeps its own projection');
+});
+
+test('virtual nodes inherit only task evidence fields normalizeTask produces', () => {
+  const node = virtualNodeForTask({
+    id: 'st_raw_fields', status: 'pending', output: 'secret', recentEvents: ['event'],
+    outputBytes: 500, outputTruncated: true, artifact: { relativePath: 'artifact.txt' },
+  });
+  for (const field of ['output', 'recentEvents', 'outputBytes', 'outputTruncated', 'artifact']) {
+    assert.equal(field in node, false, `${field} is run-node-only evidence`);
+  }
+});
+
+test('virtual stats reuse the runStats calculation and cap without a literal display limit', () => {
+  const snapshot = live({
+    tasks: [
+      { id: 'st_a', description: 'A', status: 'failed', percent: 10 },
+      { id: 'st_b', description: 'B', status: 'paused' },
+      { id: 'st_c', description: 'C', status: 'completed', percent: 100 },
+    ],
+  });
+  const virtual = withOrphanRun(snapshot).runs[0];
+  assert.deepEqual(virtual.virtual.stats, runStats(virtual));
+  assert.equal(virtual.virtual.stats.counts.failed, 1);
+  assert.equal(virtual.virtual.stats.counts.blocked, 1);
 });

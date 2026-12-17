@@ -5,7 +5,8 @@ import { runSummary } from '../src/run-summary.mjs';
 import { summaryRows } from '../src/render-summary.mjs';
 import { paletteAt } from '../src/theme.mjs';
 import { buildOrphanRun } from '../src/orphan-run.mjs';
-import { runStats } from '../src/model.mjs';
+import { derivedCacheCounts, resetDerivedCacheCounts } from '../src/derived-cache.mjs';
+import { normalizeSnapshot, runStats } from '../src/model.mjs';
 
 const T0 = Date.parse('2026-11-11T12:00:00.000Z');
 const at = ms => new Date(ms).toISOString();
@@ -386,4 +387,72 @@ test('summary rows are pure data and need no canvas', () => {
   assert.equal(tokens.parts[0][0], '100 in / 50 out');
   assert.equal(tokens.parts[1][0], ' 1/2');
 
+});
+
+test('normalized runs preserve derived retry provenance and paint the asterisk marker', () => {
+  const snapshot = normalizeSnapshot({
+    version: 3,
+    mode: 'live',
+    connected: true,
+    sessionId: 'summary-derived-retries',
+    runs: [{
+      id: 'run_derived',
+      status: 'completed',
+      createdAt: at(T0),
+      updatedAt: at(T0 + 1_000),
+      nodes: [{ id: 'n_derived', state: 'completed', run_stats: { turns: 5 } }],
+      edges: [],
+    }],
+    tasks: [{
+      id: 'st_derived',
+      description: 'Derived retry task',
+      status: 'completed',
+      run_stats: { turns: 5 },
+    }],
+  });
+  const run = snapshot.runs[0];
+  const summary = runSummary(run, { now: T0 + 1_000 });
+  assert.equal(summary.retries.value, 0);
+  assert.equal(summary.retries.derived, true);
+
+  const rows = summaryRows(run, { counts: { completed: 1 } }, {
+    clock: T0 + 1_000,
+    palette: paletteAt(0),
+    language: 'en',
+    filter: 'all',
+    width: 120,
+    ageLabel: '1s',
+  });
+  const retryRow = rows.rows.find(row => row.type === 'metric' && row.label === 'retries');
+  assert.ok(retryRow, 'retry row is rendered');
+  const text = retryRow.parts.map(part => part[0]).join('');
+  assert.match(text, /0\*/);
+});
+
+test('edge-free virtual summaries are frozen, memoized, and omit graph metrics', () => {
+  const tasks = Array.from({ length: 50 }, (_, index) => ({
+    id: `task-${index}`,
+    description: `task-${index}`,
+    status: 'running',
+    percent: 40,
+    startedAt: at(T0),
+  }));
+  const virtual = buildOrphanRun({ runs: [], tasks });
+  resetDerivedCacheCounts();
+  const first = runSummary(virtual, { now: T0 + 2_000 });
+  const second = runSummary(virtual, { now: T0 + 2_000 });
+  assert.equal(second, first, 'the repeated summary is the cached object');
+  assert.equal(derivedCacheCounts().runSummary, 1, 'the virtual summary increments the cache counter once');
+  assert.ok(Object.isFrozen(first), 'the cached virtual summary is frozen');
+  assert.ok(Object.isFrozen(first.timed), 'nested summary objects are frozen');
+  assert.equal(first.nodes, 50);
+  assert.equal(first.wallMs, 2_000);
+  assert.equal(first.busyMs, 2_000);
+  assert.deepEqual(first.timed, { seen: 50, total: 50 });
+  assert.equal(first.critical, undefined);
+  assert.equal(first.criticalCycle, undefined);
+  assert.equal(first.parallel, undefined);
+
+  const normalizedClock = runSummary(virtual, { now: Number.NaN });
+  assert.ok(Number.isFinite(normalizedClock.wallMs), 'non-finite clocks are normalized');
 });

@@ -151,20 +151,19 @@ function criticalPath(run, nodes, windowsById) {
 }
 
 export function runSummary(run, { now = Date.now() } = {}) {
-  if (run?.virtual?.kind === 'orphans' && run.edges?.length === 0 && run.virtual.stats) {
-    const members = run.virtual.members ?? [];
-    const summary = computeRunSummary({ ...run, nodes: members, edges: [] }, now);
-    delete summary.critical;
-    delete summary.criticalCycle;
-    delete summary.parallel;
-    return summary;
-  }
   const clock = Number.isFinite(now) ? now : Date.now();
-  return memoRunSummary(run, clock, () => computeRunSummary(run, clock));
+  const virtualMembers = run?.virtual?.kind === 'orphans' && run.edges?.length === 0 && run.virtual.stats
+    ? (run.virtual.members ?? [])
+    : undefined;
+  return memoRunSummary(run, clock, () => (virtualMembers
+    ? computeRunSummary(run, clock, { nodes: virtualMembers, skipGraphMetrics: true })
+    : computeRunSummary(run, clock)));
 }
 
-function computeRunSummary(run, clock) {
-  const nodes = Array.isArray(run?.nodes) ? run.nodes : [];
+function computeRunSummary(run, clock, {
+  nodes = Array.isArray(run?.nodes) ? run.nodes : [],
+  skipGraphMetrics = false,
+} = {}) {
   const total = nodes.length;
   const result = { nodes: total };
   if (!total) return result;
@@ -217,7 +216,9 @@ function computeRunSummary(run, clock) {
     if (retry !== undefined) {
       retries += retry;
       retriesSeen++;
-      if (node?.retriesKind === 'derived') retriesDerived = true;
+      if (node?.retriesKind === 'derived' || node?.provenance?.retries?.kind === 'derived') {
+        retriesDerived = true;
+      }
     }
 
     const turn = number(node?.turns);
@@ -285,7 +286,7 @@ function computeRunSummary(run, clock) {
     }
     busy += end - start;
     result.busyMs = busy;
-    if (result.wallMs > 0) {
+    if (!skipGraphMetrics && result.wallMs > 0) {
       const occupied = intervals.reduce((sum, [s, e]) => sum + (e - s), 0);
       result.parallel = {
         max: maxOverlap(intervals),
@@ -296,8 +297,12 @@ function computeRunSummary(run, clock) {
     }
   }
 
-  const critical = criticalPath(run, nodes, windowsById);
-  if (critical?.path) result.critical = critical.path;
-  if (critical?.cycle) result.criticalCycle = true;
+  // Edge-free virtual summaries have no graph metrics: skip the critical-path
+  // pass and parallel overlap work instead of computing them and deleting them.
+  if (!skipGraphMetrics) {
+    const critical = criticalPath(run, nodes, windowsById);
+    if (critical?.path) result.critical = critical.path;
+    if (critical?.cycle) result.criticalCycle = true;
+  }
   return result;
 }

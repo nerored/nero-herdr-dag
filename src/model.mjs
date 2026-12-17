@@ -25,6 +25,7 @@ const BLOCKED_STATES = new Set(['blocked', 'paused']);
 export const isFailedState = state => FAILED_STATES.has(state);
 export const isUnsuccessfulState = state => UNSUCCESSFUL_STATES.has(state);
 export const isBlockedState = state => BLOCKED_STATES.has(state);
+const nodeState = node => node?.state ?? node?.status;
 export const ACTIVITY_PHASES = new Set(['waiting', 'text', 'thinking', 'toolArgs', 'tool', 'retry']);
 export const STALL_TOKEN_MS = 30_000;
 export const STALL_WAIT_MS = 90_000;
@@ -33,7 +34,7 @@ export const PROVENANCE_FIELDS = ['state', 'percent', 'agent', 'model', 'thinkin
 export const PROVENANCE_KINDS = new Set(['recorded', 'derived', 'simulated', 'unavailable', 'unknown']);
 const PROVENANCE_ORIGINS = new Set(['controller', 'demo-engine', 'legacy-snapshot', 'viewer-placeholder']);
 
-const provenanceEntry = (kind, from, truncated) => defined({ kind, from, truncated: truncated === true ? true : undefined });
+export const provenanceEntry = (kind, from, truncated) => defined({ kind, from, truncated: truncated === true ? true : undefined });
 const unavailable = () => provenanceEntry('unavailable');
 const provenanceField = (raw, field) => explicitProvenanceEntry(raw?.provenance?.[field]);
 
@@ -44,8 +45,9 @@ function explicitProvenanceEntry(value) {
 
 // One builder for every entity provenance record. Callers supply the entries
 // their source can prove; this function applies the one precedence rule:
-// explicit producer provenance, then the computed entry, then the legacy or
-// unavailable marker. Demo snapshots are simulated as a whole.
+// explicit producer provenance, then the legacy `unknown` marker for
+// untrusted snapshots, otherwise the computed entry and finally `unavailable`
+// when a trusted source has no evidence. Demo snapshots are simulated as a whole.
 function buildProvenance(raw, computed, { mode = 'live', legacy = false, fields = PROVENANCE_FIELDS, resolve } = {}) {
   if (mode === 'demo') {
     return Object.fromEntries(fields.map(field => [field, provenanceEntry('simulated')]));
@@ -57,14 +59,25 @@ function buildProvenance(raw, computed, { mode = 'live', legacy = false, fields 
   }));
 }
 
-function inheritedProvenance(entry, fallbackFrom) {
-  if (!entry) return provenanceEntry('derived', fallbackFrom);
+export function inheritedProvenance(entry, fallbackFrom, present = true) {
+  if (!entry || typeof entry !== 'object') {
+    return present ? provenanceEntry('derived', fallbackFrom) : provenanceEntry('unknown');
+  }
   if (entry.kind === 'unknown' || entry.kind === 'simulated' || entry.kind === 'unavailable') {
     return provenanceEntry(entry.kind);
   }
   if (entry.kind === 'derived') return provenanceEntry('derived', entry.from ?? fallbackFrom);
   return provenanceEntry('derived', fallbackFrom);
 }
+
+// Shared task-field inheritance for display projections such as virtual
+// orphan nodes: a present task field without provenance is derived, an absent
+// one is unknown, and simulated/unavailable markers keep their meaning.
+export const taskFieldProvenance = (task, field) => inheritedProvenance(
+  task?.provenance?.[field],
+  `task.${field}`,
+  task?.[field] !== undefined,
+);
 
 // Mode answers what the snapshot is (live feed, saved capture, or synthetic
 // demo); provenance answers where each rendered field came from. Process
@@ -206,8 +219,11 @@ function outputEvidence(raw) {
     lines = raw.recentEvents.map(line => text(line, 240)).filter(Boolean).slice(-8);
   }
   const bytes = explicitBytes ?? (rawOutput !== undefined ? byteLength(rawOutput) : undefined);
-  const truncated = typeof raw.outputTruncated === 'boolean' ? raw.outputTruncated
-    : bytes !== undefined && rawOutput !== undefined ? bytes > byteLength(rawOutput) : undefined;
+  const provablyTruncated = bytes !== undefined && rawOutput !== undefined && bytes > byteLength(rawOutput);
+  const truncated = provablyTruncated
+    ? true
+    : typeof raw.outputTruncated === 'boolean' ? raw.outputTruncated
+      : bytes !== undefined && rawOutput !== undefined ? false : undefined;
   return defined({
     recentEvents: lines?.length ? lines : undefined,
     outputBytes: bytes,
@@ -467,21 +483,23 @@ export function normalizeRun(raw, taskMap = new Map(), { mode = 'live', legacy =
   const edges = [];
   const edgeKeys = new Set();
   for (const edge of raw.edges) {
-    if (!edge || typeof edge !== 'object' || !seen.has(edge.from) || !seen.has(edge.to)) {
-      warnings.push(defined({
-        code: 'edge-dropped', from: text(edge?.from, 80), to: text(edge?.to, 80), reason: 'unknown-node',
-      }));
+    if (!edge || typeof edge !== 'object') {
+      warnings.push({ code: 'edge-dropped', reason: 'unknown-node' });
       continue;
     }
-    if (edge.from === edge.to) {
-      warnings.push(defined({
-        code: 'edge-dropped', from: text(edge.from, 80), to: text(edge.to, 80), reason: 'self-edge',
-      }));
+    const from = text(edge.from, 80);
+    const to = text(edge.to, 80);
+    if (!from || !to || !seen.has(from) || !seen.has(to)) {
+      warnings.push(defined({ code: 'edge-dropped', from, to, reason: 'unknown-node' }));
       continue;
     }
-    const key = `${edge.from}\u0000${edge.to}`;
+    if (from === to) {
+      warnings.push(defined({ code: 'edge-dropped', from, to, reason: 'self-edge' }));
+      continue;
+    }
+    const key = `${from}\u0000${to}`;
     if (!edgeKeys.has(key)) {
-      edges.push({ from: edge.from, to: edge.to });
+      edges.push({ from, to });
       edgeKeys.add(key);
     }
   }
@@ -505,12 +523,15 @@ export function normalizeRun(raw, taskMap = new Map(), { mode = 'live', legacy =
 
 export function deriveRunStatus(nodes) {
   if (!nodes.length) return 'pending';
-  if (nodes.some(node => isFailedState(node.state))) return 'failed';
-  if (nodes.some(node => node.state === 'running')) return 'running';
-  if (nodes.some(node => isBlockedState(node.state))) return 'blocked';
-  if (nodes.some(node => node.state === 'interrupted')) return 'interrupted';
-  if (nodes.every(node => TERMINAL.has(node.state))) {
-    return nodes.every(node => node.state === 'completed' || node.state === 'skipped') ? 'completed' : 'cancelled';
+  if (nodes.some(node => isFailedState(nodeState(node)))) return 'failed';
+  if (nodes.some(node => nodeState(node) === 'running')) return 'running';
+  if (nodes.some(node => isBlockedState(nodeState(node)))) return 'blocked';
+  if (nodes.some(node => nodeState(node) === 'interrupted')) return 'interrupted';
+  if (nodes.every(node => TERMINAL.has(nodeState(node)))) {
+    return nodes.every(node => {
+      const state = nodeState(node);
+      return state === 'completed' || state === 'skipped';
+    }) ? 'completed' : 'cancelled';
   }
   return 'pending';
 }
@@ -520,9 +541,21 @@ export function normalizeSnapshot(raw, { demoMode = false } = {}) {
   const mode = modeFor(raw, { demoMode });
   const trusted = mode === 'demo' || MODES.has(raw.mode) || (raw.demo && typeof raw.demo === 'object');
   const legacy = mode !== 'demo' && !trusted;
-  const tasks = Array.isArray(raw.tasks)
-    ? raw.tasks.map(task => normalizeTask(task, { mode, legacy })).filter(Boolean)
-    : [];
+  const tasks = [];
+  const taskWarnings = [];
+  if (Array.isArray(raw.tasks)) {
+    const seenTaskIds = new Set();
+    for (const rawTask of raw.tasks) {
+      const task = normalizeTask(rawTask, { mode, legacy });
+      if (!task) continue;
+      if (seenTaskIds.has(task.id)) {
+        taskWarnings.push({ code: 'task-dropped', taskId: task.id, reason: 'duplicate-id' });
+        continue;
+      }
+      seenTaskIds.add(task.id);
+      tasks.push(task);
+    }
+  }
   const taskMap = new Map(tasks.map(task => [task.id, task]));
   const runs = raw.runs.map(run => normalizeRun(run, taskMap, { mode, legacy })).filter(Boolean);
   const ordered = orderRuns(runs);
@@ -544,6 +577,7 @@ export function normalizeSnapshot(raw, { demoMode = false } = {}) {
     sources: Array.isArray(raw.sources) ? raw.sources.map(normalizeSourceStatus).filter(Boolean) : [],
     runs: ordered,
     tasks,
+    ...(taskWarnings.length ? { warnings: taskWarnings, warningCount: taskWarnings.length } : {}),
   };
 }
 
@@ -633,11 +667,10 @@ export function nodeMap(run) {
   return new Map(run.nodes.map(node => [node.id, node]));
 }
 
-function computeRunStats(run) {
-  const nodes = isVirtualRun(run) && Array.isArray(run.virtual?.members)
-    ? run.virtual.members
-    : run.nodes;
-  const total = nodes.length;
+// One stats primitive for real run nodes and virtual orphan task members.
+export function nodeStats(nodes = []) {
+  const list = Array.isArray(nodes) ? nodes : [];
+  const total = list.length;
   const counts = {
     running: 0, completed: 0, failed: 0, blocked: 0, paused: 0, pending: 0,
     scheduled: 0, cancelled: 0, skipped: 0, error: 0, interrupted: 0, lost: 0,
@@ -647,8 +680,8 @@ function computeRunStats(run) {
   let finished = 0;
   let failed = 0;
   let blocked = 0;
-  for (const node of nodes) {
-    const state = node.state ?? node.status;
+  for (const node of list) {
+    const state = nodeState(node);
     counts[state] = (counts[state] ?? 0) + 1;
     if (TERMINAL.has(state)) finished += 1;
     if (isFailedState(state)) failed += 1;
@@ -668,6 +701,13 @@ function computeRunStats(run) {
     done: counts.completed,
     finished,
   };
+}
+
+function computeRunStats(run) {
+  const nodes = isVirtualRun(run) && Array.isArray(run.virtual?.members)
+    ? run.virtual.members
+    : run.nodes;
+  return nodeStats(nodes);
 }
 
 // A virtual run is a viewer projection, never producer ownership. The marker

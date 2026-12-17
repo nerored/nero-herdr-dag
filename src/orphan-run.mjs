@@ -1,6 +1,7 @@
 import { SNAPSHOT_LIMITS } from './limits.mjs';
 import {
-  isBlockedState, isFailedState, isVirtualRun, orphanNavTasks, percentFor, TERMINAL,
+  deriveRunStatus, isVirtualRun, nodeStats, orphanNavTasks, percentFor, provenanceEntry,
+  taskFieldProvenance,
 } from './model.mjs';
 
 // The one virtual run id. A real run may already own this id, so the projection
@@ -14,9 +15,11 @@ export const ORPHAN_RUN_ID = 'orphan:tasks';
 const EMPTY_EDGES = Object.freeze([]);
 const projectionCache = new WeakMap();
 
-// Task evidence that a node normally inherits from its linked task. The state
-// and percent entries are derived separately because a virtual node has no
-// producer node record to inherit them from.
+// Task evidence a virtual node inherits from its normalized task. The set is
+// bounded to fields normalizeTask actually produces: evidence owned only by
+// real run nodes is never synthesized for a virtual node. State and percent
+// are derived separately because there is no producer node record to inherit
+// them from.
 const NODE_EVIDENCE_FIELDS = Object.freeze([
   'category', 'agent', 'model', 'progress', 'thinking', 'activity',
   'tokensIn', 'tokensOut', 'turns', 'toolCalls',
@@ -27,27 +30,7 @@ const NODE_EVIDENCE_FIELDS = Object.freeze([
   'failedTurns', 'retries', 'retriesSource',
   'reply', 'replyBytes', 'replyTruncated', 'replySource',
   'error', 'errorSource', 'errorKind',
-  'output', 'recentEvents', 'outputBytes', 'outputTruncated', 'artifact',
 ]);
-
-const provenanceEntry = (kind, from) => from === undefined ? { kind } : { kind, from };
-
-// A node normally inherits task evidence as a derived value, while simulated
-// and unavailable task provenance keep their meaning. This mirrors model's
-// node provenance rule without making the model depend on this projection.
-function inheritedProvenance(task, field) {
-  const entry = task?.provenance?.[field];
-  if (!entry || typeof entry !== 'object') {
-    return task?.[field] !== undefined
-      ? provenanceEntry('derived', `task.${field}`)
-      : provenanceEntry('unknown');
-  }
-  if (entry.kind === 'unknown' || entry.kind === 'simulated' || entry.kind === 'unavailable') {
-    return provenanceEntry(entry.kind);
-  }
-  if (entry.kind === 'derived') return provenanceEntry('derived', entry.from ?? `task.${field}`);
-  return provenanceEntry('derived', `task.${field}`);
-}
 
 function nodeStateProvenance(task) {
   // The node state is always derived from the task status, including the
@@ -81,12 +64,12 @@ export function virtualNodeForTask(task) {
     provenance: {
       state: nodeStateProvenance(task),
       percent: nodePercentProvenance(task),
-      agent: inheritedProvenance(task, 'agent'),
-      model: inheritedProvenance(task, 'model'),
-      thinking: inheritedProvenance(task, 'thinking'),
-      reply: inheritedProvenance(task, 'reply'),
-      error: inheritedProvenance(task, 'error'),
-      retries: inheritedProvenance(task, 'retries'),
+      agent: taskFieldProvenance(task, 'agent'),
+      model: taskFieldProvenance(task, 'model'),
+      thinking: taskFieldProvenance(task, 'thinking'),
+      reply: taskFieldProvenance(task, 'reply'),
+      error: taskFieldProvenance(task, 'error'),
+      retries: taskFieldProvenance(task, 'retries'),
     },
   };
   for (const field of NODE_EVIDENCE_FIELDS) {
@@ -96,54 +79,12 @@ export function virtualNodeForTask(task) {
 }
 
 // The virtual run's stats come from every member, not from the display-capped
-// node list, and use the same counters and triage buckets as model.runStats.
+// node list, and reuse model's one stats/status implementation.
 function memberSummary(members) {
-  const total = members.length;
-  const counts = {
-    running: 0, completed: 0, failed: 0, blocked: 0, paused: 0, pending: 0,
-    scheduled: 0, cancelled: 0, skipped: 0, error: 0, interrupted: 0, lost: 0,
-  };
-  let sum = 0;
-  let percentKnown = total > 0;
-  let finished = 0;
-  let failed = 0;
-  let blocked = 0;
-  let running = false;
-  let interrupted = false;
-  let terminal = true;
-  let completedOrSkipped = true;
-  for (const task of members) {
-    const state = task.status;
-    counts[state] = (counts[state] ?? 0) + 1;
-    if (TERMINAL.has(state)) finished += 1;
-    if (isFailedState(state)) failed += 1;
-    if (isBlockedState(state)) blocked += 1;
-    if (state === 'running') running = true;
-    if (state === 'interrupted') interrupted = true;
-    if (!TERMINAL.has(state)) terminal = false;
-    if (state !== 'completed' && state !== 'skipped') completedOrSkipped = false;
-    if (Number.isFinite(task.percent)) sum += task.percent;
-    else percentKnown = false;
-  }
-  // `failed` and `blocked` are triage buckets, not raw state names, exactly as
-  // runStats reports them. `done` stays completed-only progress.
-  counts.failed = failed;
-  counts.blocked = blocked;
-  const status = failed ? 'failed'
-    : running ? 'running'
-      : blocked ? 'blocked'
-        : interrupted ? 'interrupted'
-          : terminal ? (completedOrSkipped ? 'completed' : 'cancelled') : 'pending';
+  const stats = nodeStats(members);
   return {
-    status,
-    stats: Object.freeze({
-      total,
-      counts: Object.freeze(counts),
-      percent: percentKnown ? Math.round(sum / total) : undefined,
-      percentKnown,
-      done: counts.completed,
-      finished,
-    }),
+    status: deriveRunStatus(members),
+    stats: Object.freeze({ ...stats, counts: Object.freeze(stats.counts) }),
   };
 }
 

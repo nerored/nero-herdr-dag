@@ -28,12 +28,15 @@ export function replyEvidence(raw, { live, fallback } = {}) {
     const bytes = integer(raw.replyBytes) ?? (source === 'reply' ? undefined : byteLength(full));
     // Truncation is knowable from the excerpt itself even when the legacy
     // reply field omitted replyBytes; never present a sliced tail as complete.
-    const truncated = full.length > 1200 ? true
-      : bytes !== undefined ? bytes > byteLength(full) : undefined;
+    const provablyTruncated = full.length > 1200 || (bytes !== undefined && bytes > byteLength(full));
+    const replyTruncated = provablyTruncated
+      ? true
+      : typeof raw.replyTruncated === 'boolean' ? raw.replyTruncated
+        : bytes !== undefined ? false : undefined;
     return defined({
       reply: graphemeSlice(full, 1200),
       replyBytes: bytes,
-      replyTruncated: typeof raw.replyTruncated === 'boolean' ? raw.replyTruncated : truncated,
+      replyTruncated,
       replySource: text(raw.replySource, 64) ?? source,
     });
   }
@@ -46,9 +49,17 @@ export function replyEvidence(raw, { live, fallback } = {}) {
   });
 }
 
+// One failure-kind precedence for every errorEvidence return path, including
+// message-less error objects and fallback task/node evidence.
+const errorKindOf = raw => text(
+  raw?.errorKind ?? raw?.failure_kind ?? raw?.error?.kind ?? raw?.last_error?.kind,
+  64,
+);
+
 // Failure provenance: keep the existing reason priority but expose both the
 // field it came from and the host failure kind when one is recorded.
 export function errorEvidence(raw, fallback) {
+  const errorKind = errorKindOf(raw);
   const candidates = [
     ['error', raw.error?.message ?? raw.error],
     ['error_message', raw.error_message],
@@ -61,14 +72,14 @@ export function errorEvidence(raw, fallback) {
     return defined({
       error: reason,
       errorSource: text(raw.errorSource, 40) ?? source,
-      errorKind: text(raw.errorKind ?? raw.failure_kind ?? raw.error?.kind ?? raw.last_error?.kind, 64),
+      errorKind,
     });
   }
-  if (!fallback) return defined({ errorKind: text(raw.errorKind ?? raw.failure_kind, 64) });
+  if (!fallback) return defined({ errorKind });
   return defined({
     error: fallback.error,
     errorSource: fallback.errorSource,
-    errorKind: text(raw.errorKind ?? raw.failure_kind, 64) ?? fallback.errorKind,
+    errorKind: errorKind ?? fallback.errorKind,
   });
 }
 
@@ -135,6 +146,11 @@ export function normalizeRateHistory(raw) {
   return values.length ? values : undefined;
 }
 
+const timeMs = value => {
+  const normalized = iso(value);
+  return normalized === undefined ? undefined : Date.parse(normalized);
+};
+
 export function inferredTokenRate(raw, stats, fallback) {
   const explicitKind = rateKind(raw.tokenRateKind);
   let values;
@@ -150,8 +166,8 @@ export function inferredTokenRate(raw, stats, fallback) {
     kind = explicitKind ?? 'instant';
   } else if (!values?.length) {
     const tokensOut = number(raw.tokensOut ?? raw.tokens_out ?? stats?.output_tokens);
-    const started = Date.parse(raw.startedAt ?? raw.started_at ?? raw.createdAt ?? raw.created_at);
-    const completed = Date.parse(raw.completedAt ?? raw.completed_at ?? raw.updatedAt ?? raw.updated_at);
+    const started = timeMs(raw.startedAt ?? raw.started_at ?? raw.createdAt ?? raw.created_at);
+    const completed = timeMs(raw.completedAt ?? raw.completed_at ?? raw.updatedAt ?? raw.updated_at);
     if (tokensOut !== undefined && Number.isFinite(started) && Number.isFinite(completed) && completed > started) {
       values = [Math.max(0, Math.round(tokensOut / ((completed - started) / 1000)))];
       kind = explicitKind ?? 'average';
