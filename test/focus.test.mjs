@@ -360,7 +360,7 @@ test('the wheel scrolls Help while the overlay is open', async () => {
 });
 
 test('production scrollbar track and thumb interactions preserve selection and focus', async () => {
-  const runs = Array.from({ length: 18 }, (_, index) => ({
+  const runs = Array.from({ length: 60 }, (_, index) => ({
     id: `run-${index}`, name: `Run ${index}`, status: 'completed',
     createdAt: at(index), nodes: [{ id: `node-${index}`, label: `Node ${index}`, state: 'completed' }], edges: [],
   }));
@@ -380,15 +380,16 @@ test('production scrollbar track and thumb interactions preserve selection and f
   const initialRendered = viewer.lastRender.scroll.runs.offset;
   viewer.onMouseEvent({ button: 0, x: bar.x, y: bar.y + bar.thumbH + 1, release: false });
   assert.ok(viewer.ui.runsScrollTarget > initialTarget, 'track click increases target offset');
-  viewer.draw();
-  viewer.draw();
+  for (let frame = 0; frame < 20; frame += 1) viewer.draw();
   assert.ok(viewer.lastRender.scroll.runs.offset > initialRendered, 'track click changes rendered offset');
   const dragged = viewer.lastRender.scroll.runs.bar;
-  viewer.onMouseEvent({ button: 0, x: dragged.x, y: dragged.thumbTop + 1, release: false });
+  viewer.ui.runsScrollTarget = viewer.lastRender.scroll.runs.offset;
+  const grabY = dragged.thumbTop + Math.floor(dragged.thumbH / 2);
+  viewer.onMouseEvent({ button: 0, x: dragged.x, y: grabY, release: false });
   const start = viewer.ui.runsScrollTarget;
-  viewer.onMouseEvent({ button: 32, x: dragged.x, y: dragged.thumbTop + 1, release: false });
+  viewer.onMouseEvent({ button: 32, x: dragged.x, y: grabY, release: false });
   assert.equal(viewer.ui.runsScrollTarget, start, 'thumb zero-delta preserves target');
-  viewer.onMouseEvent({ button: 32, x: dragged.x, y: dragged.thumbTop + dragged.thumbH + 4, release: false });
+  viewer.onMouseEvent({ button: 32, x: dragged.x, y: Math.min(dragged.y + dragged.h - 1, dragged.thumbTop + dragged.thumbH + 4), release: false });
   const moved = viewer.ui.runsScrollTarget;
   assert.ok(moved > start, 'thumb motion down increases target proportionally');
   viewer.onMouseEvent({ button: 0, x: dragged.x, y: dragged.thumbTop + dragged.thumbH + 4, release: true });

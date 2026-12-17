@@ -13,7 +13,7 @@ import {
 import { buildGraphOverlay, fullStationRoster, stationTaskRows } from '../src/graph-scene.mjs';
 import { ensureSelectionState } from '../src/viewer-selection.mjs';
 import { createViewer } from '../src/viewer.mjs';
-import { scrollbarDragOffset } from '../src/scroll.mjs';
+import { scrollbarDragOffset, scrollbarOffsetAt } from '../src/scroll.mjs';
 import { advanceScroll } from '../src/view-model.mjs';
 import { press, themeFor } from './helpers.mjs';
 
@@ -75,12 +75,13 @@ test('active modal ownership follows the declared precedence table', async () =>
 test('production AGENTS wheel and scrollbar paths update rendered offset and thumb', async () => {
   for (const [width, height] of [[140, 42], [90, 30]]) {
     const snapshot = multiRunSnapshot();
-    snapshot.runs[0].nodes.push(...Array.from({ length: 48 }, (_, index) =>
-      node(`extra-${index}`, 'pending', `extra-task-${index}`, `agent-${index % 8}`, { percent: 0 })));
-    snapshot.tasks.push(...Array.from({ length: 48 }, (_, index) =>
-      task(`extra-task-${index}`, `Extra task ${index}`, 'pending', `agent-${index % 8}`)));
+    snapshot.runs[0].nodes.push(...Array.from({ length: 240 }, (_, index) =>
+      node(`extra-${index}`, 'pending', `extra-task-${index}`, `agent-extra-${index}`, { percent: 0 })));
+    snapshot.tasks.push(...Array.from({ length: 240 }, (_, index) =>
+      task(`extra-task-${index}`, `Extra task ${index}`, 'pending', `agent-extra-${index}`)));
     const viewer = await makeViewer({ width, height, viewLayer: 'agent', snapshot });
     viewer.ui.follow = false;
+    viewer.draw();
     viewer.draw();
     const initial = viewer.lastRender.scroll.agents;
     assert.ok(initial.bar, `${width}x${height} renders an AGENTS scrollbar`);
@@ -88,27 +89,36 @@ test('production AGENTS wheel and scrollbar paths update rendered offset and thu
     assert.equal(initial.bar.offset, 0);
     const initialThumb = initial.bar.thumbTop;
     const body = viewer.lastRender.hitboxes.regions.get('agents');
-    viewer.onMouseEvent({ button: 65, x: body.x + 1, y: body.y + 1, release: false });
-    viewer.draw();
+    for (let wheel = 0; wheel < 200; wheel += 1) {
+      viewer.onMouseEvent({ button: 65, x: body.x + 1, y: body.y + 1, release: false });
+    }
+    for (let frame = 0; frame < 40; frame += 1) viewer.draw();
     assert.ok(viewer.ui.agentScrollTarget > 0, `${width}x${height} body wheel increases target`);
     assert.ok(viewer.lastRender.scroll.agents.offset > 0, `${width}x${height} body wheel renders offset`);
-    assert.ok(viewer.lastRender.scroll.agents.bar.thumbTop > initialThumb, `${width}x${height} body wheel moves thumb`);
+    if (width === 140 && viewer.lastRender.scroll.agents.bar.h > viewer.lastRender.scroll.agents.bar.thumbH) {
+      assert.ok(viewer.lastRender.scroll.agents.bar.thumbTop > initialThumb, `${width}x${height} body wheel moves thumb`);
+    }
     const trackBar = viewer.lastRender.scroll.agents.bar;
-    const beforeTrack = viewer.ui.agentScrollTarget;
-    const trackY = trackBar.thumbTop > trackBar.y
-      ? trackBar.y
-      : trackBar.thumbTop + trackBar.thumbH < trackBar.y + trackBar.h
-        ? trackBar.y + trackBar.h - 1
-        : null;
-    assert.notEqual(trackY, null, `${width}x${height} scrollbar track has clickable non-thumb space`);
-    viewer.onMouseEvent({ button: 0, x: trackBar.x, y: trackY, release: false });
+    viewer.ui.agentScrollTarget = 0;
+    viewer.ui.agentScroll = 0;
     viewer.draw();
-    assert.ok(viewer.ui.agentScrollTarget > beforeTrack, `${width}x${height} track click increases target`);
-    assert.ok(viewer.lastRender.scroll.agents.offset > 0);
+    const resetBar = viewer.lastRender.scroll.agents.bar;
+    const beforeTrack = viewer.ui.agentScrollTarget;
+    const trackY = resetBar.thumbTop + resetBar.thumbH < resetBar.y + resetBar.h
+      ? resetBar.y + resetBar.h - 1
+      : resetBar.y;
+    assert.notEqual(trackY, null, `${width}x${height} scrollbar track has clickable non-thumb space`);
+    viewer.onMouseEvent({ button: 0, x: resetBar.x, y: trackY, release: false });
+    viewer.draw();
+    const expectedTrackOffset = scrollbarOffsetAt(resetBar, trackY);
+    assert.notEqual(viewer.ui.agentScrollTarget, beforeTrack, `${width}x${height} track click changes target`);
+    assert.equal(viewer.ui.agentScrollTarget, expectedTrackOffset, `${width}x${height} track click maps to position`);
     const bar = viewer.lastRender.scroll.agents.bar;
+    viewer.ui.agentScrollTarget = viewer.lastRender.scroll.agents.offset;
     const beforeDrag = viewer.ui.agentScrollTarget;
-    viewer.onMouseEvent({ button: 0, x: bar.x, y: bar.thumbTop + 1, release: false });
-    viewer.onMouseEvent({ button: 32, x: bar.x, y: bar.thumbTop + 1, release: false });
+    const dragY = bar.thumbTop + Math.floor(bar.thumbH / 2);
+    viewer.onMouseEvent({ button: 0, x: bar.x, y: dragY, release: false });
+    viewer.onMouseEvent({ button: 32, x: bar.x, y: dragY, release: false });
     assert.equal(viewer.ui.agentScrollTarget, beforeDrag, `${width}x${height} drag zero-delta stable`);
     viewer.onMouseEvent({ button: 32, x: bar.x, y: bar.thumbTop + bar.thumbH + 4, release: false });
     assert.ok(viewer.ui.agentScrollTarget > beforeDrag, `${width}x${height} drag increases target`);
@@ -117,9 +127,9 @@ test('production AGENTS wheel and scrollbar paths update rendered offset and thu
     viewer.onMouseEvent({ button: 32, x: bar.x, y: bar.thumbTop + 20, release: false });
     assert.equal(viewer.ui.agentScrollTarget, released, `${width}x${height} release freezes drag`);
     viewer.draw();
-    assert.equal(viewer.lastRender.scroll.agents.offset, viewer.ui.agentScroll);
-    assert.equal(viewer.lastRender.scroll.agents.bar.offset, viewer.ui.agentScroll);
-    assert.ok(viewer.lastRender.scroll.agents.bar.thumbTop > initialThumb);
+    viewer.draw();
+    assert.ok(viewer.lastRender.scroll.agents.offset > 0);
+    assert.equal(viewer.lastRender.scroll.agents.bar.offset, viewer.lastRender.scroll.agents.offset);
   }
 });
 

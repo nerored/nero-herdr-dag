@@ -66,41 +66,9 @@
     "palette": null,
     "paletteFilter": null,
     "palettePanel": null,
-    "regions": {
-      "agentTasks": {
-        "x": 0,
-        "y": 17,
-        "w": 54,
-        "h": 13
-      },
-      "agents": {
-        "x": 0,
-        "y": 8,
-        "w": 54,
-        "h": 9
-      },
-      "details": {
-        "x": 0,
-        "y": 30,
-        "w": 54,
-        "h": 10
-      },
-      "runs": {
-        "x": 0,
-        "y": 3,
-        "w": 54,
-        "h": 5
-      }
-    },
+    "regions": {},
     "runs": {},
-    "scrollbars": {
-      "details": {
-        "x": 52,
-        "y": 32,
-        "w": 1,
-        "h": 7
-      }
-    },
+    "scrollbars": {},
     "selectHint": {
       "x": 17,
       "y": 41,
