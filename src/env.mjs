@@ -10,7 +10,7 @@ import { delimiter, join, resolve } from 'node:path';
 // listed here explicitly rather than parsed by readEnv:
 //   NO_COLOR (viewer.mjs)
 //   COLORFGBG, COLORTERM, TERM, WT_SESSION (theme.mjs)
-//   HOME (render-subject.mjs display-home shortening)
+//   HOME (text.mjs shortPath display-home shortening via homedir())
 //
 // name                         type   default                         invalid value / notes
 // OMO_HERDR_DAG_STUDIO_STALE_MS int   60000 ms                        <=0, empty or non-numeric -> default

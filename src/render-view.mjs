@@ -14,7 +14,8 @@ import {
 import { recordTargetFor } from './records.mjs';
 import { scrollbarGeometry } from './scroll.mjs';
 import { pulse } from './theme.mjs';
-import { clamp, clean, width as textWidth } from './text.mjs';
+import { clamp, clean, compactAge, width as textWidth } from './text.mjs';
+export { compactAge } from './text.mjs';
 import { structuralFor } from './view-state.mjs';
 export { entityState };
 
@@ -442,17 +443,6 @@ export function snapshotFreshness(snapshot, { now = Date.now(), staleAfterMs } =
 
 export function modeName(mode, language) {
   return t(language, mode === 'demo' ? 'modeDemo' : mode === 'saved' ? 'modeSaved' : 'modeLive');
-}
-
-// The header age must survive 54 columns, so it uses the largest whole unit
-// (8h, 5m, 3s) instead of the full h/m/s clock form. The detail surfaces keep
-// the exact clock where precision is useful.
-export function compactAge(ms, language) {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  const zh = language === 'zh' || language === 'zh-cn';
-  if (total >= 3600) return `${Math.floor(total / 3600)}${zh ? '小时' : 'h'}`;
-  if (total >= 60) return `${Math.floor(total / 60)}${zh ? '分' : 'm'}`;
-  return `${total}${zh ? '秒' : 's'}`;
 }
 
 export function modeColor(snapshot, palette, time, motion, freshness = snapshotFreshness(snapshot)) {

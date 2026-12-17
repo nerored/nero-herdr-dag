@@ -370,6 +370,23 @@ test('shared limits and generation helpers have one owner', () => {
   }
 });
 
+test('render panels and graph cells depend on neutral formatting leaves', () => {
+  const panels = sources.get('src/render-panels.mjs');
+  assert.doesNotMatch(panels, /from '\.\/render-subject\.mjs'/);
+  const subject = sources.get('src/render-subject.mjs');
+  assert.doesNotMatch(subject, /process\.env\.HOME/);
+  assert.match(subject, /from '\.\/render-panels\.mjs'/);
+  const cells = sources.get('src/graph-cells.mjs');
+  assert.doesNotMatch(cells, /from '\.\/(?:render-subject|render-view)\.mjs'/);
+  assert.doesNotMatch(sources.get('src/render.mjs'), /SUBJECT_SECTIONS/);
+  const textSource = sources.get('src/text.mjs');
+  for (const name of ['shortPath', 'agentLabel', 'modelLabel', 'compactAge']) {
+    assert.match(textSource, new RegExp(`export function ${name}\\b`));
+  }
+  const chrome = sources.get('src/render-chrome.mjs');
+  assert.match(chrome, /Only the\n\/\/ run\/node\/task path segments own hitboxes/);
+});
+
 test('failure and diagnosis state vocabulary has one owner', () => {
   const model = sources.get('src/model.mjs');
   const diagnosis = sources.get('src/diagnosis.mjs');

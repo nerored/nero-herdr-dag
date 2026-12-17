@@ -28,8 +28,9 @@ function modeBadge(snapshot, language, freshness = snapshotFreshness(snapshot)) 
 
 // Header row 1 is the context path: run > node > task, then status, counts, and
 // a retry marker. Task id and status have priority; the run name is middle
-// truncated and the node is end truncated before either is dropped. Every
-// painted context segment owns a hitbox so the path is clickable.
+// truncated and the node is end truncated before either is dropped. Only the
+// run/node/task path segments own hitboxes (keyed by kind and id); separators,
+// status, counts, and retry markers are inert.
 function renderBreadcrumb(canvas, width, snapshot, ui, { palette, language }, hitboxes) {
   const { run, task, node, showTask } = resolveSelection(snapshot, ui, { allowRunFallback: true });
   const statusEntity = showTask ? task : node ?? run;

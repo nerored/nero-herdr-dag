@@ -1,6 +1,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { charWidth, clean, compactDuration, fit, fitTail, segments, truncateMiddle, width, wrap } from '../src/text.mjs';
+import {
+  agentLabel, charWidth, clean, compactAge, compactDuration, fit, fitTail, modelLabel, segments,
+  shortPath, truncateMiddle, width, wrap,
+} from '../src/text.mjs';
+
+test('neutral text formatting owns home shortening, subject labels, and compact age', () => {
+  assert.equal(shortPath('/home/me/project', '/home/me'), '~/project');
+  assert.equal(shortPath('/home/me', '/home/me'), '~');
+  assert.equal(shortPath('/var/tmp/project', '/home/me'), '/var/tmp/project');
+  assert.equal(shortPath('', '/home/me'), undefined);
+  assert.equal(shortPath(undefined, '/home/me'), undefined);
+  assert.equal(compactAge(3_600_000, 'en'), '1h');
+  assert.equal(compactAge(120_000, 'en'), '2m');
+  assert.equal(compactAge(90_000, 'zh'), '1分');
+  assert.equal(agentLabel({ agent: 'forge' }, 'en'), 'forge');
+  assert.equal(modelLabel({ model: 'acme/code' }, 'en'), 'acme/code');
+  assert.ok(modelLabel({}, 'en'));
+});
 
 test('text-default symbols are one cell, default emoji are two', () => {
   assert.equal(width('⚙'), 1);

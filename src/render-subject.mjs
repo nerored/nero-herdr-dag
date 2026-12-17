@@ -2,43 +2,15 @@ import {
   detailLine, detailSection, fixedBodyLines, labelWidthFor, metricRow, pill, rich,
 } from './frame-primitives.mjs';
 import { diagnosisErrorSection, diagnosisSection, fullReasonSection } from './render-diagnosis.mjs';
+import { progressBlock, replyOutput, sourceHealthSection, sourceSection, thinkingOutput } from './render-panels.mjs';
 import { metricsSection, runWarningCount, warningsSection } from './render-summary.mjs';
 import { statusLabel, t } from './i18n.mjs';
 import { statusColor, statusIcon } from './theme.mjs';
 import { isUnsuccessfulState } from './model.mjs';
-import { compactDuration, truncateMiddle, wrap } from './text.mjs';
+import { agentLabel, compactDuration, modelLabel, shortPath, truncateMiddle, wrap } from './text.mjs';
 
 const ACTIVITY_DETAIL_LINES = 4;
 const ACTIVITY_BODY_LINES = ACTIVITY_DETAIL_LINES + 1;
-
-export function shortPath(value) {
-  if (typeof value !== 'string' || !value) return undefined;
-  const home = process.env.HOME;
-  if (home && value === home) return '~';
-  if (home && value.startsWith(`${home}/`)) return `~/${value.slice(home.length + 1)}`;
-  return value;
-}
-
-export function agentLabel(entity, language) {
-  const entry = entity?.provenance?.agent;
-  if (!entity?.agent) {
-    if (entity?.category && entry?.kind === 'derived') {
-      return t(language, 'agentCategory', { value: entity.category });
-    }
-    return t(language, 'agentNotRecorded');
-  }
-  if (entry?.kind === 'derived' && entry.from === 'category') {
-    return t(language, 'agentCategory', { value: entity.agent });
-  }
-  if (entry?.kind === 'derived' && entry.from === 'agent_type') {
-    return t(language, 'agentType', { value: entity.agent });
-  }
-  return entity.agent;
-}
-
-export function modelLabel(entity, language) {
-  return entity?.model ?? t(language, 'modelNotRecorded');
-}
 
 // A spawned task record carries host summary and spawn metadata that the
 // generic status/metrics block does not show. Plan artifacts are referenced by
@@ -136,16 +108,18 @@ export function taskSubject(task, {
 // One section order for nodes and tasks. A subject only supplies the data that
 // differs; the body owns the order, the compact breakpoints and the width
 // arithmetic so both details panes cannot drift apart. The shared section
-// painters come from render-panels (or render.mjs for reply/thinking) and
-// arrive through `sections`, the same way runSummarySection receives its clock
-// and age callbacks.
+// painters are imported from render-panels directly; callers may still pass a
+// partial `sections` override bag for backward compatibility.
 export function renderSubjectBody(canvas, rect, subject, {
   now, time, motion = true, palette, language, viewportH, freshness, snapshot, verbose = false, sections,
 }) {
   const {
-    progressBlock: paintProgress, sourceHealthSection: paintSourceHealth, sourceSection: paintSource,
-    replyOutput: paintReply, thinkingOutput: paintThinking,
-  } = sections;
+    progressBlock: paintProgress = progressBlock,
+    sourceHealthSection: paintSourceHealth = sourceHealthSection,
+    sourceSection: paintSource = sourceSection,
+    replyOutput: paintReply = replyOutput,
+    thinkingOutput: paintThinking = thinkingOutput,
+  } = sections ?? {};
   const x = rect.x + 2;
   const w = rect.w - 4;
   const bottom = rect.y + rect.h - 1;

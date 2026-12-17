@@ -2,15 +2,19 @@
 // body: the progress block and the empty/source-health/source panels. Panels
 // own presentation only; freshness and selection come from render-view.mjs and
 // this module imports no state, input, or terminal surface.
-import { detailLine, detailSection, rich } from './frame-primitives.mjs';
+import { detailLine, detailSection, fixedBodyLines, rich } from './frame-primitives.mjs';
 import { t } from './i18n.mjs';
-import { PROVENANCE_FIELDS } from './model.mjs';
-import { shortPath } from './render-subject.mjs';
+import { PROVENANCE_FIELDS, TERMINAL, entityState, nodeActivity } from './model.mjs';
 import {
-  captureAgeLabel, capturedDisplay, modeColor, modeName, provenanceValue,
+  captureAgeLabel, capturedDisplay, meaningfulReply, modeColor, modeName, provenanceValue,
   snapshotFreshness, snapshotMode,
 } from './render-view.mjs';
-import { compactDuration, percentBar, width as textWidth } from './text.mjs';
+import { compactDuration, percentBar, shortPath, width as textWidth, wrap } from './text.mjs';
+
+const THINKING_BODY_LINES = 5;
+// The persisted reply is already bounded (1200 characters). This is only a
+// defensive display bound so a pathological context cannot paint forever.
+const REPLY_MAX_LINES = 256;
 function agoLabel(ms, language) {
   if (!Number.isFinite(ms) || ms < 0) return '—';
   if (ms < 1500) return t(language, 'now');
@@ -288,6 +292,85 @@ export function sourceSection(canvas, x, y, w, entity, snapshot, {
     write(field, provenanceValue(entry, language), {
       fg: entry.kind === 'recorded' || entry.kind === 'simulated' ? palette.text : palette.faint,
       dim: entry.kind === 'unavailable',
+    });
+  }
+  return y;
+}
+
+// REPLY is verbose-only and is painted as its own section after ACTIVITY. It is
+// never nested under THINKING: the reasoning block stays self-contained even
+// when a terminal task has no reply recorded.
+export function replyOutput(canvas, x, y, w, bottom, source, palette, language, { verbose = true, record } = {}) {
+  const rawThinking = source.thinking ?? source.task?.thinking;
+  const rawReply = source.reply ?? source.task?.reply;
+  const replyTruncated = source.replyTruncated ?? source.task?.replyTruncated;
+  const replyBytes = source.replyBytes ?? source.task?.replyBytes;
+  const reply = meaningfulReply(rawReply, {
+    thinking: rawThinking,
+    label: source.label,
+    description: source.description ?? source.task?.description ?? source.label,
+    progress: source.progress ?? source.task?.progress,
+    activityText: nodeActivity(source)?.text,
+    error: source.error ?? source.task?.error,
+    children: source.children ?? source.task?.children,
+    logs: source.logs ?? source.task?.logs,
+    verbose,
+  }) ? rawReply : null;
+  const terminal = TERMINAL.has(entityState(source));
+  if (reply && y < bottom - 1) {
+    // The details pane already scrolls; show the whole persisted excerpt
+    // instead of its last 4 lines.
+    y = detailSection(canvas, x, y, w, t(language, 'reply'), palette);
+    const lines = wrap(reply, w - 2);
+    for (const line of lines.slice(0, REPLY_MAX_LINES)) {
+      if (y >= bottom) return y;
+      y = detailLine(canvas, x, y, w, [[line, { fg: palette.text }]], palette);
+    }
+    if (replyTruncated) {
+      if (y >= bottom) return y;
+      const marker = replyBytes !== undefined
+        ? t(language, 'replyTruncated', { bytes: replyBytes })
+        : t(language, 'replyTruncatedUnknown');
+      y = detailLine(canvas, x, y, w, [[marker, { fg: palette.faint, dim: true, italic: true }]], palette);
+    }
+    if (replyTruncated && y < bottom) {
+      // The persisted reply is bounded by design. Point at the read-only raw
+      // record that carries the whole final_response, and say so explicitly
+      // when no safe record is available instead of advertising a fake open.
+      // Only the task record carries the whole final_response. A checkpoint
+      // fallback is still openable, but it must not be advertised as the
+      // source of the full reply.
+      const fullReplyRecord = record?.openKey === 'task';
+      y = detailLine(canvas, x, y, w, [[
+        t(language, fullReplyRecord ? 'replyRecordOpen' : 'replyRecordUnavailable'),
+        { fg: fullReplyRecord ? palette.accent2 : palette.faint, dim: !fullReplyRecord, italic: !fullReplyRecord },
+      ]], palette);
+    }
+    if (lines.length > REPLY_MAX_LINES) {
+      if (y >= bottom) return y;
+      y = detailLine(canvas, x, y, w, [[t(language, 'replyExcerptLimited', { lines: REPLY_MAX_LINES }), {
+        fg: palette.faint, dim: true, italic: true,
+      }]], palette);
+    }
+  } else if (terminal && rawReply === undefined && y < bottom - 1) {
+    y = detailSection(canvas, x, y, w, t(language, 'reply'), palette);
+    y = detailLine(canvas, x, y, w, [[t(language, 'replyNotRecorded'), { fg: palette.faint, dim: true }]], palette);
+  }
+  return y;
+}
+
+export function thinkingOutput(canvas, x, y, w, bottom, source, palette, language) {
+  const rawThinking = source.thinking ?? source.task?.thinking;
+  const terminal = TERMINAL.has(entityState(source));
+  if (y + 1 + THINKING_BODY_LINES <= bottom) {
+    // Atomic fixed block: heading + exactly 5 body rows, or nothing. A reply
+    // is never reused here; absent reasoning says so explicitly.
+    y = detailSection(canvas, x, y, w, t(language, 'thinking'), palette);
+    const body = rawThinking ? wrap(rawThinking, w - 2)
+      : [t(language, terminal ? 'thinkingNotRecorded' : 'thinkingNotYet')];
+    y = fixedBodyLines(canvas, x, y, w, THINKING_BODY_LINES, body, palette, {
+      fg: rawThinking ? palette.dim : palette.faint,
+      dim: !rawThinking,
     });
   }
   return y;

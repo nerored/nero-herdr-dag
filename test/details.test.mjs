@@ -9,6 +9,8 @@ import { detailSection, rich } from '../src/frame-primitives.mjs';
 import { t } from '../src/i18n.mjs';
 import { normalizeSnapshot } from '../src/model.mjs';
 import { MAX_RECORD_BYTES, recordTargetFor } from '../src/records.mjs';
+import { progressBlock } from '../src/render-panels.mjs';
+import { renderSubjectBody, taskSubject } from '../src/render-subject.mjs';
 import {
   meaningfulReply, recordForKey, recordForSelection, renderApp, subjectResolutionStats,
 } from '../src/render.mjs';
@@ -63,6 +65,36 @@ function body(lines, heading) {
   const index = headingIndex(lines, heading);
   return lines.slice(index + 1, index + 6).map(content);
 }
+
+test('renderSubjectBody paints directly without the optional sections callback bag', () => {
+  const canvas = new Canvas(80, 40, { fg: palette.text, bg: palette.panel });
+  const task = { id: 'st_direct', description: 'Direct subject', status: 'running', percent: 40, agent: 'forge' };
+  const subject = taskSubject(task, {
+    elapsed: '0s',
+    progress: { known: true, value: 40, label: '40%' },
+    diagnosis: null, record: null, activity: null,
+  });
+  renderSubjectBody(canvas, { x: 0, y: 0, w: 80, h: 40 }, subject, {
+    now, palette, language: 'en', viewportH: 20, snapshot: syntheticSnapshot(), verbose: false,
+  });
+  const output = canvas.toString(theme);
+  assert.match(output, /Direct subject/);
+  assert.match(output, /40%/);
+  assert.match(output, /forge/);
+
+  let overridden = 0;
+  const compatCanvas = new Canvas(80, 40, { fg: palette.text, bg: palette.panel });
+  renderSubjectBody(compatCanvas, { x: 0, y: 0, w: 80, h: 40 }, subject, {
+    now,
+    palette,
+    language: 'en',
+    viewportH: 20,
+    snapshot: syntheticSnapshot(),
+    verbose: false,
+    sections: { progressBlock: (...args) => { overridden += 1; return progressBlock(...args); } },
+  });
+  assert.equal(overridden, 1, 'a caller-supplied sections bag remains backward-compatible');
+});
 
 test('meaningful replies suppress placeholders, echoes, and duplicate context', () => {
   assert.equal(meaningfulReply(undefined), false);

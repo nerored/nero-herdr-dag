@@ -1,9 +1,7 @@
 import { activitySummary, entityState, isBlockedState, isFailedState, nodeActivity, percentFor, TERMINAL, UNASSIGNED_KEY } from './model.mjs';
-import { agentLabel, modelLabel } from './render-subject.mjs';
 import { pulse, statusColor, statusIcon } from './theme.mjs';
-import { fit, percentBar, sparkline, width } from './text.mjs';
+import { agentLabel, compactAge, fit, modelLabel, percentBar, sparkline, width } from './text.mjs';
 import { statusLabel, t } from './i18n.mjs';
-import { compactAge } from './render-view.mjs';
 
 export const KAOMOJI_TIERS = Object.freeze({ compact: 9, full: 14 });
 export const KAOMOJI_INTERVAL_MS = Object.freeze({

@@ -16,7 +16,8 @@ import {
 } from '../src/theme.mjs';
 import { charWidth, segments, sparkline, width } from '../src/text.mjs';
 import { withOrphanRun } from '../src/orphan-run.mjs';
-import { invalidateOverlayHitboxes } from '../src/render-overlays.mjs';
+import { invalidateOverlayHitboxes, modalFrame, modalListFrame } from '../src/render-overlays.mjs';
+import { renderDuty } from '../src/render-duty.mjs';
 import { t } from '../src/i18n.mjs';
 import { kaomojiFrame, spinnerFrame } from '../src/graph-cells.mjs';
 import { stationMemberMatchesFilter } from '../src/graph-scene.mjs';
@@ -35,6 +36,71 @@ const ui = {
   graphScroll: 0, graphScrollTarget: 0, manualScroll: false, paletteIndex: 0,
   sidebar: true, fps: 12, toasts: [], viewLayer: 'dag',
 };
+
+test('overlay modal scaffolding shares frame, count, filter, selection, and hitbox ownership', () => {
+  const canvas = new Canvas(80, 24, { fg: palette.text, bg: palette.bg });
+  const hitboxes = {};
+  const frame = modalListFrame(canvas, 80, 24, {
+    palette, time: 0, motion: false, title: 'Modal', w: 40, h: 12,
+    hitboxes, panelKey: 'panel', count: 3, listHitboxKey: 'list',
+    filter: { hitboxKey: 'filter', parts: [[' / query', { fg: palette.text }]] },
+  });
+  assert.deepEqual({ x: frame.x, y: frame.y, w: frame.w, h: frame.h }, { x: 20, y: 6, w: 40, h: 12 });
+  assert.deepEqual(hitboxes.panel, { x: 20, y: 6, w: 40, h: 12 });
+  assert.deepEqual(hitboxes.filter, { x: 21, y: 7, w: 38, h: 1 });
+  assert.deepEqual([frame.listTop, frame.listBottom, frame.viewport], [8, 16, 8]);
+  assert.equal(frame.selectRow(9), palette.selection);
+  assert.equal(canvas.cell(21, 9).bg, palette.selection);
+  frame.rowHitbox('row-1', 10);
+  assert.deepEqual(hitboxes.list.get('row-1'), { x: 21, y: 10, w: 38, h: 1 });
+  assert.match(canvas.toString(theme), / 3 /);
+
+  const staticCanvas = new Canvas(80, 24, { fg: palette.text, bg: palette.bg });
+  modalFrame(staticCanvas, 80, 24, {
+    palette, time: 0, motion: true, title: 'Tour', w: 20, h: 6, staticBorder: true,
+    hitboxes, hitboxKey: 'tour',
+  });
+  modalFrame(staticCanvas, 80, 24, {
+    palette, time: 900, motion: true, title: 'Tour', w: 20, h: 6, staticBorder: true,
+    hitboxes, hitboxKey: 'tour',
+  });
+  assert.equal(staticCanvas.cell(hitboxes.tour.x, hitboxes.tour.y).fg, palette.accent);
+});
+
+test('tour overlay keeps its static accent border while motion is enabled', () => {
+  const first = renderApp(snapshot, { ...ui, tour: 2 }, {
+    width: 120, height: 40, time: 0, now, palette, theme,
+  });
+  const later = renderApp(snapshot, { ...ui, tour: 2 }, {
+    width: 120, height: 40, time: 900, now, palette, theme,
+  });
+  const rect = first.hitboxes.tourPanel;
+  assert.equal(first.canvas.cell(rect.x, rect.y).fg, palette.accent);
+  assert.equal(later.canvas.cell(rect.x, rect.y).fg, palette.accent);
+});
+
+test('details and duty paint their panel frame once', () => {
+  const originalFrame = Canvas.prototype.frame;
+  let titles = [];
+  Canvas.prototype.frame = function patchedFrame(x, y, w, h, options = {}) {
+    if (options.title) titles.push(options.title);
+    return originalFrame.call(this, x, y, w, h, options);
+  };
+  try {
+    renderApp(snapshot, { ...ui, viewLayer: 'dag', focus: 'details' }, {
+      width: 120, height: 40, time: 0, now, palette, theme,
+    });
+    assert.equal(titles.length, 3, 'sidebar, graph, and details titles each paint once');
+    assert.equal(new Set(titles).size, titles.length, `panel titles are not double-painted: ${titles.join(' | ')}`);
+    titles = [];
+    renderDuty(new Canvas(54, 20), { x: 0, y: 0, w: 54, h: 20 }, snapshot, ui, {
+      now, time: 0, motion: false, palette, language: 'en', buffers: createFrameBuffers(),
+    });
+    assert.equal(titles.length, 1, 'duty paints its panel title once');
+  } finally {
+    Canvas.prototype.frame = originalFrame;
+  }
+});
 
 test('the dashboard fills the requested frame without horizontal overflow', () => {
   for (const [columns, rows] of [[120, 40], [90, 30], [70, 24]]) {

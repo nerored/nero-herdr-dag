@@ -1,7 +1,7 @@
 import { Canvas } from './canvas.mjs';
 import {
-  createFrameBuffers, detailLine, detailSection, drawScrollbar, fixedBodyLines, graphCanvasFor,
-  metricValue, panel, pill, rich, scratchCanvas,
+  createFrameBuffers, detailLine, detailSection, drawScrollbar, graphCanvasFor,
+  metricValue, panel, panelFrame, pill, rich, scratchCanvas,
 } from './frame-primitives.mjs';
 import { renderFooter, renderHeader } from './render-chrome.mjs';
 import { renderDuty, renderNarrowDuty } from './render-duty.mjs';
@@ -9,13 +9,13 @@ import {
   invalidateOverlayHitboxes, renderHelp, renderPalette, renderSettingsMenu, renderSwitcher, renderTour,
 } from './render-overlays.mjs';
 import {
-  drawIndeterminateBar, progressBlock, renderEmptyState, sourceHealthSection, sourceSection,
+  drawIndeterminateBar, renderEmptyState, sourceHealthSection, sourceSection,
 } from './render-panels.mjs';
 import { runSummarySection, runWarningCount } from './render-summary.mjs';
 import { nodeSubject, renderSubjectBody, taskSubject } from './render-subject.mjs';
 import {
   FOOTER_H, HEADER_H, agentDashboardLayout, bindGraphLayout, dashboardLayout, detailsSubjectKey, displayRunName,
-  entityState, fixedSectionRows, isActiveSnapshot, meaningfulReply, navTasks, percentInfo,
+  fixedSectionRows, isActiveSnapshot, navTasks, percentInfo,
   progressCounts, resolveSelection, runColor, runListLayout, scrollOffset, selectionResolutionFor,
   snapshotFreshness, summaryTime, taskListLayout,
 } from './render-view.mjs';
@@ -31,7 +31,7 @@ import {
 import { statusLabel, t } from './i18n.mjs';
 import {
   activitySummary, elapsedLabel, incoming, isActiveRun, nodeActivity, nodeForTask, nodeMap, outgoing,
-  runStats, TERMINAL, isVirtualRun,
+  runStats, isVirtualRun,
 } from './model.mjs';
 import { scrollbarGeometry } from './scroll.mjs';
 import { contrastRatio, statusColor, statusIcon } from './theme.mjs';
@@ -43,10 +43,6 @@ import { clamp, fit, percentBar, width as textWidth, wrap } from './text.mjs';
 const isViewModel = value => Boolean(value && typeof value === 'object' &&
   value.ui && Object.hasOwn(value, 'snapshot') && Object.hasOwn(value, 'frame'));
 
-const THINKING_BODY_LINES = 5;
-// The persisted reply is already bounded (1200 characters). This is only a
-// defensive display bound so a pathological context cannot paint forever.
-const REPLY_MAX_LINES = 256;
 
 function renderSidebar(canvas, rect, snapshot, ui, { time, now, palette, motion, language }, hitboxes) {
   const x = rect.x + 1;
@@ -410,91 +406,8 @@ function graphPanel(canvas, rect, snapshot, run, ui, {
   return { layout, scroll, maxScroll, viewportH, nodeRects, stationRects, contentH: layout.height, bar };
 }
 
-// REPLY is verbose-only and is painted as its own section after ACTIVITY. It is
-// never nested under THINKING: the reasoning block stays self-contained even
-// when a terminal task has no reply recorded.
-function replyOutput(canvas, x, y, w, bottom, source, palette, language, { verbose = true, record } = {}) {
-  const rawThinking = source.thinking ?? source.task?.thinking;
-  const rawReply = source.reply ?? source.task?.reply;
-  const replyTruncated = source.replyTruncated ?? source.task?.replyTruncated;
-  const replyBytes = source.replyBytes ?? source.task?.replyBytes;
-  const reply = meaningfulReply(rawReply, {
-    thinking: rawThinking,
-    label: source.label,
-    description: source.description ?? source.task?.description ?? source.label,
-    progress: source.progress ?? source.task?.progress,
-    activityText: nodeActivity(source)?.text,
-    error: source.error ?? source.task?.error,
-    children: source.children ?? source.task?.children,
-    logs: source.logs ?? source.task?.logs,
-    verbose,
-  }) ? rawReply : null;
-  const terminal = TERMINAL.has(entityState(source));
-  if (reply && y < bottom - 1) {
-    // The details pane already scrolls; show the whole persisted excerpt
-    // instead of its last 4 lines.
-    y = detailSection(canvas, x, y, w, t(language, 'reply'), palette);
-    const lines = wrap(reply, w - 2);
-    for (const line of lines.slice(0, REPLY_MAX_LINES)) {
-      if (y >= bottom) return y;
-      y = detailLine(canvas, x, y, w, [[line, { fg: palette.text }]], palette);
-    }
-    if (replyTruncated) {
-      if (y >= bottom) return y;
-      const marker = replyBytes !== undefined
-        ? t(language, 'replyTruncated', { bytes: replyBytes })
-        : t(language, 'replyTruncatedUnknown');
-      y = detailLine(canvas, x, y, w, [[marker, { fg: palette.faint, dim: true, italic: true }]], palette);
-    }
-    if (replyTruncated && y < bottom) {
-      // The persisted reply is bounded by design. Point at the read-only raw
-      // record that carries the whole final_response, and say so explicitly
-      // when no safe record is available instead of advertising a fake open.
-      // Only the task record carries the whole final_response. A checkpoint
-      // fallback is still openable, but it must not be advertised as the
-      // source of the full reply.
-      const fullReplyRecord = record?.openKey === 'task';
-      y = detailLine(canvas, x, y, w, [[
-        t(language, fullReplyRecord ? 'replyRecordOpen' : 'replyRecordUnavailable'),
-        { fg: fullReplyRecord ? palette.accent2 : palette.faint, dim: !fullReplyRecord, italic: !fullReplyRecord },
-      ]], palette);
-    }
-    if (lines.length > REPLY_MAX_LINES) {
-      if (y >= bottom) return y;
-      y = detailLine(canvas, x, y, w, [[t(language, 'replyExcerptLimited', { lines: REPLY_MAX_LINES }), {
-        fg: palette.faint, dim: true, italic: true,
-      }]], palette);
-    }
-  } else if (terminal && rawReply === undefined && y < bottom - 1) {
-    y = detailSection(canvas, x, y, w, t(language, 'reply'), palette);
-    y = detailLine(canvas, x, y, w, [[t(language, 'replyNotRecorded'), { fg: palette.faint, dim: true }]], palette);
-  }
-  return y;
-}
-
-function thinkingOutput(canvas, x, y, w, bottom, source, palette, language) {
-  const rawThinking = source.thinking ?? source.task?.thinking;
-  const terminal = TERMINAL.has(entityState(source));
-  if (y + 1 + THINKING_BODY_LINES <= bottom) {
-    // Atomic fixed block: heading + exactly 5 body rows, or nothing. A reply
-    // is never reused here; absent reasoning says so explicitly.
-    y = detailSection(canvas, x, y, w, t(language, 'thinking'), palette);
-    const body = rawThinking ? wrap(rawThinking, w - 2)
-      : [t(language, terminal ? 'thinkingNotRecorded' : 'thinkingNotYet')];
-    y = fixedBodyLines(canvas, x, y, w, THINKING_BODY_LINES, body, palette, {
-      fg: rawThinking ? palette.dim : palette.faint,
-      dim: !rawThinking,
-    });
-  }
-  return y;
-}
-
 // Shared painters come from render-panels; the subject body owns the one section
 // order. The wrappers below only adapt the selected node or task and its clock.
-const SUBJECT_SECTIONS = {
-  progressBlock, sourceHealthSection, sourceSection, replyOutput, thinkingOutput,
-};
-
 function nodeDetails(canvas, rect, run, node, snapshot, ui, {
   now, time, motion = true, palette, language, viewportH, freshness,
 }, selection) {
@@ -514,7 +427,6 @@ function nodeDetails(canvas, rect, run, node, snapshot, ui, {
     links: { from: incoming(run, node.id).map(names), to: outgoing(run, node.id).map(names) },
   }), {
     now, time, motion, palette, language, viewportH, freshness, snapshot, verbose: ui.verbose,
-    sections: SUBJECT_SECTIONS,
   });
 }
 
@@ -535,7 +447,6 @@ function taskDetails(canvas, rect, task, snapshot, ui, {
     warningRun: linked?.run,
   }), {
     now, time, motion, palette, language, viewportH, freshness, snapshot, verbose: ui.verbose,
-    sections: SUBJECT_SECTIONS,
   });
 }
 
@@ -681,20 +592,9 @@ function renderDetails(canvas, rect, snapshot, ui, {
   }
   const inner = scratchCanvas(buffers, 'inner', rect.w, rect.h, palette);
   const local = { x: 0, y: 0, w: rect.w, h: rect.h };
-  panel(inner, local, title, { palette, focused, badge });
+  inner.fill(local.x, local.y, local.w, local.h, { bg: palette.panel, fg: palette.text });
   inner.blit(body, 0, -offset, { x: 1, y: 2, w: rect.w - 2, h: detailsViewportH });
-  const badgeText = badge ? ` ${fit(badge, Math.max(1, Math.floor(rect.w * 0.45)))} ` : '';
-  inner.frame(0, 0, rect.w, rect.h, {
-    border: focused ? palette.borderHot : palette.border,
-    bg: palette.panel,
-    title: fit(title, Math.max(1, rect.w - 6 - textWidth(badgeText))),
-    titleColor: focused ? palette.accent : palette.dim,
-  });
-  if (badgeText) {
-    inner.put(rect.w - 1 - textWidth(badgeText), 0, badgeText, {
-      fg: palette.dim, bg: palette.panel,
-    });
-  }
+  panelFrame(inner, local, title, { palette, focused, badge });
   const barGeometry = scrollbarGeometry({
     y: 2,
     trackHeight: detailsViewportH,

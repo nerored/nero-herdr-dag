@@ -10,7 +10,6 @@ import { diagnosisCompactSection } from './render-diagnosis.mjs';
 import {
   metricsSection, retryInfo, runSummarySection, runWarningCount, warningsSection,
 } from './render-summary.mjs';
-import { agentLabel, modelLabel } from './render-subject.mjs';
 import { statusLabel, t } from './i18n.mjs';
 import {
   activitySummary, elapsedLabel, entityState, incoming, isUnsuccessfulState, nodeActivity, nodeMap, outgoing,
@@ -25,7 +24,7 @@ import {
 } from './render-view.mjs';
 import { scrollbarGeometry } from './scroll.mjs';
 import { statusColor, statusIcon } from './theme.mjs';
-import { clamp, fit, width as textWidth, wrap } from './text.mjs';
+import { agentLabel, clamp, fit, modelLabel, width as textWidth, wrap } from './text.mjs';
 
 function selectionStatus(selection) {
   if (selection?.showTask) return entityState(selection.task, 'pending');

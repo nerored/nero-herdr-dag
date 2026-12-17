@@ -1,5 +1,6 @@
+import { homedir } from 'node:os';
 import { stripVTControlCharacters } from 'node:util';
-import { normalizeLanguage } from './i18n.mjs';
+import { normalizeLanguage, t } from './i18n.mjs';
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
@@ -272,6 +273,48 @@ export function clock(ms) {
   const minutes = Math.floor(total / 60) % 60;
   const seconds = total % 60;
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
+
+// Display-home shortening and the shared subject labels are neutral formatting
+// used by graph cells, panels, and details. They live here so low-level
+// painters never depend upward on the details/frame composition modules.
+export function shortPath(value, home = homedir()) {
+  if (typeof value !== 'string' || !value) return undefined;
+  if (home && value === home) return '~';
+  if (home && value.startsWith(`${home}/`)) return `~/${value.slice(home.length + 1)}`;
+  return value;
+}
+
+export function agentLabel(entity, language) {
+  const entry = entity?.provenance?.agent;
+  if (!entity?.agent) {
+    if (entity?.category && entry?.kind === 'derived') {
+      return t(language, 'agentCategory', { value: entity.category });
+    }
+    return t(language, 'agentNotRecorded');
+  }
+  if (entry?.kind === 'derived' && entry.from === 'category') {
+    return t(language, 'agentCategory', { value: entity.agent });
+  }
+  if (entry?.kind === 'derived' && entry.from === 'agent_type') {
+    return t(language, 'agentType', { value: entity.agent });
+  }
+  return entity.agent;
+}
+
+export function modelLabel(entity, language) {
+  return entity?.model ?? t(language, 'modelNotRecorded');
+}
+
+// The header age must survive 54 columns, so it uses the largest whole unit
+// (8h, 5m, 3s) instead of the full h/m/s clock form. The detail surfaces keep
+// the exact clock where precision is useful.
+export function compactAge(ms, language) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const zh = language === 'zh' || language === 'zh-cn';
+  if (total >= 3600) return `${Math.floor(total / 3600)}${zh ? '小时' : 'h'}`;
+  if (total >= 60) return `${Math.floor(total / 60)}${zh ? '分' : 'm'}`;
+  return `${total}${zh ? '秒' : 's'}`;
 }
 
 export function compactDuration(ms, language = 'en') {

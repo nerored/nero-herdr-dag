@@ -29,26 +29,93 @@ export function invalidateOverlayHitboxes(hitboxes, { hints = false } = {}) {
   hitboxes.settingsOptions.clear();
 }
 
+// Shared modal chrome: scrim, centering, panel fill, pulsing/static border,
+// title, and panel hitbox. Tour keeps its own alpha and static border through
+// the options instead of duplicating the frame.
+export function modalFrame(canvas, width, height, {
+  palette, time = 0, motion = true, title, alpha = 0.58, w, h, x, y,
+  staticBorder = false, hitboxes, hitboxKey,
+}) {
+  canvas.fadeRect(0, 0, width, height, alpha, palette.bg);
+  const left = x ?? Math.floor((width - w) / 2);
+  const top = y ?? Math.floor((height - h) / 2);
+  canvas.fill(left, top, w, h, { bg: palette.panelAlt, fg: palette.text });
+  canvas.box(left, top, w, h, {
+    border: staticBorder || !motion ? palette.accent : pulse(palette.accent, time / 700, 0.3),
+    bg: palette.panelAlt,
+    title,
+    titleColor: palette.accent,
+    double: true,
+  });
+  if (hitboxes && hitboxKey) hitboxes[hitboxKey] = { x: left, y: top, w, h };
+  return { x: left, y: top, w, h };
+}
+
+// Shared modal list scaffold: modal frame plus optional count badge, filter
+// row, list bounds/viewport, selection fill, and row hitbox registration.
+// Painters keep their own row shapes and intentional padding differences.
+export function modalListFrame(canvas, width, height, {
+  palette, time = 0, motion = true, title, alpha = 0.58, w, h, x, y,
+  staticBorder = false, hitboxes, panelKey,
+  count, filter = null, listHitboxKey,
+  listTopOffset = 2, listBottomOffset = 2,
+}) {
+  const rect = modalFrame(canvas, width, height, {
+    palette, time, motion, title, alpha, w, h, x, y, staticBorder, hitboxes, hitboxKey: panelKey,
+  });
+  const left = rect.x;
+  const top = rect.y;
+  if (count !== undefined && count !== null) {
+    const countText = ` ${count} `;
+    canvas.put(left + rect.w - 1 - textWidth(countText), top, countText, {
+      fg: palette.faint, bg: palette.panelAlt,
+    });
+  }
+  let filterRow;
+  if (filter) {
+    filterRow = top + 1;
+    canvas.fill(left + 1, filterRow, rect.w - 2, 1, { bg: palette.selection, fg: palette.text });
+    rich(canvas, left + 2, filterRow, rect.w - 4, filter.parts, palette, palette.selection);
+    if (hitboxes && filter.hitboxKey) {
+      hitboxes[filter.hitboxKey] = { x: left + 1, y: filterRow, w: rect.w - 2, h: 1 };
+    }
+  }
+  if (hitboxes && listHitboxKey) hitboxes[listHitboxKey] = new Map();
+  const listTop = top + listTopOffset;
+  const listBottom = top + rect.h - listBottomOffset;
+  const viewport = Math.max(1, listBottom - listTop);
+  return {
+    ...rect,
+    listTop,
+    listBottom,
+    viewport,
+    filterRow,
+    selectRow(row, { inset = 1, height = 1 } = {}) {
+      canvas.fill(left + inset, row, rect.w - inset * 2, height, {
+        bg: palette.selection, fg: palette.text,
+      });
+      return palette.selection;
+    },
+    rowHitbox(key, row, { inset = 1, height = 1 } = {}) {
+      const entry = { x: left + inset, y: row, w: rect.w - inset * 2, h: height };
+      if (hitboxes && listHitboxKey) hitboxes[listHitboxKey].set(key, entry);
+      return entry;
+    },
+  };
+}
+
 function renderHelp(canvas, width, height, {
   palette, time, motion, language, snapshot, helpScroll = 0, viewLayer = 'agent',
 }, hitboxes) {
   const layer = viewLayer === 'dag' ? 'dag' : 'agent';
-  canvas.fadeRect(0, 0, width, height, 0.58, palette.bg);
   const w = Math.min(68, width - 4);
   // 33 documented rows plus the pinned data line. A 36-row box holds 32 list
   // rows, so 42-row terminals scroll by one row and shorter ones scroll more.
   const h = Math.min(36, height - 3);
-  const x = Math.floor((width - w) / 2);
-  const y = Math.floor((height - h) / 2);
-  canvas.fill(x, y, w, h, { bg: palette.panelAlt, fg: palette.text });
-  canvas.box(x, y, w, h, {
-    border: motion ? pulse(palette.accent, time / 700, 0.3) : palette.accent,
-    bg: palette.panelAlt,
-    title: t(language, 'helpTitle'),
-    titleColor: palette.accent,
-    double: true,
+  const { x, y, listTop, viewport } = modalListFrame(canvas, width, height, {
+    palette, time, motion, title: t(language, 'helpTitle'), w, h,
+    hitboxes, panelKey: 'helpPanel',
   });
-  hitboxes.helpPanel = { x, y, w, h };
   const lines = [
     [t(language, 'helpGroupMove'), ''],
     ['↑/↓  j/k', t(language, 'helpScroll')],
@@ -84,7 +151,7 @@ function renderHelp(canvas, width, height, {
     ['? / Esc', t(language, 'helpClose')],
     ['q', t(language, 'helpQuit')],
   ];
-  const visibleRows = Math.max(1, h - 4);
+  const visibleRows = viewport;
   const total = lines.length;
   const maxScroll = Math.max(0, total - visibleRows);
   const scroll = scrollOffset(helpScroll, maxScroll);
@@ -98,7 +165,7 @@ function renderHelp(canvas, width, height, {
       fg: palette.faint, bg: palette.panelAlt, dim: true,
     });
   }
-  let row = y + 2;
+  let row = listTop;
   for (const [key, description] of lines.slice(scroll, scroll + visibleRows)) {
     if (!description) {
       canvas.put(x + 3, row, key, { fg: palette.accent2, bg: palette.panelAlt, bold: true });
@@ -127,19 +194,13 @@ function renderHelp(canvas, width, height, {
 function renderSettingsMenu(canvas, width, height, {
   palette, time, motion, language, index, animation, themeName,
 }, hitboxes) {
-  canvas.fadeRect(0, 0, width, height, 0.58, palette.bg);
   const w = Math.min(48, width - 4);
   const h = Math.min(11, height - 3);
-  const x = Math.floor((width - w) / 2);
-  const y = Math.floor((height - h) / 2);
-  canvas.fill(x, y, w, h, { bg: palette.panelAlt, fg: palette.text });
-  canvas.box(x, y, w, h, {
-    border: motion ? pulse(palette.accent, time / 700, 0.3) : palette.accent,
-    bg: palette.panelAlt,
-    title: t(language, 'settings'),
-    titleColor: palette.accent,
-    double: true,
+  const frame = modalListFrame(canvas, width, height, {
+    palette, time, motion, title: t(language, 'settings'), w, h,
+    hitboxes, listHitboxKey: 'settingsOptions', listTopOffset: 3, listBottomOffset: 2,
   });
+  const { x, y, w: frameW } = frame;
   const items = [
     { id: 'theme', label: t(language, 'theme'), value: themeName ?? palette.name },
     {
@@ -154,16 +215,15 @@ function renderSettingsMenu(canvas, width, height, {
   items.forEach((item, itemIndex) => {
     const row = y + 3 + itemIndex;
     const selected = itemIndex === index;
-    if (selected) canvas.fill(x + 2, row, w - 4, 1, { bg: palette.selection, fg: palette.text });
-    const bg = selected ? palette.selection : palette.panelAlt;
-    canvas.put(x + 3, row, fit(`${selected ? '▸ ' : '  '}${item.label}: ${item.value}`, w - 8), {
+    const bg = selected ? frame.selectRow(row, { inset: 2 }) : palette.panelAlt;
+    canvas.put(x + 3, row, fit(`${selected ? '▸ ' : '  '}${item.label}: ${item.value}`, frameW - 8), {
       fg: selected ? palette.white : palette.text,
       bg,
       bold: selected,
     });
-    hitboxes.settingsOptions.set(item.id, { x: x + 2, y: row, w: w - 4, h: 1 });
+    frame.rowHitbox(item.id, row, { inset: 2 });
   });
-  canvas.put(x + 3, y + h - 2, fit(t(language, 'settingsHint'), w - 6), {
+  canvas.put(x + 3, y + h - 2, fit(t(language, 'settingsHint'), frameW - 6), {
     fg: palette.faint, bg: palette.panelAlt, dim: true,
   });
 }
@@ -182,38 +242,22 @@ export function switcherView(snapshot, ui) {
 function renderSwitcher(canvas, width, height, snapshot, ui, { palette, time, motion, language }, hitboxes) {
   const { items, activeKey } = switcherView(snapshot, ui);
   const query = String(ui.switcher?.query ?? '');
-  canvas.fadeRect(0, 0, width, height, 0.58, palette.bg);
   const w = Math.min(78, width - 4);
   const h = Math.min(Math.max(12, height - 4), 26);
-  const x = Math.floor((width - w) / 2);
-  const y = Math.floor((height - h) / 2);
-  canvas.fill(x, y, w, h, { bg: palette.panelAlt, fg: palette.text });
-  canvas.box(x, y, w, h, {
-    border: motion ? pulse(palette.accent, time / 700, 0.3) : palette.accent,
-    bg: palette.panelAlt,
-    title: t(language, 'finderTitle'),
-    titleColor: palette.accent,
-    double: true,
-  });
-  const countText = ` ${items.length} `;
-  canvas.put(x + w - 1 - textWidth(countText), y, countText, {
-    fg: palette.faint, bg: palette.panelAlt,
-  });
   const filterLabel = t(language, 'switcherFilter');
-  const filterRow = y + 1;
-  canvas.fill(x + 1, filterRow, w - 2, 1, { bg: palette.selection, fg: palette.text });
-  rich(canvas, x + 2, filterRow, w - 4, [
-    [`/ ${filterLabel} `, { fg: palette.faint }],
-    [query || ' ', { fg: palette.white, bold: Boolean(query) }],
-    [query ? '' : '▏', { fg: palette.accent }],
-  ], palette, palette.selection);
-  hitboxes.switcherPanel = { x, y, w, h };
-  hitboxes.switcherFilter = { x: x + 1, y: filterRow, w: w - 2, h: 1 };
-  hitboxes.switcher = new Map();
-
-  const listTop = y + 2;
-  const listBottom = y + h - 2;
-  const viewport = Math.max(1, listBottom - listTop);
+  const frame = modalListFrame(canvas, width, height, {
+    palette, time, motion, title: t(language, 'finderTitle'), w, h,
+    hitboxes, panelKey: 'switcherPanel', count: items.length, listHitboxKey: 'switcher',
+    filter: {
+      hitboxKey: 'switcherFilter',
+      parts: [
+        [`/ ${filterLabel} `, { fg: palette.faint }],
+        [query || ' ', { fg: palette.white, bold: Boolean(query) }],
+        [query ? '' : '▏', { fg: palette.accent }],
+      ],
+    },
+  });
+  const { x, w: frameW, listTop, listBottom, viewport } = frame;
   const rows = [];
   let lastKind;
   for (const item of items) {
@@ -231,7 +275,7 @@ function renderSwitcher(canvas, width, height, snapshot, ui, { palette, time, mo
   const maxScroll = Math.max(0, rows.length - viewport);
   const offset = clamp(activeRow - Math.floor(viewport / 2), 0, maxScroll);
   if (!items.length) {
-    rich(canvas, x + 3, listTop, w - 6, [
+    rich(canvas, x + 3, listTop, frameW - 6, [
       [t(language, 'switcherEmpty'), { fg: palette.faint, dim: true }],
     ], palette, palette.panelAlt);
   }
@@ -239,31 +283,30 @@ function renderSwitcher(canvas, width, height, snapshot, ui, { palette, time, mo
   for (const entry of rows.slice(offset, offset + viewport)) {
     if (row >= listBottom) break;
     if (entry.header !== undefined) {
-      rich(canvas, x + 2, row, w - 4, [
+      rich(canvas, x + 2, row, frameW - 4, [
         [entry.header, { fg: palette.accent2, bold: true }],
         [' ', { fg: palette.faint }],
-        ['─'.repeat(Math.max(0, w - textWidth(entry.header) - 5)), { fg: palette.border }],
+        ['─'.repeat(Math.max(0, frameW - textWidth(entry.header) - 5)), { fg: palette.border }],
       ], palette, palette.panelAlt);
       row++;
       continue;
     }
     const { item } = entry;
     const selected = item.key === activeKey;
-    if (selected) canvas.fill(x + 1, row, w - 2, 1, { bg: palette.selection, fg: palette.text });
-    const bg = selected ? palette.selection : palette.panelAlt;
+    const bg = selected ? frame.selectRow(row) : palette.panelAlt;
     const itemColor = statusColor(palette, item.status);
-    const detail = item.detail ? fit(item.detail, Math.max(8, Math.floor(w * 0.32))) : '';
-    const labelWidth = Math.max(10, w - 10 - (detail ? textWidth(detail) + 2 : 0));
-    rich(canvas, x + 2, row, w - 4, [
+    const detail = item.detail ? fit(item.detail, Math.max(8, Math.floor(frameW * 0.32))) : '';
+    const labelWidth = Math.max(10, frameW - 10 - (detail ? textWidth(detail) + 2 : 0));
+    rich(canvas, x + 2, row, frameW - 4, [
       [`${selected ? '▸' : ' '} `, { fg: selected ? palette.accent : palette.faint, bold: selected }],
       [`${statusIcon(item.status)} `, { fg: itemColor, bold: true }],
       [fit(item.label, labelWidth), { fg: selected ? palette.white : palette.text, bold: selected }],
       ...(detail ? [[`  ${detail}`, { fg: palette.faint }]] : []),
     ], palette, bg);
-    hitboxes.switcher.set(item.key, { x: x + 1, y: row, w: w - 2, h: 1 });
+    frame.rowHitbox(item.key, row);
     row++;
   }
-  rich(canvas, x + 3, y + h - 2, w - 6, [
+  rich(canvas, x + 3, frame.y + frame.h - 2, frameW - 6, [
     [t(language, 'finderHint'), { fg: palette.faint, dim: true }],
   ], palette, palette.panelAlt);
   return { items, activeKey };
@@ -272,54 +315,40 @@ function renderSwitcher(canvas, width, height, snapshot, ui, { palette, time, mo
 export function renderPalette(canvas, width, height, ui, { palette, time, motion, language }, hitboxes) {
   const items = filterCommands(commandItems(language), ui.paletteFilter);
   const activeIndex = items.length ? clamp(ui.paletteIndex ?? 0, 0, items.length - 1) : 0;
-  canvas.fadeRect(0, 0, width, height, 0.58, palette.bg);
   const w = Math.min(64, width - 4);
   const h = Math.min(22, Math.max(10, height - 4));
-  const x = Math.floor((width - w) / 2);
-  const y = Math.floor((height - h) / 2);
-  canvas.fill(x, y, w, h, { bg: palette.panelAlt, fg: palette.text });
-  canvas.box(x, y, w, h, {
-    border: motion ? pulse(palette.accent, time / 700, 0.3) : palette.accent,
-    bg: palette.panelAlt,
-    title: t(language, 'paletteTitle'),
-    titleColor: palette.accent,
-    double: true,
+  const frame = modalListFrame(canvas, width, height, {
+    palette, time, motion, title: t(language, 'paletteTitle'), w, h,
+    hitboxes, panelKey: 'palettePanel', count: items.length, listHitboxKey: 'palette',
+    filter: {
+      hitboxKey: 'paletteFilter',
+      parts: [
+        [': ', { fg: palette.accent }],
+        [ui.paletteFilter || t(language, 'paletteFilter'), {
+          fg: ui.paletteFilter ? palette.white : palette.faint,
+          bold: Boolean(ui.paletteFilter),
+        }],
+      ],
+    },
   });
-  const countText = ` ${items.length} `;
-  canvas.put(x + w - 1 - textWidth(countText), y, countText, { fg: palette.faint, bg: palette.panelAlt });
-  const filterRow = y + 1;
-  canvas.fill(x + 1, filterRow, w - 2, 1, { bg: palette.selection, fg: palette.text });
-  rich(canvas, x + 2, filterRow, w - 4, [
-    [': ', { fg: palette.accent }],
-    [ui.paletteFilter || t(language, 'paletteFilter'), {
-      fg: ui.paletteFilter ? palette.white : palette.faint,
-      bold: Boolean(ui.paletteFilter),
-    }],
-  ], palette, palette.selection);
-  hitboxes.palettePanel = { x, y, w, h };
-  hitboxes.paletteFilter = { x: x + 1, y: filterRow, w: w - 2, h: 1 };
-  hitboxes.palette = new Map();
-  const listTop = y + 2;
-  const listBottom = y + h - 2;
-  const viewport = Math.max(1, listBottom - listTop);
+  const { x, w: frameW, listTop, listBottom, viewport } = frame;
   if (!items.length) {
-    rich(canvas, x + 3, listTop, w - 6, [[t(language, 'paletteEmpty'), { fg: palette.faint, dim: true }]], palette, palette.panelAlt);
+    rich(canvas, x + 3, listTop, frameW - 6, [[t(language, 'paletteEmpty'), { fg: palette.faint, dim: true }]], palette, palette.panelAlt);
   }
   const offset = clamp(activeIndex - Math.floor(viewport / 2), 0, Math.max(0, items.length - viewport));
   let row = listTop;
   for (const item of items.slice(offset, offset + viewport)) {
     if (row >= listBottom) break;
     const selected = item.id === items[activeIndex]?.id;
-    if (selected) canvas.fill(x + 1, row, w - 2, 1, { bg: palette.selection, fg: palette.text });
-    const bg = selected ? palette.selection : palette.panelAlt;
-    rich(canvas, x + 2, row, w - 4, [
+    const bg = selected ? frame.selectRow(row) : palette.panelAlt;
+    rich(canvas, x + 2, row, frameW - 4, [
       [`${selected ? '▸' : ' '} `, { fg: selected ? palette.accent : palette.faint, bold: selected }],
-      [fit(item.label, w - 8), { fg: selected ? palette.white : palette.text, bold: selected }],
+      [fit(item.label, frameW - 8), { fg: selected ? palette.white : palette.text, bold: selected }],
     ], palette, bg);
-    hitboxes.palette.set(item.id, { x: x + 1, y: row, w: w - 2, h: 1 });
+    frame.rowHitbox(item.id, row);
     row++;
   }
-  rich(canvas, x + 3, y + h - 2, w - 6, [[t(language, 'paletteHint'), { fg: palette.faint, dim: true }]], palette, palette.panelAlt);
+  rich(canvas, x + 3, frame.y + frame.h - 2, frameW - 6, [[t(language, 'paletteHint'), { fg: palette.faint, dim: true }]], palette, palette.panelAlt);
   return { items, activeIndex };
 }
 
@@ -332,28 +361,19 @@ function renderTour(canvas, width, height, ui, { palette, language }, hitboxes) 
     t(language, 'tourStep4'),
     t(language, 'tourStep5'),
   ];
-  canvas.fadeRect(0, 0, width, height, 0.45, palette.bg);
   const w = Math.min(58, width - 4);
   const h = 8;
-  const x = Math.floor((width - w) / 2);
-  const y = Math.max(2, height - h - 3);
-  canvas.fill(x, y, w, h, { bg: palette.panelAlt, fg: palette.text });
-  canvas.box(x, y, w, h, {
-    border: palette.accent,
-    bg: palette.panelAlt,
-    title: t(language, 'tourTitle'),
-    titleColor: palette.accent,
-    double: true,
+  const frame = modalListFrame(canvas, width, height, {
+    palette, title: t(language, 'tourTitle'), alpha: 0.45, w, h,
+    x: Math.floor((width - w) / 2), y: Math.max(2, height - h - 3),
+    staticBorder: true, hitboxes, panelKey: 'tourPanel', count: `${step}/5`,
   });
-  const count = ` ${step}/5 `;
-  canvas.put(x + w - 1 - textWidth(count), y, count, { fg: palette.faint, bg: palette.panelAlt });
-  let row = y + 2;
-  for (const line of wrap(steps[step - 1], w - 6).slice(0, 3)) {
-    rich(canvas, x + 3, row, w - 6, [[line, { fg: palette.text }]], palette, palette.panelAlt);
+  let row = frame.listTop;
+  for (const line of wrap(steps[step - 1], frame.w - 6).slice(0, 3)) {
+    rich(canvas, frame.x + 3, row, frame.w - 6, [[line, { fg: palette.text }]], palette, palette.panelAlt);
     row++;
   }
-  rich(canvas, x + 3, y + h - 2, w - 6, [[t(language, 'tourNext'), { fg: palette.faint, dim: true }]], palette, palette.panelAlt);
-  hitboxes.tourPanel = { x, y, w, h };
+  rich(canvas, frame.x + 3, frame.y + frame.h - 2, frame.w - 6, [[t(language, 'tourNext'), { fg: palette.faint, dim: true }]], palette, palette.panelAlt);
 }
 
 export {
