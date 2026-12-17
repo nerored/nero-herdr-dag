@@ -1,4 +1,4 @@
-import { constants, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { cp, mkdir, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { constants as osConstants } from 'node:os';
 import { randomUUID } from 'node:crypto';

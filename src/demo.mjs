@@ -1,6 +1,6 @@
 import { clean, graphemeSlice } from './text.mjs';
 
-export const CYCLE_MS = 160_000;
+const CYCLE_MS = 160_000;
 
 const NODES = [
   {

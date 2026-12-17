@@ -332,16 +332,6 @@ export function compactDuration(ms, language = 'en') {
   ].filter(Boolean).join(' ');
 }
 
-export function ago(ms) {
-  if (!Number.isFinite(ms) || ms < 0) return '—';
-  if (ms < 1500) return 'now';
-  return `${compactDuration(ms)} ago`;
-}
-
-export function plural(count, singular, pluralWord = `${singular}s`) {
-  return `${count} ${count === 1 ? singular : pluralWord}`;
-}
-
 export function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
 }
@@ -373,10 +363,4 @@ export function truncateMiddle(text, columns) {
     tailWidth += size;
   }
   return `${head}…${tail.join('')}`;
-}
-
-export function relativeTime(iso, now = Date.now()) {
-  const value = Date.parse(iso);
-  if (!Number.isFinite(value)) return '—';
-  return ago(now - value);
 }

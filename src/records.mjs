@@ -73,7 +73,7 @@ function sourceStoreRoot(sourceId, roots, fallback) {
 // `o` action uses: per-source root, 4 MiB cap, regular JSON file. Keeping the
 // winning key lets a caller tell the task record (which carries the full
 // final_response) from the checkpoint fallback.
-export function resolveRecordPath(records, options) {
+function resolveRecordPath(records, options) {
   for (const entry of records ?? []) {
     if (entry.key !== 'task' && entry.key !== 'checkpoint') continue;
     const path = safeRecordPath(entry.root, entry.absolute, options);

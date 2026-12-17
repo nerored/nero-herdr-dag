@@ -421,7 +421,7 @@ test('narrow run rows translate the running count instead of hardcoding English'
   assert.doesNotMatch(rateText, /\d+ pts/);
 });
 
-// F-131: the pane title, the details reset key, and the record action must name
+// The pane title, the details reset key, and the record action must name
 // the same subject for every focus/lastFocus combination, including a task
 // whose linked run is not the clamped run index.
 test('painted subject, details key, and record action agree for every focus combination', () => {
@@ -469,7 +469,7 @@ test('painted subject, details key, and record action agree for every focus comb
   assert.ok(frame.includes('Linked run · 0/1 done · 1 running'));
 });
 
-// F-79: quitting must leave the alternate screen, restore the cursor, and
+// Quitting must leave the alternate screen, restore the cursor, and
 // disable mouse tracking, whether the viewer exits through q or a signal.
 test('q and termination signals restore the terminal before exit', { timeout: 30_000 }, async t => {
   const stops = [

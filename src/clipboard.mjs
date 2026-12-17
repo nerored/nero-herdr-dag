@@ -18,7 +18,7 @@ const SAFE_PAGER_FLAG = /^--?[A-Za-z0-9][A-Za-z0-9-]*$/;
 // optional arguments must be flags (never a second file or a command).
 const PAGER_NAMES = new Set(['less', 'more', 'most', 'pg', 'lv', 'bat', 'batcat', 'cat']);
 
-export function commandExists(command, env = process.env, platform = process.platform) {
+function commandExists(command, env = process.env, platform = process.platform) {
   if (!command) return false;
   if (command.includes('/') || command.includes('\\')) return executableFile(command, platform);
   return readEnv(env).path.split(delimiter).filter(Boolean)

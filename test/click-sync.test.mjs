@@ -668,7 +668,7 @@ const makeInputViewer = async ({ columns = 140, rows = 42 } = {}) => {
   return viewer;
 };
 
-test('F-30 raw stdin chunks keep X10 bytes above 0x7f intact', async () => {
+test('raw stdin chunks keep X10 bytes above 0x7f intact', async () => {
   // A short terminal leaves the Help list scrollable, so the wheel has an
   // observable effect.
   const viewer = await makeInputViewer({ rows: 20 });
@@ -686,7 +686,7 @@ test('F-30 raw stdin chunks keep X10 bytes above 0x7f intact', async () => {
   );
 });
 
-test('F-31 a split mouse report does not dispatch its digits as keys', async () => {
+test('a split mouse report does not dispatch its digits as keys', async () => {
   const viewer = await makeInputViewer();
   viewer.acceptSnapshot(fixture(), { silent: true });
   viewer.ui.completedCollapsed = false;
@@ -717,7 +717,7 @@ test('F-31 a split mouse report does not dispatch its digits as keys', async () 
   assert.equal(viewer.ui.selectedTaskId, targetTask.id, 'the completed report is applied once');
 });
 
-test('F-122 motion reports never select or dismiss a modal', async () => {
+test('motion reports never select or dismiss a modal', async () => {
   const viewer = await makeInputViewer();
   viewer.acceptSnapshot(fixture(), { silent: true });
   viewer.draw();

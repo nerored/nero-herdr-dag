@@ -12,7 +12,7 @@ import {
   switcherItems,
 } from '../src/view-state.mjs';
 import { applySwitcherSelection, createViewer, selectRunById } from '../src/viewer.mjs';
-import { baseUi as makeBaseUi, renderWith, themeFor } from './helpers.mjs';
+import { baseUi as makeBaseUi, frameLines, renderWith, themeFor } from './helpers.mjs';
 
 const now = 1_000_000;
 const snapshot = normalizeSnapshot(new DemoEngine({ now, startOffset: 32_000 }).snapshot(now));
@@ -26,10 +26,6 @@ const render = (overrides = {}, options = {}) => renderWith(
   renderApp, snapshot, baseUi, palette, theme, now, overrides,
   { width: 120, height: 40, ...options },
 );
-
-function frameLines(result) {
-  return result.text.split('\n');
-}
 
 test('structural classes split at 112 and expanded always owns the body', () => {
   assert.equal(structuralFor(54), 'duty');
@@ -400,7 +396,7 @@ test('Chinese duty stays 54 columns and counts CJK cells as two', () => {
   assert.match(result.text, /未记录错误|未记录失败原因/);
 });
 
-// F-96: the copied diagnosis artifact must use the same UI language as the
+// The copied diagnosis artifact must use the same UI language as the
 // panel, not a hardcoded English vocabulary.
 test('the viewer passes its selected language to the diagnosis copy action', async () => {
   const calls = [];
@@ -442,7 +438,7 @@ test('the viewer passes its selected language to the diagnosis copy action', asy
   assert.equal(calls[0][3], 'zh');
 });
 
-// F-158: the wide-mode-only details toast is a message-table entry instead of
+// The wide-mode-only details toast is a message-table entry instead of
 // the viewer's lone hardcoded bilingual string.
 test('the wide-only details toast follows the message table', async () => {
   for (const language of ['en', 'zh']) {

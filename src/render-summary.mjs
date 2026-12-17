@@ -13,7 +13,7 @@ import {
 // Shared retry styling for the metric card and the run summary. Retries are
 // evidence, not a default: a positive count is worth attention, an explicit
 // zero is faint, and both stay bold-only when recordable.
-export function retryStyle(palette, value) {
+function retryStyle(palette, value) {
   return {
     fg: Number(value) > 0 ? palette.warn : palette.faint,
     bold: Number(value) > 0,
@@ -441,7 +441,7 @@ export function summaryRows(run, stats, {
 
 // Paint the pure rows. Metric rows share one label column; grouped headings
 // and the blank spacer before them keep the summary's three blocks distinct.
-export function paintSummaryRows(canvas, x, y, w, rows, labelWidth, palette) {
+function paintSummaryRows(canvas, x, y, w, rows, labelWidth, palette) {
   for (const row of rows) {
     if (row.type === 'gap') {
       y++;

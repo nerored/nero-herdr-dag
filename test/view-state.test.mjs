@@ -542,7 +542,7 @@ test('description-less tasks sort by id instead of throwing', () => {
   assert.deepEqual(items.map(item => item.id), ['r', 'a', 'z', 'b']);
 });
 
-test('F-53 fold state follows the selected run instead of leaking node ids', () => {
+test('fold state follows the selected run instead of leaking node ids', () => {
   const view = { expanded: {} };
   setExpanded(view, 'run_a', 'shared', false);
 
@@ -577,7 +577,7 @@ test('F-53 fold state follows the selected run instead of leaking node ids', () 
   assert.deepEqual([...bare.folded], ['shared']);
 });
 
-test('F-52 sidebar, switcher, and standalone tasks share one navigation order', () => {
+test('sidebar, switcher, and standalone tasks share one navigation order', () => {
   const tasks = [
     { id: 'st_b', status: 'pending', description: 'alpha' },
     { id: 'st_a', status: 'pending', description: 'alpha' },

@@ -316,7 +316,7 @@ setInterval(() => {}, 1000);
   }
 });
 
-// F-166: second successful install, generation numbering, pointer, wrapper.
+// Second successful install, generation numbering, pointer, wrapper.
 test('a second install publishes a new generation and keeps the previous one', { timeout: 30000 }, async t => {
   const base = await temporaryDir(t);
   const agent = join(base, 'agent');
@@ -345,7 +345,7 @@ test('a second install publishes a new generation and keeps the previous one', {
   assert.equal(await exists(join(container, 'generation-000001', 'extension.mjs')), true);
 });
 
-// F-177: current.json is consumed to bound retained generations.
+// current.json is consumed to bound retained generations.
 test('--keep-generations bounds retained generations and keeps current.json valid', { timeout: 60000 }, async t => {
   const base = await temporaryDir(t);
   const agent = join(base, 'agent');
@@ -375,7 +375,7 @@ test('--keep-generations bounds retained generations and keeps current.json vali
   );
 });
 
-// F-177: the retention helper always keeps the generation current.json names.
+// The retention helper always keeps the generation current.json names.
 test('generation pruning never drops the current generation and bounds the rest', async t => {
   const base = await temporaryDir(t);
   const container = join(base, 'integration');
@@ -393,7 +393,7 @@ test('generation pruning never drops the current generation and bounds the rest'
   );
 });
 
-// F-91: an interrupted install's staged copy is pruned; foreign entries survive.
+// An interrupted install's staged copy is pruned; foreign entries survive.
 test('install and uninstall prune owned stale stage directories only', { timeout: 30000 }, async t => {
   const base = await temporaryDir(t);
   const agent = join(base, 'agent');
@@ -425,7 +425,7 @@ test('install and uninstall prune owned stale stage directories only', { timeout
   assert.equal(await readFile(join(foreign, 'notes.txt'), 'utf8'), 'keep');
 });
 
-// F-11: removal ignores a container that changed after the ownership read.
+// Removal ignores a container that changed after the ownership read.
 test('verifyManagedContainer refuses a changed inode or a changed marker', async t => {
   const base = await temporaryDir(t);
   const container = join(base, 'integration');
@@ -446,7 +446,7 @@ test('verifyManagedContainer refuses a changed inode or a changed marker', async
   assert.equal(await readFile(join(container, '.installed-by'), 'utf8'), '// not ours');
 });
 
-// F-90: creation and writes refuse a swapped component instead of following it.
+// Creation and writes refuse a swapped component instead of following it.
 test('install writes through O_NOFOLLOW and creates a generation exclusively', { timeout: 30000 }, async t => {
   const base = await temporaryDir(t);
   const agent = join(base, 'agent');
@@ -479,7 +479,7 @@ test('install writes through O_NOFOLLOW and creates a generation exclusively', {
   assert.equal(await readFile(target, 'utf8'), 'original');
 });
 
-// F-91: a signal during install cleans the staged copy it created.
+// A signal during install cleans the staged copy it created.
 test('SIGINT during an install removes the staged copy it created', { timeout: 60000 }, async t => {
   const base = await temporaryDir(t);
   const checkout = join(base, 'checkout');
@@ -519,7 +519,7 @@ test('SIGINT during an install removes the staged copy it created', { timeout: 6
   assert.equal(await exists(join(agent, 'extensions', wrapperName)), false, 'no wrapper may be published');
 });
 
-// F-80: the user-facing CLI branches that the scripts alone never exercise.
+// The user-facing CLI branches that the scripts alone never exercise.
 test('the CLI serves help, version, unknown commands, and view errors', { timeout: 30000 }, async t => {
   for (const args of [[], ['--help'], ['-h']]) {
     const help = await runNode([cli, ...args]);
@@ -677,7 +677,7 @@ test('the CLI dispatches install and uninstall through the shared scripts', { ti
   assert.equal(await exists(join(agent, 'extensions', wrapperName)), true);
 });
 
-// F-178: a fixed instant makes fixture generation byte-identical.
+// A fixed instant makes fixture generation byte-identical.
 test('make-demo is deterministic with --at/--now and rejects malformed epochs', { timeout: 60000, concurrency: false }, async t => {
   const backup = await readFile(demoSnapshot, 'utf8').catch(error => {
     if (error.code === 'ENOENT') return undefined;

@@ -33,10 +33,10 @@ export const UNASSIGNED_KEY = JSON.stringify(['unassigned']);
 export function entityState(entity, fallback) {
   return entity?.state ?? entity?.status ?? fallback;
 }
-export const ACTIVITY_PHASES = new Set(['waiting', 'text', 'thinking', 'toolArgs', 'tool', 'retry']);
-export const STALL_TOKEN_MS = 30_000;
-export const STALL_WAIT_MS = 90_000;
-export const MODES = new Set(['live', 'saved', 'demo']);
+const ACTIVITY_PHASES = new Set(['waiting', 'text', 'thinking', 'toolArgs', 'tool', 'retry']);
+const STALL_TOKEN_MS = 30_000;
+const STALL_WAIT_MS = 90_000;
+const MODES = new Set(['live', 'saved', 'demo']);
 export const PROVENANCE_FIELDS = ['state', 'percent', 'agent', 'model', 'thinking', 'reply', 'error', 'retries'];
 export const PROVENANCE_KINDS = new Set(['recorded', 'derived', 'simulated', 'unavailable', 'unknown']);
 const PROVENANCE_ORIGINS = new Set(['controller', 'demo-engine', 'legacy-snapshot', 'viewer-placeholder']);
@@ -97,7 +97,7 @@ export function modeFor(raw, { demoMode = false } = {}) {
   return 'live';
 }
 
-export function snapshotProvenance(raw, mode = modeFor(raw)) {
+function snapshotProvenance(raw, mode = modeFor(raw)) {
   const source = raw?.provenance && typeof raw.provenance === 'object' ? raw.provenance : {};
   const demoSource = source.demo ?? raw?.demo;
   const demo = demoSource && typeof demoSource === 'object'
@@ -333,7 +333,7 @@ function normalizeSourceStatus(raw) {
   }).filter(([, value]) => value !== undefined));
 }
 
-export function normalizeActivity(raw) {
+function normalizeActivity(raw) {
   if (!raw || typeof raw !== 'object' || !ACTIVITY_PHASES.has(raw.phase)) return undefined;
   const activity = { phase: raw.phase };
   const value = text(raw.text, 512);
@@ -763,7 +763,7 @@ export function isVirtualRun(run) {
   return Boolean(run) && typeof run === 'object' && run.virtual?.kind === 'orphans';
 }
 
-export function linkedTaskIds(snapshot) {
+function linkedTaskIds(snapshot) {
   return memoLinkedTaskIds(snapshot, state => {
     const ids = new Set();
     for (const run of state.runs ?? []) {

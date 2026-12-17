@@ -12,16 +12,16 @@ import { KAOMOJI_FRAMES, KAOMOJI_INTERVAL_MS } from '../src/graph-cells.mjs';
 import { buildAgentScene, buildGraphOverlay, fullStationRoster, stationTaskRows } from '../src/graph-scene.mjs';
 import { agentRosterLayout, agentTaskListLayout } from '../src/render-view.mjs';
 import { normalizeSnapshot } from '../src/model.mjs';
-import { renderApp, taskListLayout } from '../src/render.mjs';
+import { renderApp } from '../src/render.mjs';
 import { createTheme, palettes, paletteFor } from '../src/theme.mjs';
-import { width as textWidth } from '../src/text.mjs';
-import { hitTargetAt } from '../src/view-model.mjs';
 import { createViewer } from '../src/viewer.mjs';
-import { baseUi, createTestViewer, createUtf8Decoder, themeFor, withTestTimeout } from './helpers.mjs';
+import {
+  assertExactWidths, baseUi, createTestViewer, createUtf8Decoder, frameLines, press, themeFor,
+  withTestTimeout,
+} from './helpers.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const SESSION_ID = 'graph-views-integration-0001';
-const VIEW_NAMES = ['TASK', 'AGENT'];
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -144,25 +144,9 @@ async function makeViewer({
   return { viewer, saves, written, statePath };
 }
 
-function press(viewer, key) {
-  viewer.handleKey(key, { sequence: key, name: key });
-}
-
 function ensureFollow(viewer, desired) {
   if (viewer.ui.follow !== desired) press(viewer, 'f');
   assert.equal(viewer.ui.follow, desired);
-}
-
-function frameLines(frame) {
-  return frame.split('\n');
-}
-
-function assertExactWidths(frame, width, height, label) {
-  const lines = frameLines(frame);
-  assert.equal(lines.length, height, `${label}: height`);
-  for (let row = 0; row < lines.length; row += 1) {
-    assert.equal(textWidth(lines[row]), width, `${label}: row ${row} width`);
-  }
 }
 
 // ---------------------------------------------------------------------------

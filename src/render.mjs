@@ -19,7 +19,7 @@ import {
   progressCounts, renderGraphViewport, resolveSelection, runColor, runListLayout, scrollOffset,
   selectionResolutionFor, snapshotFreshness, summaryTime, taskListLayout,
 } from './render-view.mjs';
-import { nodeScrollTarget, spinnerFrame } from './graph.mjs';
+import { spinnerFrame } from './graph-cells.mjs';
 import {
   renderAgentHistoryRail, renderAgentsWorkspace, renderAgentTasksPanel,
   renderNarrowAgentRuns, renderNarrowAgentRoster, renderNarrowAgentTasks,
@@ -745,15 +745,12 @@ export function renderApp(viewOrSnapshot, uiOrOptions, options = {}) {
 }
 
 export {
-  DEFAULT_STALE_AFTER_MS, FOOTER_H, HEADER_H, capturedAgoLabel, capturedDisplay, compactAge,
-  dashboardLayout, detailsSubjectKey, diagnosisForSelection, displayRunName, entityState, isActiveSnapshot,
-  isFailureState, meaningfulReply, modeColor, modeName, navTasks, orphanNavTasks, percentInfo,
-  progressCounts, recordForSelection, resolveSelection, runListLayout, scrollOffset, selectionResolution,
-  snapshotFreshness, subjectResolutionStats, summaryTime, taskAtPoint, taskListLayout,
-  SUBJECT_RESOLUTION_LIMIT,
+  DEFAULT_STALE_AFTER_MS, dashboardLayout, detailsSubjectKey, diagnosisForSelection,
+  isFailureState, meaningfulReply, navTasks, progressCounts, recordForSelection,
+  runListLayout, selectionResolution, snapshotFreshness, subjectResolutionStats,
+  taskAtPoint, taskListLayout, SUBJECT_RESOLUTION_LIMIT,
 } from './render-view.mjs';
-export { progressBlock, renderEmptyState, sourceHealthSection } from './render-panels.mjs';
 export { recordForKey } from './records.mjs';
-export { contrastRatio, nodeScrollTarget };
+export { contrastRatio };
 export { switcherView } from './render-overlays.mjs';
 export { pillForeground } from './frame-primitives.mjs';

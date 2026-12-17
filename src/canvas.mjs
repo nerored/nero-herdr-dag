@@ -282,4 +282,4 @@ export class Canvas {
   }
 }
 
-export { BOLD, DIM, ITALIC, UNDERLINE };
+export { BOLD, DIM };

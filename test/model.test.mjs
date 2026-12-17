@@ -1107,7 +1107,7 @@ test('a boolean legacy demo flag cannot be trusted as recorded data', () => {
   assert.equal(live.tasks[0].provenance.percent.kind, 'recorded');
 });
 
-test('F-42 task and node turn counts fall back to live progress and run_stats', () => {
+test('task and node turn counts fall back to live progress and run_stats', () => {
   const live = normalizeTask({
     id: 'st_turns_live', status: 'running', live_progress: { turns: 4, tool_calls: 6 },
   });
@@ -1146,7 +1146,7 @@ test('F-42 task and node turn counts fall back to live progress and run_stats', 
   assert.equal(linked.toolCalls, 12);
 });
 
-test('F-52 standalone tasks use the canonical navigation comparator', () => {
+test('standalone tasks use the canonical navigation comparator', () => {
   const tasks = [
     { id: 'st_b', status: 'pending', description: 'alpha' },
     { id: 'st_a', status: 'pending', description: 'alpha' },

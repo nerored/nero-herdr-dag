@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isVirtualRun, navTasks, nodeForTask, normalizeSnapshot } from '../src/model.mjs';
+import { isVirtualRun, nodeForTask, normalizeSnapshot } from '../src/model.mjs';
 import { renderApp } from '../src/render.mjs';
 import { attachFrame, buildViewModel, hitTargetAt } from '../src/view-model.mjs';
 import { createViewerSession } from '../src/viewer-session.mjs';
@@ -13,7 +13,7 @@ import {
 import { buildGraphOverlay, fullStationRoster, stationTaskRows } from '../src/graph-scene.mjs';
 import { ensureSelectionState } from '../src/viewer-selection.mjs';
 import { createViewer } from '../src/viewer.mjs';
-import { themeFor } from './helpers.mjs';
+import { press, themeFor } from './helpers.mjs';
 
 const NOW = Date.UTC(2026, 11, 16, 12, 0, 0);
 const { palette, theme } = themeFor(0);
@@ -251,10 +251,6 @@ async function makeViewer({
   if (snapshot) viewer.acceptSnapshot(snapshot, { silent: true });
   viewer.draw();
   return viewer;
-}
-
-function press(viewer, key, name = key) {
-  viewer.handleKey(key, { sequence: key, name });
 }
 
 // ---------------------------------------------------------------------------

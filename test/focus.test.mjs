@@ -181,7 +181,7 @@ const focusSnapshot = () => normalizeSnapshot({
   tasks: [],
 });
 
-test('F-70 first-seen nodes and tasks are a baseline, not transitions', () => {
+test('first-seen nodes and tasks are a baseline, not transitions', () => {
   const previous = new Map([['run_old:build', 'running'], ['task:st_old', 'running']]);
   const baseline = normalizeSnapshot({
     version: 2, sessionId: 's', connected: true,
@@ -203,7 +203,7 @@ test('F-70 first-seen nodes and tasks are a baseline, not transitions', () => {
   ]);
 });
 
-test('F-68 Help scroll accepts application-cursor sequences and key names', () => {
+test('Help scroll accepts application-cursor sequences and key names', () => {
   const viewport = 5;
   const metrics = { viewport, rows: 22 };
   assert.equal(helpScrollForKey('\x1bOB', { name: 'down' }, metrics), 1);
@@ -215,7 +215,7 @@ test('F-68 Help scroll accepts application-cursor sequences and key names', () =
   assert.equal(helpKeyAction('x', { name: 'up' }, metrics), 'scroll');
 });
 
-test('F-160 focus falls back when the requested region is not painted', () => {
+test('focus falls back when the requested region is not painted', () => {
   const unpaintedDuty = { runs: { viewportH: 0 }, cells: { viewportH: 0 }, details: { viewportH: 10 } };
   assert.equal(focusForStructural('runs', 'duty', unpaintedDuty), 'details');
   assert.equal(focusForStructural('cells', 'duty', unpaintedDuty), 'details');
@@ -328,7 +328,7 @@ test('agent session render and navigation stay inside focused subgraph', () => {
   assert.equal(session.ui.selectedNodeId, 'a');
 });
 
-test('F-160 a duty focus key does not stick to an unpainted RUNS pane', async () => {
+test('a duty focus key does not stick to an unpainted RUNS pane', async () => {
   const viewer = await makeFocusViewer({ columns: 54, rows: 16 });
   viewer.acceptSnapshot(focusSnapshot(), { silent: true });
   viewer.draw();
@@ -339,7 +339,7 @@ test('F-160 a duty focus key does not stick to an unpainted RUNS pane', async ()
   assert.equal(viewer.ui.focus, 'details');
 });
 
-test('F-161 the wheel scrolls Help while the overlay is open', async () => {
+test('the wheel scrolls Help while the overlay is open', async () => {
   const viewer = await makeFocusViewer({ columns: 80, rows: 20 });
   viewer.acceptSnapshot(focusSnapshot(), { silent: true });
   viewer.draw();
@@ -358,7 +358,7 @@ test('F-161 the wheel scrolls Help while the overlay is open', async () => {
   assert.equal(viewer.ui.helpScroll, 0);
 });
 
-test('F-184 help scroll is immediate and has no write-only target', () => {
+test('help scroll is immediate and has no write-only target', () => {
   const state = createViewerState();
   assert.equal(Object.hasOwn(state, 'helpScrollTarget'), false);
   assert.equal(applyHelpScroll(state, 'j', {}, { viewport: 5, rows: 22 }), true);
@@ -366,7 +366,7 @@ test('F-184 help scroll is immediate and has no write-only target', () => {
   assert.equal(Object.hasOwn(state, 'helpScrollTarget'), false);
 });
 
-test('F-156 --once uses the documented frame while watch mode follows the pane', async () => {
+test('--once uses the documented frame while watch mode follows the pane', async () => {
   const frame = async (options, { columns, rows }) => {
     const writes = [];
     const viewer = await createViewer(
@@ -530,7 +530,7 @@ test('viewer duty keys reach Agent and DAG regions at 70x24 and 111x40', async (
   }
 });
 
-test('F-75 viewer instances never share navigation state', async () => {
+test('viewer instances never share navigation state', async () => {
   const fresh = createViewerState();
   fresh.selectedNodeId = 'mutated';
   fresh.folded.add('node');

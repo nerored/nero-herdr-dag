@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { commandExists, osc52, pagerCommand, payloadLines } from '../src/clipboard.mjs';
+import { osc52, pagerCommand, payloadLines } from '../src/clipboard.mjs';
 import {
   diagnosisCopyText, diagnosisFor, diagnosisForKey, diagnosisPathsText,
 } from '../src/diagnosis.mjs';
-import { SAFE_PATH, absolutePath, safeFileWithin } from '../src/safe-path.mjs';
+import { absolutePath, safeFileWithin } from '../src/safe-path.mjs';
 import { modeFor, normalizeSnapshot } from '../src/model.mjs';
 
 const decodeOsc52 = escape =>
@@ -125,20 +125,20 @@ test('pager lookup rejects non-executable files', t => {
   const bin = join(dir, 'less');
   writeFileSync(bin, '#!/bin/sh\n');
   chmodSync(bin, 0o644);
-  assert.equal(commandExists('less', { PATH: dir }), false);
   assert.equal(pagerCommand({ PATH: dir }), undefined);
+  assert.equal(pagerCommand({ PATH: dir, PAGER: 'less' }), undefined);
   chmodSync(bin, 0o755);
-  assert.equal(commandExists('less', { PATH: dir }), true);
   assert.deepEqual(pagerCommand({ PATH: dir }), { command: 'less', args: ['-R'] });
+  assert.deepEqual(pagerCommand({ PATH: dir, PAGER: 'less' }), { command: 'less', args: [] });
 });
 
 // Absolute paths reject C0/C1 control characters, including ESC/CSI.
-test('SAFE_PATH rejects C0 and C1 control characters', () => {
+test('absolute paths reject C0 and C1 control characters', () => {
   for (const bad of ['/tmp/esc\x1b[31m', '/tmp/csi\x9b31m', '/tmp/nul\0', '/tmp/tab\there', '/tmp/del\x7f']) {
-    assert.equal(SAFE_PATH.test(bad), false, JSON.stringify(bad));
     assert.equal(absolutePath(bad), undefined, JSON.stringify(bad));
   }
-  assert.equal(SAFE_PATH.test('/tmp/ok-path_1.json'), true);
+  const ok = join(tmpdir(), 'ok-path_1.json');
+  assert.equal(absolutePath(ok), ok);
 });
 
 // Truncating at a fixed UTF-16 offset must not cut an astral character in half.

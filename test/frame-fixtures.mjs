@@ -10,7 +10,7 @@ import { baseUi, themeFor } from './helpers.mjs';
 process.env.TZ = 'UTC';
 
 // Golden frame fixtures pin the exact painted text and the pointer hitbox map
-// for every surface the renderer split will move. A fixed capture instant, a
+// for every surface the renderer paints. A fixed capture instant, a
 // color-disabled theme, and motion disabled keep the frames deterministic: no
 // clock, spinner, shimmer, or palette path can change a byte.
 

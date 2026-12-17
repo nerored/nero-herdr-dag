@@ -179,7 +179,7 @@ function declaredExports(file) {
 
 // The viewer is allowed to call the frame entry point and the pure helpers
 // that build its inputs. It must not reach into render's private layout or
-// drawing internals: that is the seam the view-model work will formalize.
+// drawing internals: that is the public frame seam the view-model relies on.
 const RENDER_PUBLIC_API = Object.freeze([
   'renderApp',
   'detailsSubjectKey',
@@ -204,7 +204,7 @@ function referenceCounts(file, name, { local = false } = {}) {
   let production = 0;
   let test = 0;
   for (const [other, text] of sources) {
-    // The GAP-9 table names these symbols; it is not a reader of them.
+    // The removed-symbol table names these symbols; it is not a reader of them.
     if (other === SELF) continue;
     // A module-local symbol can only be read inside its own module; the same
     // word in another file is a different binding.
@@ -222,9 +222,9 @@ function referenceCounts(file, name, { local = false } = {}) {
   return { internal, production, test };
 }
 
-// GAP-9 in .omo/plans/quality-and-next.md. Task 26 deleted every symbol; this
-// list now pins the removal so a reintroduced export or lookup fails the scan.
-const GAP9_REMOVED = Object.freeze([
+// Dead and duplicate symbols removed by earlier cleanup. This list pins the
+// removal so a reintroduced export or lookup fails the scan.
+const REMOVED_PUBLIC_SYMBOLS = Object.freeze([
   { name: 'normalizeProvenance', file: 'src/model.mjs', kind: 'export' },
   { name: 'taskStatusCounts', file: 'src/model.mjs', kind: 'export' },
   { name: 'percentOf', file: 'src/model.mjs', kind: 'export' },
@@ -327,8 +327,8 @@ test('viewer imports render only through the public frame API', () => {
   assert.deepEqual(outside, [], `viewer reached past the public frame API: ${outside.join(', ')}`);
 });
 
-test('the GAP-9 dead and duplicate symbols are gone', t => {
-  for (const spec of GAP9_REMOVED) {
+test('the removed dead and duplicate symbols are gone', t => {
+  for (const spec of REMOVED_PUBLIC_SYMBOLS) {
     if (spec.kind === 'export') {
       assert.equal(declaredExports(spec.file).has(spec.name), false,
         `${spec.name} was deleted from ${spec.file}`);
@@ -340,7 +340,7 @@ test('the GAP-9 dead and duplicate symbols are gone', t => {
     assert.equal(readers, 0, `${spec.name} still has a reader`);
   }
 
-  // GAP-9 also calls out the duplicate lookup. The renderer now reads
+  // Earlier cleanup also calls out the duplicate lookup. The renderer now reads
   // model.nodeForTask, the one public task-to-node lookup.
   assert.equal(declaredExports('src/render.mjs').has('linkedNodeForTask'), false,
     'linkedNodeForTask must stay deleted');
@@ -353,8 +353,8 @@ test('the GAP-9 dead and duplicate symbols are gone', t => {
   for (const row of boundaryMatrix()) {
     t.diagnostic(`  ${row.file} -> ${row.imports.length ? row.imports.join(', ') : '(none)'}${row.fs ? ' [+fs]' : ''}`);
   }
-  t.diagnostic('GAP-9 removed symbols');
-  for (const spec of GAP9_REMOVED) t.diagnostic(`  ${spec.name} @ ${spec.file} ${spec.kind} removed`);
+  t.diagnostic('removed dead and duplicate symbols');
+  for (const spec of REMOVED_PUBLIC_SYMBOLS) t.diagnostic(`  ${spec.name} @ ${spec.file} ${spec.kind} removed`);
   t.diagnostic('duplicate lookup: render.linkedNodeForTask removed');
 });
 

@@ -11,7 +11,7 @@ import { agentRosterLayout, agentTaskListLayout } from '../src/render-view.mjs';
 import { advanceRunSelection, reconcileRunSelection } from '../src/view-state.mjs';
 import { dutyFocusForKey } from '../src/viewer-keymap.mjs';
 import { createViewerSession } from '../src/viewer-session.mjs';
-import { createTestViewer } from './helpers.mjs';
+import { createTestViewer, press } from './helpers.mjs';
 
 // A task-only capture with 0 runs and 3 navigation tasks: two running, one
 // completed. The narrow duty pane must expose these orphan tasks even though no
@@ -79,8 +79,6 @@ const dutyViewer = async ({ columns, rows }) => {
   viewer.ui.follow = false;
   return viewer;
 };
-
-const press = (viewer, key, name = key) => viewer.handleKey(key, { sequence: key, name });
 
 test('orphan-only duty paints TASKS and up/down selects each orphan task', async () => {
   for (const [columns, rows] of [[54, 42], [70, 24]]) {

@@ -1,6 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { runSummary } from '../src/run-summary.mjs';
 import { summaryRows } from '../src/render-summary.mjs';
 import { paletteAt } from '../src/theme.mjs';

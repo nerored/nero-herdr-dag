@@ -22,7 +22,7 @@ function normalizeAgent(value) {
   return String(value).normalize('NFC').replace(/\s+/gu, ' ').trim();
 }
 
-export function agentIdentity(node) {
+function agentIdentity(node) {
   const taskAgentCategory = node?.task?.provenance?.agent?.kind === 'derived'
     && node.task.provenance.agent.from === 'category';
   const candidates = [

@@ -19,7 +19,10 @@ import {
   contrastRatio, createTheme, paletteFor, palettes,
 } from '../src/theme.mjs';
 import { width as textWidth } from '../src/text.mjs';
-import { baseUi, createTestViewer, createUtf8Decoder, withTestTimeout } from './helpers.mjs';
+import {
+  assertExactWidths, baseUi, createTestViewer, createUtf8Decoder, frameLines, press, stripAnsi,
+  withTestTimeout,
+} from './helpers.mjs';
 import {
   FRAME_DIR, FRAME_HEIGHTS, FRAME_LANGUAGES, FRAME_SURFACES, FRAME_WIDTHS, expectedFixtureMatrix,
 } from './frame-fixtures.mjs';
@@ -28,7 +31,6 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const ENV_PREFIX = 'env TMPDIR=/tmp/tmp.KQwGT3TUnV NODE_COMPILE_CACHE=/tmp/tmp.KQwGT3TUnV/node-compile-cache BUN_RUNTIME_TRANSPILER_CACHE_PATH=/tmp/tmp.KQwGT3TUnV/bun-transpiler TZ=UTC';
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-const stripAnsi = text => String(text).replace(/\x1b\[[0-9;?<>]*[A-Za-z]/g, '');
 
 const FIXED = Object.freeze({
   created: '2026-12-16T09:00:00.000Z',
@@ -295,21 +297,6 @@ async function checkpointHistoricalSnapshot(baseDir) {
 // Shared helpers
 // ---------------------------------------------------------------------------
 
-function frameLines(text) {
-  return text.split('\n');
-}
-
-function assertExactWidths(text, width, height, label) {
-  const lines = frameLines(stripAnsi(text));
-  assert.equal(lines.length, height, `${label}: height ${lines.length} !== ${height}`);
-  for (let row = 0; row < lines.length; row += 1) {
-    assert.equal(
-      textWidth(lines[row]), width,
-      `${label}: row ${row} width ${textWidth(lines[row])} !== ${width}: ${JSON.stringify(lines[row])}`,
-    );
-  }
-}
-
 function onceOutput(stdout) {
   return stdout.endsWith('\n') ? stdout.slice(0, -1) : stdout;
 }
@@ -364,10 +351,6 @@ function removeSidecar(statePath) {
   rmSync(`${statePath}.view.json`, { force: true });
 }
 
-function press(viewer, key, name = key) {
-  viewer.handleKey(key, { sequence: key, name });
-}
-
 async function makeViewer({
   snapshot, width = 140, height = 42, columns = width, rows = height,
   language = 'en', viewLayer = 'agent', statePath,
@@ -398,14 +381,6 @@ async function makeViewer({
   viewer.ui.follow = false;
   viewer.draw();
   return { viewer, saves, written, statePath: path };
-}
-
-function clickPointFor(text, needle) {
-  const lines = frameLines(text);
-  const row = lines.findIndex(line => line.includes(needle));
-  assert.ok(row >= 0, `frame does not contain ${JSON.stringify(needle)}`);
-  const index = lines[row].indexOf(needle);
-  return { x: textWidth(lines[row].slice(0, index)), y: row };
 }
 
 function kaomojiTokens() {

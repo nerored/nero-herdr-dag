@@ -1237,7 +1237,7 @@ test('task records above the size cap are rejected without being loaded', async 
   assert.match(messages[0], /exceeds/);
 });
 
-test('F-17 pruneRates keeps visible rate state and drops the rest', () => {
+test('pruneRates keeps visible rate state and drops the rest', () => {
   const data = new TaskData({
     sessionId, stateDirs: [descriptor('/tmp/dag-rate-prune', 'in-project', 'repo store')], notify: () => {},
   });
@@ -1255,7 +1255,7 @@ test('F-17 pruneRates keeps visible rate state and drops the rest', () => {
   assert.equal(data.pruneRates(['st_keep']), 0);
 });
 
-test('F-42 task-data and model share reply, retry, cache, rate, and turn evidence', () => {
+test('task-data and model share reply, retry, cache, rate, and turn evidence', () => {
   const host = {
     task_id: 'st_shared_evidence', parent_session_id: sessionId, status: 'failed',
     final_response: 'x'.repeat(1300), error_message: 'upstream failed', failure_kind: 'provider_error',

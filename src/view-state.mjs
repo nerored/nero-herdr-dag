@@ -5,7 +5,7 @@ import { t } from './i18n.mjs';
 // Keep terminal work visible for five minutes after it finishes. The x clear
 // action hides only finished subjects older than this window, and never hides
 // a subject that is still running.
-export const CLEAR_RECENT_MS = 5 * 60_000;
+const CLEAR_RECENT_MS = 5 * 60_000;
 
 // Narrow duty / fullscreen investigation boundary. The sidebar is an escape
 // hatch on investigation only; duty and expanded always own the whole body.

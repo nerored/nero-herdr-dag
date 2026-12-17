@@ -237,7 +237,7 @@ const makeViewer = async ({ columns = 140, rows = 42 } = {}) => {
   return viewer;
 };
 
-test('F-66 a vanished task moves the run and node subject with its replacement', () => {
+test('a vanished task moves the run and node subject with its replacement', () => {
   const after = normalizeSnapshot(dagSnapshot([
     dagRun('run_a', [linkedNode('a0', 'running', 'st_a')]),
     dagRun('run_b', [linkedNode('b0', 'running', 'st_b')], { createdAt: '2026-11-10T00:01:00Z' }),
@@ -259,7 +259,7 @@ test('F-66 a vanished task moves the run and node subject with its replacement',
   assert.equal(selection.selectedTaskUnlinked, false);
 });
 
-test('F-66 an unlinked replacement task never keeps an unrelated node highlight', () => {
+test('an unlinked replacement task never keeps an unrelated node highlight', () => {
   const after = normalizeSnapshot(dagSnapshot([
     dagRun('run_a', [linkedNode('a0', 'running', 'st_a')]),
   ], [{ id: 'st_free', description: 'Free task', status: 'running' }]));
@@ -276,7 +276,7 @@ test('F-66 an unlinked replacement task never keeps an unrelated node highlight'
   assert.equal(selection.selectedNodeId, undefined);
 });
 
-test('F-66 a freshly followed run updates the task subject with its node', async () => {
+test('a freshly followed run updates the task subject with its node', async () => {
   const viewer = await makeViewer();
   viewer.ui.follow = true;
   viewer.acceptSnapshot(dagSnapshot([
@@ -299,7 +299,7 @@ test('F-66 a freshly followed run updates the task subject with its node', async
   assert.equal(viewer.ui.selectedTaskUnlinked, false);
 });
 
-test('F-67 CLI flags require bounded values and reject unknown tokens', () => {
+test('CLI flags require bounded values and reject unknown tokens', () => {
   const invalid = [
     [['--width'], /needs a value/],
     [['--width', '--once'], /needs a value/],
@@ -332,7 +332,7 @@ test('F-67 CLI flags require bounded values and reject unknown tokens', () => {
   });
 });
 
-test('F-69 importing the viewer never parses argv or exits', { timeout: 20_000 }, () => {
+test('importing the viewer never parses argv or exits', { timeout: 20_000 }, () => {
   const dir = mkdtempSync(join(tmpdir(), 'dag-import-'));
   const probe = join(dir, 'probe.mjs');
   const viewerUrl = new URL('../src/viewer.mjs', import.meta.url).href;
@@ -352,7 +352,7 @@ test('F-69 importing the viewer never parses argv or exits', { timeout: 20_000 }
   }
 });
 
-test('F-72 selecting a run reveals it in the RUNS window', () => {
+test('selecting a run reveals it in the RUNS window', () => {
   const state = normalizeSnapshot(dagSnapshot([
     dagRun('run_a', [linkedNode('a0', 'running', 'st_a')]),
     dagRun('run_b', [linkedNode('b0', 'running', 'st_b')], { createdAt: '2026-11-10T00:01:00Z' }),
@@ -372,7 +372,7 @@ test('F-72 selecting a run reveals it in the RUNS window', () => {
   assert.equal(ui.runsScrollTarget, 0);
 });
 
-test('F-72 the right arrow scrolls the duty RUNS list with the selection', async () => {
+test('the right arrow scrolls the duty RUNS list with the selection', async () => {
   const viewer = await makeViewer({ columns: 54, rows: 24 });
   viewer.acceptSnapshot(dagSnapshot([
     dagRun('run_a', [linkedNode('a0', 'running', 'st_a')]),
@@ -387,7 +387,7 @@ test('F-72 the right arrow scrolls the duty RUNS list with the selection', async
   assert.equal(viewer.ui.runsScroll, 1);
 });
 
-test('F-71 cycling nodes in duty reveals the selected CELLS row', async () => {
+test('cycling nodes in duty reveals the selected CELLS row', async () => {
   const viewer = await makeViewer({ columns: 54, rows: 24 });
   const nodes = Array.from({ length: 6 }, (_, index) => linkedNode(
     `n${index}`, index === 0 ? 'running' : 'pending', `st_${index}`,
@@ -410,7 +410,7 @@ test('F-71 cycling nodes in duty reveals the selected CELLS row', async () => {
   assert.deepEqual([...viewer.lastRender.hitboxes.nodes.keys()], [viewer.ui.selectedNodeId]);
 });
 
-test('F-73 a stale switcher key does not select the active row', async () => {
+test('a stale switcher key does not select the active row', async () => {
   const viewer = await makeViewer();
   viewer.acceptSnapshot(dagSnapshot([
     dagRun('run_a', [linkedNode('a0', 'running', 'st_a')]),
@@ -438,7 +438,7 @@ test('F-73 a stale switcher key does not select the active row', async () => {
   else assert.equal(viewer.ui.selectedNodeId, active.split(':').at(-1));
 });
 
-test('F-74 a settings overlay click never falls through to the breadcrumb', async () => {
+test('a settings overlay click never falls through to the breadcrumb', async () => {
   const viewer = await makeViewer();
   viewer.acceptSnapshot(dagSnapshot([
     dagRun('run_a', [linkedNode('a0', 'running', 'st_a0'), linkedNode('a1', 'pending', 'st_a1')]),
@@ -465,7 +465,7 @@ test('F-74 a settings overlay click never falls through to the breadcrumb', asyn
   assert.equal([viewer.ui.selectedRunId, viewer.ui.selectedNodeId, viewer.ui.selectedTaskId].join('|'), selection);
 });
 
-test('F-155 a stale graph node hit is ignored while a current hit still selects', async () => {
+test('a stale graph node hit is ignored while a current hit still selects', async () => {
   const viewer = await makeViewer();
   const tasks = [
     { id: 'st0', description: 'Zero', status: 'running' },

@@ -1,8 +1,10 @@
+import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, watch, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { normalizeSnapshot } from '../src/model.mjs';
 import { createTheme, paletteAt, paletteFor } from '../src/theme.mjs';
+import { width as textWidth } from '../src/text.mjs';
 import { createViewer, createViewerState } from '../src/viewer.mjs';
 
 const mkdtempSync = prefix => {
@@ -119,6 +121,29 @@ export function within(promise, ms, message) {
 }
 
 export const withTestTimeout = within;
+
+// Strip terminal escape sequences before asserting on painted frame text.
+export const stripAnsi = text => String(text).replace(/\x1b\[[0-9;?<>]*[A-Za-z]/g, '');
+
+export function frameLines(frame) {
+  const text = typeof frame === 'string' ? frame : frame?.text;
+  return String(text ?? '').split('\n');
+}
+
+export function assertExactWidths(frame, width, height, label) {
+  const lines = frameLines(stripAnsi(frame));
+  assert.equal(lines.length, height, `${label}: height ${lines.length} !== ${height}`);
+  for (let row = 0; row < lines.length; row += 1) {
+    assert.equal(
+      textWidth(lines[row]), width,
+      `${label}: row ${row} width ${textWidth(lines[row])} !== ${width}: ${JSON.stringify(lines[row])}`,
+    );
+  }
+}
+
+export function press(viewer, key, name = key) {
+  viewer.handleKey(key, { sequence: key, name });
+}
 
 // One streaming decoder per PTY session so multi-byte UTF-8 split across chunks
 // is not corrupted into U+FFFD; callers flush on child exit to drain the tail.

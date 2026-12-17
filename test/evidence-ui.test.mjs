@@ -783,7 +783,7 @@ test('Chinese evidence labels use the same keys and templates', () => {
   assert.match(result.text, /已截断/);
 });
 
-// F-162: pin the semantic color tokens, not only the internally consistent
+// Pin the semantic color tokens, not only the internally consistent
 // foreground derived from the same pillForeground used for painting.
 test('light palette failed and completed pills pin their foreground and background tokens', () => {
   const light = paletteFor('light');

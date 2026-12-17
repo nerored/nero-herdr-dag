@@ -2041,7 +2041,7 @@ const auditSource = (status = 'unreadable') => ({
   ...(status === 'unreadable' ? { error: 'EACCES: permission denied' } : {}),
 });
 
-// F-38: a stale live capture owns the empty body but must not claim CONNECTED.
+// A stale live capture owns the empty body but must not claim CONNECTED.
 test('a stale empty capture renders STALE, not CONNECTED', () => {
   const captured = now - 8 * 3600_000;
   const snap = emptySourceSnapshot({ capturedAt: captured, sources: [auditSource('ok')] });
@@ -2069,7 +2069,7 @@ test('a stale empty capture renders STALE, not CONNECTED', () => {
   assert.doesNotMatch(freshFrame.text, /STALE · No workflow yet\./);
 });
 
-// GAP-11: the header and the details empty state must read the same capture
+// The header and the details empty state must read the same capture
 // age, so crossing a unit threshold changes both labels together.
 test('header and details capture age agree across thresholds', () => {
   const cases = [
@@ -2091,7 +2091,7 @@ test('header and details capture age agree across thresholds', () => {
   }
 });
 
-// F-39: source health is bounded by the empty-state bottom, never the border.
+// Source health is bounded by the empty-state bottom, never the border.
 test('source health cannot paint over the graph box at minimum heights', () => {
   const snap = emptySourceSnapshot({ capturedAt: now - 3000, sources: [auditSource()] });
   for (let height = 12; height <= 18; height++) {
@@ -2109,7 +2109,7 @@ test('source health cannot paint over the graph box at minimum heights', () => {
   }
 });
 
-// F-40: the health block translates its status tokens and count vocabulary,
+// The health block translates its status tokens and count vocabulary,
 // not only the section heading and the tasks/runs panel words.
 test('source health status and counts are translated while English stays stable', () => {
   const zhStatus = { ok: '正常', missing: '缺失', empty: '空', unreadable: '不可读' };
@@ -2133,7 +2133,7 @@ test('source health status and counts are translated while English stays stable'
   }
 });
 
-// F-127: the exported layout helper returns safe degenerate rectangles.
+// The exported layout helper returns safe degenerate rectangles.
 test('dashboardLayout clamps degenerate frames instead of overlapping or negating', () => {
   const tiny = dashboardLayout(8, 8);
   assert.equal(tiny.body.h, 3);
@@ -2151,7 +2151,7 @@ test('dashboardLayout clamps degenerate frames instead of overlapping or negatin
   assert.equal(degenerate.graph, null);
 });
 
-// F-128: painting and focus predicates both come from structuralFor.
+// Painting and focus predicates both come from structuralFor.
 test('the investigation breakpoint is shared at 111/112 columns', () => {
   assert.equal(dashboardLayout(111, 40).layout, 'duty');
   assert.equal(dashboardLayout(111, 40).mode, 'single');
@@ -2168,7 +2168,7 @@ function ghostSnapshot(nodes, edges = []) {
   });
 }
 
-// F-130: a cached layout is only reused for the identical node set.
+// A cached layout is only reused for the identical node set.
 test('a cached graph layout cannot leak nodes absent from the current run', () => {
   const a = { id: 'ghost-a', label: 'ghost-a', state: 'pending' };
   const b = { id: 'ghost-b', label: 'ghost-b', state: 'pending' };
@@ -2189,7 +2189,7 @@ test('a cached graph layout cannot leak nodes absent from the current run', () =
   assert.equal(empty.graph.layout.boxes.size, 0);
 });
 
-// F-132: sub-one rates and near-million counts keep their magnitude.
+// Sub-one rates and near-million counts keep their magnitude.
 test('token rates keep decimals and near-million counts round to m', () => {
   const snap = normalizeSnapshot({
     version: 3, mode: 'live', connected: true, sessionId: 'rate-audit', tasks: [],
@@ -2210,7 +2210,7 @@ test('token rates keep decimals and near-million counts round to m', () => {
   assert.doesNotMatch(result.text, /1000\.0k/);
 });
 
-// F-134: painter and hit-test share one run-block geometry.
+// Painter and hit-test share one run-block geometry.
 test('the run block has one geometry source for painting and task rows', () => {
   for (const [columns, rows] of [[120, 40], [140, 24], [112, 36]]) {
     const result = renderApp(snapshot, ui, {
@@ -2227,7 +2227,7 @@ test('the run block has one geometry source for painting and task rows', () => {
   }
 });
 
-// F-135: non-finite scroll offsets fall back to the top instead of NaN slicing.
+// Non-finite scroll offsets fall back to the top instead of NaN slicing.
 test('NaN and string scroll offsets fall back to a finite top-of-list frame', () => {
   const result = renderApp(snapshot, {
     ...ui, taskScope: 'all', completedCollapsed: false,
@@ -2256,7 +2256,7 @@ test('NaN and string scroll offsets fall back to a finite top-of-list frame', ()
   assert.equal(narrow.scroll.details.offset, 0);
 });
 
-// F-182: render re-exports theme's WCAG helpers instead of a divergent copy.
+// Render re-exports theme's WCAG helpers instead of a divergent copy.
 test('contrast helpers are theme helpers with the same invalid-color fallback', () => {
   for (const [foreground, background] of [
     ['#ffffff', '#000000'], ['#585858', '#363636'], ['#22c55e', '#0b1220'],
@@ -2270,7 +2270,7 @@ test('contrast helpers are theme helpers with the same invalid-color fallback', 
   assert.equal(pillForeground(''), '#ffffff');
 });
 
-// F-95: the header freshness, the record action, and the diagnosis card all
+// The header freshness, the record action, and the diagnosis card all
 // take their mode from model.modeFor instead of keeping separate derivations.
 test('render freshness and record mode use the shared modeFor answer', () => {
   const snapshots = [

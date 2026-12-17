@@ -523,7 +523,7 @@ test('stale duty elapsed is pinned to capturedAt at 54 columns', () => {
   assert.doesNotMatch(later.text, /00:02:00|00:03:00/);
 });
 
-// ---- F-33 / F-34: one record resolver for the hint, the display, and `o` ----
+// ---- One record resolver for the hint, the display, and `o` ----
 
 function recordStore() {
   const root = mkdtempSync(join(tmpdir(), 'herdr-detail-record-'));
@@ -715,7 +715,7 @@ test('a checkpoint fallback never claims to hold the full reply record', () => {
   }
 });
 
-// ---- F-35 / F-36: per-snapshot resolution and scratch canvas reuse ----
+// ---- Per-snapshot resolution and scratch canvas reuse ----
 
 test('record resolution is memoized for a snapshot while the open action revalidates', () => {
   const root = recordStore();
@@ -793,7 +793,7 @@ test('repeated details frames reuse their scratch canvases without leaking conte
   for (const line of returned.text.split('\n')) assert.equal(textWidth(line), 140);
 });
 
-// ---- F-76: literal display-width oracles for the text engine ----
+// ---- Literal display-width oracles for the text engine ----
 
 test('wrapTokens shares plain wrap rules and ellipsizeTokens keeps token style', () => {
   const cases = [
@@ -943,9 +943,9 @@ test('canvas rows keep display width when wide glyphs are overwritten or clipped
   for (const line of canvas.toString(theme).split('\n')) assert.equal(textWidth(line), 8);
 });
 
-// ---- F-125: a timestamp-less history owns no time axis ----
+// ---- A timestamp-less history owns no time axis ----
 
-// F-126 deleted the unreachable single/zero-sample axis branches. Their labels
+// The unreachable single/zero-sample axis branches were deleted. Their labels
 // stay part of the message table until the i18n cleanup can remove them.
 test('legacy single-sample rate labels remain available', () => {
   assert.equal(t('en', 'rateSingleSample'), '1 sample');
@@ -970,7 +970,7 @@ test('a timestamp-less rate history leaves the time-axis slot blank', () => {
   assert.doesNotMatch(block, /-\d+s/, 'no timestamp span is invented');
 });
 
-// ---- F-129: diagnosis parts keep their own styles ----
+// ---- Diagnosis parts keep their own styles ----
 
 test('status mismatch and mode keep their distinct styles in fitting and wrapped rows', () => {
   const snapshot = synthetic({ state: 'running' }, { status: 'failed' });

@@ -686,7 +686,7 @@ test('edge animation recolors wire glyphs without dot markers', () => {
 
 // ---- Phase 3 regressions (ui-render-a) ----
 
-// F-22: slot choice is a slot DP, not a C(columns, count) enumeration. The
+// Slot choice is a slot DP, not a C(columns, count) enumeration. The
 // 40-of-80 case would not terminate under the old depth-first search.
 test('slot assignment is polynomial and always distinct', () => {
   assert.deepEqual(assignSlots(3, [0, 0, 0], 5), [0, 1, 2]);
@@ -702,7 +702,7 @@ test('slot assignment is polynomial and always distinct', () => {
   }
 });
 
-// F-112: layout height (and therefore the per-frame canvas/grid) is bounded.
+// Layout height (and therefore the per-frame canvas/grid) is bounded.
 test('a very long workflow is capped at MAX_LAYOUT_ROWS', () => {
   const nodes = Array.from({ length: 500 }, (_, index) => ({
     id: `long-${index}`, label: `long-${index}`, state: 'pending',
@@ -823,7 +823,7 @@ test('a capped layout is reusable only when its hidden count completes the node 
   );
 });
 
-// F-113: two independent edges crossing are not painted as a dependency
+// Two independent edges crossing are not painted as a dependency
 // junction; a real fan-in/fan-out junction keeps its cross glyph.
 test('a false wire crossing is painted as a pass-under, not a junction', () => {
   const now = 1_000_000;

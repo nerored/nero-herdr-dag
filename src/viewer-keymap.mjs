@@ -27,19 +27,19 @@ export function isEscapeKey(key, pressed) {
   return key === '\x1b' || key === 'escape' || pressed?.name === 'escape';
 }
 
-export function isBackspaceKey(key, pressed) {
+function isBackspaceKey(key, pressed) {
   return key === '\x7f' || key === '\b' || pressed?.name === 'backspace';
 }
 
-export function isEnterKey(key, pressed) {
+function isEnterKey(key, pressed) {
   return key === '\r' || key === '\n' || pressed?.name === 'return' || pressed?.name === 'enter';
 }
 
-export function isPrintableKey(key) {
+function isPrintableKey(key) {
   return typeof key === 'string' && key.length === 1 && key.charCodeAt(0) >= 32 && key !== '\x7f';
 }
 
-export function isQuitKey(key) {
+function isQuitKey(key) {
   return key === 'q' || key === '\x03' || key === '\x04';
 }
 
@@ -85,7 +85,7 @@ export const DUTY_FOCUS_KEYS = Object.freeze({
 
 // Agent layers keep the same 1..4 ordering but address the AGENTS workspace and
 // the AGENT TASKS inspector instead of DAG cells/orphan tasks.
-export const AGENT_DUTY_FOCUS_KEYS = Object.freeze({
+const AGENT_DUTY_FOCUS_KEYS = Object.freeze({
   '1': 'runs', '2': 'agents', '3': 'tasks', '4': 'details',
 });
 

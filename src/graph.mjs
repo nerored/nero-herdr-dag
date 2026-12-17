@@ -1,7 +1,7 @@
 import { layers } from './model.mjs';
 import { graphScene, sceneSignature } from './graph-scene.mjs';
 import { mix } from './theme.mjs';
-import { nodeIcon as paintNodeIcon, paintTaskCell, spinnerFrame as paintSpinnerFrame, taskCardHeight, stationCardHeight } from './graph-cells.mjs';
+import { paintTaskCell, taskCardHeight, stationCardHeight } from './graph-cells.mjs';
 
 const WIRE_GLYPHS = {
   0: ' ', 1: '│', 2: '│', 3: '│',
@@ -53,14 +53,6 @@ export function wireShimmerIntensity(distance, total, time) {
   const bandDistance = Math.abs(distance + SHIMMER_PADDING - shimmerSweep(total, time));
   if (bandDistance > SHIMMER_BAND_HALF_WIDTH) return 0;
   return 0.5 * (1 + Math.cos(Math.PI * (bandDistance / SHIMMER_BAND_HALF_WIDTH)));
-}
-
-export function spinnerFrame(time) {
-  return paintSpinnerFrame(time);
-}
-
-export function nodeIcon(node, time, motion = true) {
-  return paintNodeIcon(node, time, motion);
 }
 
 // Wire cells live in parallel typed arrays. A per-cell object for every row
@@ -925,7 +917,7 @@ export function drawGraph(canvas, layout, options) {
   }
 }
 
-export { WIRE_GLYPHS, WireRaster, wirePoints, routeWirePoints, cellsAlong, pathHitsBox, MAX_LAYOUT_ROWS };
+export { WIRE_GLYPHS, wirePoints, pathHitsBox, MAX_LAYOUT_ROWS };
 
 export function nodeScrollTarget(layout, nodeId, viewportHeight) {
   const box = layout.perspective === 'agent' ? layout.boxes.get(layout.nodeToStation?.get(nodeId)) : layout.boxes.get(nodeId);

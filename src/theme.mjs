@@ -229,14 +229,6 @@ export function mix(a, b, t) {
   return rgbToHex([ar + (br - ar) * t, ag + (bg - ag) * t, ab + (bb - ab) * t]);
 }
 
-export function lighten(color, amount) {
-  return mix(color, '#ffffff', amount);
-}
-
-export function darken(color, amount) {
-  return mix(color, '#000000', amount);
-}
-
 export function pulse(color, t, amount = 0.35) {
   return mix(color, '#ffffff', 0.12 + (Math.sin(t) * 0.5 + 0.5) * amount);
 }

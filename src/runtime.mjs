@@ -37,6 +37,3 @@ export async function resolveViewerRuntime({ env = process.env, execPath = proce
   }
   throw new Error('The DAG viewer requires Bun 1.4+ or Node.js 24+. Install bun on PATH or set OMO_HERDR_DAG_STUDIO_RUNTIME, then open the pane again.');
 }
-
-// Keep the previous export for callers installed from older generations.
-export const resolveViewerNode = resolveViewerRuntime;
