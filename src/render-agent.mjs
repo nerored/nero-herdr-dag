@@ -2,6 +2,8 @@
 // AGENT TASKS inspector plus the compact narrow stack. This leaf deliberately
 // depends only on the allowlisted pure view/graph helpers and shared frame
 // primitives; render.mjs owns dispatch, chrome, and hitbox registration.
+// 中文说明：宽屏 RUNS/AGENTS/AGENT TASKS 与窄屏布局共用纯视图辅助函数，保证站点身份、
+// 选中态与标签宽窄一致；滚动条几何统一来自 scrollbarGeometry。
 import { drawScrollbar, panel, rich } from './frame-primitives.mjs';
 import {
   agentHistoryLayout, agentRosterLayout, agentRosterRowView, agentRosterState, agentRunRowView,

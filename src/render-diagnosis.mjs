@@ -12,6 +12,8 @@ import {
 import { entityState, modeName } from './render-view.mjs';
 import { isUnsuccessfulState } from './model.mjs';
 
+// 中文说明：诊断只呈现已记录证据并显式标记缺失；紧凑与完整视图共用状态/来源映射，
+// 本地化后的前缀不再被代码重复剥离。
 function errorSourceLine(canvas, x, y, w, entity, palette, language) {
   if (!entity.error || (entity.errorSource === undefined && entity.errorKind === undefined)) return y;
   const source = entity.errorSource !== undefined

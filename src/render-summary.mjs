@@ -10,6 +10,7 @@ import {
   compactDuration, fit, sparkline, width as textWidth, wrap,
 } from './text.mjs';
 
+// 中文说明：指标只呈现真实记录值并标注样本覆盖；常数序列不是趋势，无时间戳历史不画时间轴。
 // Shared retry styling for the metric card and the run summary. Retries are
 // evidence, not a default: a positive count is worth attention, an explicit
 // zero is faint, and both stay bold-only when recordable.
@@ -81,7 +82,7 @@ function tokenRateLine(canvas, x, y, w, rate, kind, palette, language, history, 
   const reserved = stacked
     ? textWidth(reading) + kindWidth + textWidth(axis) + 4
     : fixed;
-  // N5 bound: the producer ring caps at 32 samples (task-data). The chart owns
+  // Bound: the producer ring caps at 32 samples (task-data). The chart owns
   // the same bounded width for every kind; a constant series paints one flat
   // strip rather than synthesizing variation from unpainted leading slots.
   const chartWidth = Math.max(4, Math.min(18, valueW - reserved));

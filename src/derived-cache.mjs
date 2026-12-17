@@ -31,6 +31,8 @@
 // runs <= SNAPSHOT_LIMITS.runs). No frame path looks up a freshly synthesized
 // key object, so the inner maps are bounded by snapshot cardinality and die
 // with the WeakMap key. runSummary keeps its own four-clock ring.
+// 中文说明：缓存键是快照/运行对象的身份（快照只读且每次被整体替换，因此随对象自动失效）；
+// 返回值被冻结或包装成只读视图；runSummary 以时钟为键保留 4 个环，subject-resolution 是上限 8 的 LRU。
 
 import { BoundedCache } from './bounded-cache.mjs';
 

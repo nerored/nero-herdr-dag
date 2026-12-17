@@ -11,6 +11,8 @@ import {
 } from './render-view.mjs';
 import { compactDuration, percentBar, shortPath, width as textWidth, wrap } from './text.mjs';
 
+// 中文说明：未知百分比不是 0（运行中绘制不动进度条）；回复/思考正文有防御性行数上限；
+// 面板只负责呈现，不拥有状态、输入或终端。
 const THINKING_BODY_LINES = 5;
 // The persisted reply is already bounded (1200 characters). This is only a
 // defensive display bound so a pathological context cannot paint forever.

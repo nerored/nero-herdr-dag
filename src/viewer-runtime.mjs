@@ -134,6 +134,8 @@ function childExit(child) {
 // The runtime owns terminal state, the frame clock, the pager child, stdin
 // handlers, signals, and the close sequence. It receives draw/session/source
 // adapters and never writes the session snapshot or view model.
+// 中文说明：帧率按活动状态与上一帧耗时分级（24/10/15/30 fps）；分页器打开和关闭期间
+// 暂停帧定时；teardown 严格按固定步骤顺序执行，致命错误也复用同一清理路径。
 export function createViewerRuntime({
   session,
   source,

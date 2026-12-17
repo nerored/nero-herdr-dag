@@ -3,6 +3,8 @@ export const languages = [
   { id: 'zh', label: '中文' },
 ];
 
+// 中文说明：en/zh 消息表必须保持键与占位符集合完全一致；缺键时回退英文，但测试要求双语齐备。
+// ===== 英文消息表（en） =====
 const en = {
   navigation: 'NAVIGATION',
   runs: 'RUNS',
@@ -483,6 +485,7 @@ const en = {
   graphStatusUnknown: 'unknown',
 };
 
+// ===== 中文消息表（zh） =====
 const zh = {
   navigation: '导航',
   runs: '运行',
@@ -963,6 +966,7 @@ const zh = {
   graphStatusUnknown: '未知',
 };
 
+// ===== 导出消息表与语言/占位符工具 =====
 export const messages = { en, zh };
 
 export function normalizeLanguage(value) {

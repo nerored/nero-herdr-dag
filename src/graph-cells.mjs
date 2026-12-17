@@ -3,6 +3,8 @@ import { pulse, statusColor, statusIcon } from './theme.mjs';
 import { agentLabel, compactAge, fit, modelLabel, percentBar, sparkline, width } from './text.mjs';
 import { statusLabel, t } from './i18n.mjs';
 
+// 中文说明：卡片高度按宽度与折叠档位固定（任务 7/5/3，站点 8/6/3）；颜文字/旋转器只在
+// 有动画且连接新鲜时推进；进度扫光只用于 0<百分比<100。
 export const KAOMOJI_TIERS = Object.freeze({ compact: 9, full: 14 });
 export const KAOMOJI_INTERVAL_MS = Object.freeze({
   running: 360, waiting: 600, blocked: 600, failed: 340, completed: 480,

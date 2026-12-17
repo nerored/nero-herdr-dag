@@ -55,6 +55,8 @@ function explicitProvenanceEntry(value) {
 // explicit producer provenance, then the legacy `unknown` marker for
 // untrusted snapshots, otherwise the computed entry and finally `unavailable`
 // when a trusted source has no evidence. Demo snapshots are simulated as a whole.
+// 中文说明：provenance 统一优先级：显式生产者证据 → 旧快照 unknown 标记 → 计算值 → unavailable；
+// demo 模式整体标记 simulated。Agent 回退顺序为 agent→agent_type→任务/来源 category，且保留真实来源。
 function buildProvenance(raw, computed, { mode = 'live', legacy = false, fields = PROVENANCE_FIELDS, resolve } = {}) {
   if (mode === 'demo') {
     return Object.fromEntries(fields.map(field => [field, provenanceEntry('simulated')]));

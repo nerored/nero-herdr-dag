@@ -36,6 +36,8 @@ import { criticalNodeIds, focusSubgraph, nextNodeId } from './cockpit.mjs';
 // Fresh viewer UI state. createViewer() keeps its runtime (snapshot, render,
 // watcher) in that instance's closure, so two viewers never share navigation
 // state and tests can build isolated viewers instead of the process singleton.
+// 中文说明：会话是 UI 状态、可见快照与视图模型的唯一所有者，输入/运行时只能调用命令；
+// 偏好写盘异步跟踪并在关闭前 flush；占位安装通过单一原子路径重置基线、reconcile 并请求重绘。
 export function createViewerState({
   noMotion = false, language = 'en', themeName, fps = 60,
   staleAfter = staleAfterMs(), ...overrides
@@ -217,7 +219,7 @@ export function createViewerSession({
   // Exactly one graph layout is retained (cap = 1): changing the run, graph
   // width, folded set or node/edge structure replaces the entry, so a viewer
   // that watches many runs cannot retain their layouts. The wire raster inside
-  // computeLayout/drawGraph has its own single-entry cache (task 33).
+  // computeLayout/drawGraph keeps its own single-entry cache in graph.mjs.
   const graphLayoutCache = new SingleEntryCache('graph-layout');
   const ui = createViewerState({ noMotion, language, themeName, fps, staleAfter });
   const vm = buildViewModel(null, ui);

@@ -10,6 +10,8 @@ import { filterSwitcher, reconcileSwitcher, switcherItems } from './view-state.m
 // entry point, so the module graph stays acyclic.
 import { capturedDisplay, modeName, navTasks, scrollOffset } from './render-view.mjs';
 
+// 中文说明：模态打开时先失效底层命中框；所有弹层共用 modalFrame/modalListFrame，
+// 仅 tour 通过参数保留半透明背景与静态边框等刻意差异。
 // A modal owns the pointer while it is open: every row hitbox painted under it
 // must stop matching. `hints` is the stronger reset the full-screen switcher
 // uses, because it also replaces the footer hints and the settings entry.

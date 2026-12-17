@@ -587,6 +587,9 @@ export class TaskData {
   // Merge one record into a map, selecting a whole record per task id. Fields
   // are only merged when the record comes from the same source; across stores
   // the winner stays intact and the loser becomes variant metadata.
+  // 中文说明：合并规则：跨来源整条取胜，输者进入 variants；同来源才逐字段合并，终态清理
+  // activity/progress 并保留较新的完成时间；同版本同为活跃的 live 覆盖按同版本补丁处理；
+  // 快照用 FIFO（广度优先、根优先）挂接子任务。
   mergeEntry(map, raw, task, source, parentSessionId = raw?.parent_session_id ?? this.sessionId) {
     const candidate = {
       task,

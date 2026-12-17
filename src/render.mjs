@@ -36,6 +36,8 @@ import { clamp, percentBar, width as textWidth, wrap } from './text.mjs';
 // renderApp's canonical input is the view model built by view-model.mjs. The
 // direct (snapshot, ui, options) form stays available for embedders and frame
 // fixtures: it wraps the same pair in a bare model, never a second paint path.
+// 中文说明：renderApp 是唯一绘制入口，所有区域/滚动条命中框在此统一登记并裁剪到主体区；
+// 面板只绘制并返回几何，模态打开时先失效底层命中框。
 const isViewModel = value => Boolean(value && typeof value === 'object' &&
   value.ui && Object.hasOwn(value, 'snapshot') && Object.hasOwn(value, 'frame'));
 

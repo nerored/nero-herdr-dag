@@ -43,6 +43,8 @@ export function runFooterAction(action, { toggleMouse, clear } = {}) {
 export function createViewerInput(ctx) {
   const { session, state } = ctx;
 
+  // 中文说明：模态优先于指针/滚轮；左键按在滚动条滑块上进入拖拽态，移动按轨道映射偏移且
+  // 绝不改变选择；非拖拽期间的 motion 事件必须惰性。
   function onMouseEvent(mouse) {
     const { ui } = session;
     // Readline may also emit a keypress for the same bytes; ignore that copy.

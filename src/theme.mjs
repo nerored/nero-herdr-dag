@@ -3,6 +3,8 @@ import { segments } from './text.mjs';
 // The built-in themes mirror OmO's theme set. Colors are resolved from OmO's
 // bundled dark/light/grok-day/grok-night definitions, remapped onto the
 // dashboard's palette tokens.
+// 中文说明：调色板镜像 OmO 主题；system 跟随终端外观并保持透明背景；对比度、渐变、真彩色探测
+// 与颜色解析均为纯函数，十六进制缓存有固定上限。
 export const palettes = {
   dark: {
     name: 'dark',

@@ -3,6 +3,8 @@ import { entityState, isBlockedState, isFailedState } from './model.mjs';
 // Pure triage helpers shared by the renderer and the viewer. Keeping the
 // filter/focus rules here means the graph, the summary chips, and the key
 // handlers cannot disagree about what "failed" or "critical" means.
+// 中文说明：筛选与焦点规则和图形渲染共用同一实体状态语义；critical 计数取摘要与当前节点的
+// 交集，保证状态标签、统计和实际绘制一致。
 
 export function nodeState(node) {
   return entityState(node);

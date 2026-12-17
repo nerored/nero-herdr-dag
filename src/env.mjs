@@ -13,7 +13,7 @@ import { delimiter, join, resolve } from 'node:path';
 //   HOME (text.mjs shortPath display-home shortening via homedir())
 //
 // name                         type   default                         invalid value / notes
-// OMO_HERDR_DAG_STUDIO_STALE_MS int   60000 ms                        <=0, empty or non-numeric -> default
+// OMO_HERDR_DAG_STUDIO_STALE_MS num   60000 ms                        positive finite floored to >=1 ms; <=0, blank or non-numeric -> default
 // OMO_HERDR_DAG_STUDIO_RETENTION_DAYS int 14                           undefined/null -> 14; blank, <=0 or non-numeric -> 0 (disables pruning)
 // NERO_HERDR_DAG_CONFIG_DIR     path  ~/.config/nero-herdr-dag        trimmed, ~/ expanded, resolved
 // OMO_HERDR_DAG_STUDIO_STATE_DIR path join(agentDir,herdr-dag-studio) raw value; empty string is preserved

@@ -74,7 +74,7 @@ export function movementKey(key, pressed) {
 // Shared edge vocabulary
 // ---------------------------------------------------------------------------
 
-// N3 duty focus contract. 1/2/3 request the RUNS, CELLS, and DUTY regions;
+// Duty focus contract. 1/2/3 request the RUNS, CELLS, and DUTY regions;
 // 4 requests the TASKS list of orphan navigation tasks. The structural class
 // decides which focus value is actually meaningful. The renderer paints
 // runs/cells/tasks/details focus in duty, while investigation falls back to the
@@ -101,12 +101,14 @@ export function settingsHotkey(key) {
 // Help geometry and scrolling
 // ---------------------------------------------------------------------------
 
-// N4 Help geometry mirrors renderHelp exactly: the modal is
-// min(26, height - 3) rows tall, its list starts two rows below the title and
-// stops before the pinned data line. Keep this in sync with renderHelp's row
-// budget. The renderer clamps the painted slice; this viewport bounds End/G so
-// the last documented row (q) is reachable and never publishes a scroll offset
-// the frame cannot show.
+// Help geometry mirrors renderHelp exactly: the modal is capped at
+// min(HELP_MAX_ROWS, max(1, height - 3)) rows tall (HELP_MAX_ROWS is 36), its
+// list starts two rows below the title and stops before the pinned data line,
+// giving h - 4 viewport rows. Keep this in sync with renderHelp's row budget.
+// The renderer clamps the painted slice; this viewport bounds End/G so the last
+// documented row (q) is reachable and never publishes a scroll offset the
+// frame cannot show.
+// 中文说明：帮助行预算与 renderHelp 保持一致：弹层高 min(HELP_MAX_ROWS, height-3)，视口高 h-4。
 
 export const HELP_ROWS = 33;
 
@@ -165,6 +167,8 @@ export function helpKeyAction(key, pressed, metrics = {}) {
 //
 // Settings is the one overlay that has always let the quit keys through: q,
 // Ctrl-C and Ctrl-D exit while the menu is open instead of being swallowed.
+// 中文说明：模态优先级即规范（switcher→palette→tour→help→settings，先激活者独占按键）；
+// DECCKM 与普通方向序列在这里统一归一化，避免各列表重复解析。
 export const MODAL_ORDER = Object.freeze([
   { id: 'switcher', active: ui => Boolean(ui.switcher) },
   { id: 'palette', active: ui => Boolean(ui.palette) },

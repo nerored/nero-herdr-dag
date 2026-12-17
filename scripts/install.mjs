@@ -23,6 +23,8 @@ Options:
 
 // Every path this run created and has not finished with. A signal or a thrown
 // error must never leave a staged copy or a temp pointer behind.
+// 中文说明：安装先独占创建目标 generation 与暂存目录，复制后原子激活并原子替换指针；
+// 失败或信号都会清理 active 中尚未完成的路径，避免半安装状态。
 const active = new Set();
 const abandon = () => {
   for (const path of active) {

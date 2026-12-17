@@ -14,6 +14,7 @@ const WIRE_GLYPHS = {
 // synchronously in the render path. Bound the canvas height so the per-frame
 // Canvas + wire grid cannot grow without limit; nodes past the cap are simply
 // not laid out (the graph is scroll-bounded either way).
+// 中文说明：布局行数与 A* 路由状态都有硬预算；超限时边退化为确定性 stub，避免单帧卡死。
 const MAX_LAYOUT_ROWS = 4096;
 // A* routing is bounded: on a very tall wrapped graph the corridor search can
 // visit hundreds of thousands of states per edge. Past this budget the edge
@@ -66,6 +67,8 @@ export function wireShimmerIntensity(distance, total, time) {
 // for the shimmer. The window bounds the memory to the rows the pane can
 // show, and the canvas cannot paint a cell outside the window either way,
 // so clipping the raster is byte-identical to the full-height grid.
+// 中文说明：线栅格只覆盖当前视口窗口；静态数组按布局/窗口复用，每帧只重写 flowAmounts，
+// edge id 用于区分真实交叉点与两条独立线。
 class WireRaster {
   constructor(width, height, top, rows) {
     this.width = Math.max(1, width);

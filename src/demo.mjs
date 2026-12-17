@@ -1,5 +1,7 @@
 import { clean, graphemeSlice } from './text.mjs';
 
+// 中文说明：演示数据按固定时钟与周期确定性生成；子任务分支由单一表驱动，静态运行与独立任务
+// 的 ID/数量固定，测试不依赖真实时间。
 const CYCLE_MS = 160_000;
 
 const NODES = [

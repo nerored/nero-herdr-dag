@@ -6,11 +6,13 @@ import { ENV_NAMES, readEnv } from './env.mjs';
 
 export const DEFAULT_CONFIG = { version: 1, language: 'en' };
 
-// N1 freshness contract: a live snapshot older than this is STALE. The
+// Freshness contract: a live snapshot older than this is STALE. The
 // threshold is operator-configurable so a slow producer does not get flagged
-// during normal idle periods. Set OMO_HERDR_DAG_STUDIO_STALE_MS to a positive
-// integer number of milliseconds; invalid or missing values use the default.
+// during normal idle periods. OMO_HERDR_DAG_STUDIO_STALE_MS accepts any
+// positive finite number; fractional values are floored (minimum 1 ms), while
+// <=0, blank, non-numeric, or missing values use the default 60000 ms.
 // Parsing and defaults live in src/env.mjs.
+// 中文说明：过期阈值接受正有限数，小数向下取整且至少 1ms；非法/空白/非正数回退默认 60000ms。
 export { DEFAULT_STALE_AFTER_MS } from './env.mjs';
 export const STALE_AFTER_ENV = ENV_NAMES.STALE_AFTER_MS;
 
@@ -30,10 +32,15 @@ export function configPath(env = process.env) {
   return join(configDir(env), 'config.json');
 }
 
-// Version 1 is the only format this build understands. Files with no version
-// are legacy v1; numeric v0 or older are migrated by rewriting them as v1. A
-// newer or malformed version is refused so a future writer's data is never
-// silently downgraded and overwritten.
+// Version 1 is the only format this build understands. A missing or null
+// version is treated as legacy v1. The version is coerced with Number() before
+// validation: values whose coercion is an integer <= 1 (for example "1", 0,
+// or -1) are accepted and normalized to version 1 in the returned in-memory
+// object; the file itself is rewritten only on the next successful save.
+// Non-integer, NaN, or >1 values are refused so a future writer's data is
+// never silently downgraded and overwritten.
+// 中文说明：版本校验用 Number() 归一化：数字或数字字符串且为 <=1 的整数会被接受，
+// 读取时在内存归一为 1，下次保存才重写文件；非整数/NaN/>1 拒绝。
 function assertSupportedConfigVersion(raw) {
   if (raw.version === undefined || raw.version === null) return;
   const version = Number(raw.version);

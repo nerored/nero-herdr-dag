@@ -18,6 +18,8 @@ import {
 // pure frame renderer. It owns the current snapshot, the navigation state
 // (`ui`), and the most recently painted frame. Hitboxes live on that frame,
 // never on `ui`; only attachFrame may replace it.
+// 中文说明：命中框只存在于最近绘制帧上；指针解析按绘制帧几何与模态顺序进行，
+// 过期行不匹配任何 id，避免选中不在指针下的主体。
 export function buildViewModel(snapshot, ui) {
   return { snapshot, ui, frame: null };
 }

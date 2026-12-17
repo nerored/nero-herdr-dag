@@ -86,6 +86,8 @@ export async function realpathOptional(path) {
 // symlinked components or targets whose real path leaves the agent directory.
 // The returned `inodes` let a caller prove the container it inspected is still
 // the container it is about to delete.
+// 中文说明：安装与卸载共用同一安全检查；解析所有可能读写/删除组件的真实路径，拒绝符号链接
+// 与越出 agentDir 的目标，并返回 inode 证明确实操作的是刚检查过的容器。
 export async function inspectLayout(agentDir) {
   const studio = studioDirectory(agentDir);
   const container = integrationDirectory(agentDir);

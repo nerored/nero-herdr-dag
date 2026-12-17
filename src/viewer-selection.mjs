@@ -7,6 +7,8 @@ import { reconcileRunSelection, syncFoldedRun, syncFoldedStationsRun } from './v
 // Selection reducers live here so a click, a keypress, a switcher row and a
 // follow update share one implementation. They mutate the viewer UI object the
 // renderer reads; nothing in this module draws or owns the snapshot.
+// 中文说明：点击、按键、切换器与跟随共用同一选择归约器；显式未链接任务保持中性主体，
+// 虚拟运行不携带外部任务；切换运行会同步重置滚动与折叠，避免旧高亮残留。
 
 // Align the explicit task subject with the run and node that own it. A
 // replacement or externally driven task change must move the graph subject too;

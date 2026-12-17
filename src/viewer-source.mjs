@@ -23,6 +23,8 @@ export async function loadInitialSnapshot({ statePath, interactive, setupWatch, 
 // guards, failure placeholders, and the watch/retry lifecycle. It writes the
 // snapshot only through the session's documented installer so the session
 // remains the single owner of the visible state.
+// 中文说明：每次读取带 generation，过期结果直接丢弃；读取/校验失败安装占位快照并保留最后错误；
+// 归一化编程错误继续向上抛出到致命处理，不伪装成文件读取失败。
 export function createViewerSource({
   session,
   statePath,

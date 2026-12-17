@@ -52,6 +52,8 @@ function nodePercentProvenance(task) {
 // A virtual node is display-only: the task id is the node id, the status is the
 // node state, and task evidence is inherited so details and summaries remain
 // truthful without pretending a producer checkpoint emitted the node.
+// 中文说明：虚拟运行是只读投影：成员统计基于全部孤立任务，显示节点受 SNAPSHOT_LIMITS 限制；
+// 投影按快照身份记忆化且幂等，重复调用不会叠加分组，与真实运行 id 冲突时自动加后缀。
 export function virtualNodeForTask(task) {
   const node = {
     id: task.id,

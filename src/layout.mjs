@@ -6,6 +6,8 @@ import { join } from 'node:path';
 // import this module, so the pointer path cannot drift apart again. It lives
 // under src/ because scripts/ is not copied into an installed generation while
 // src/ is.
+// 中文说明：generation 目录名、解析与指针路径只由本模块定义，安装器与已安装扩展共用，
+// 防止两侧对目录/指针格式产生漂移。
 const pointerFile = 'current.json';
 
 export function studioDirectory(agentDir) {

@@ -190,6 +190,8 @@ export const taskStateKey = taskId => `task:${taskId}`;
 // not a transition. An imported/historical run, a file replaced by another
 // writer, or a run removed and re-added was never observed changing while this
 // viewer watched, so it must not emit completion/failure/start toasts.
+// 中文说明：基线中不存在的状态键只算首次观察、不算状态迁移；节点与任务的键必须共用
+// nodeStateKey/taskStateKey；占位快照 sessionId='pending' 永不读写视图偏好。
 export function transitionChanges(previous, current) {
   if (!previous) return [];
   const changes = [];

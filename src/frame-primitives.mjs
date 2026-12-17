@@ -9,6 +9,8 @@ import { fit, width as textWidth } from './text.mjs';
 // created by renderApp lives for that frame; a caller that renders repeatedly
 // (the viewer) may keep one handle and call reset() when the palette or the
 // terminal geometry class changes.
+// 中文说明：帧缓冲生命周期由调用方持有，reset 丢弃所有格子避免沿用旧调色板；graphCanvasFor
+// 只重绘可见 clip 行，复用对象减少每帧分配。
 export function createFrameBuffers() {
   const buffers = { graph: undefined, body: undefined, inner: undefined };
   // Drop every retained grid. Nothing is shared after this call, so a new

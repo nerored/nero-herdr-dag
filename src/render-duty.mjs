@@ -3,6 +3,8 @@
 // and progress helpers come from the pure render-view leaf, while the shared
 // progress/source/empty painters come from render-panels; duty never imports
 // the render entry point, so the module graph stays acyclic.
+// 中文说明：窄屏主界面分档绘制（短终端压缩四行 + 紧凑遥测/诊断）；TASKS 列表为键盘专用
+// 不注册鼠标命中框；空主体只陈述真实状态与下一步，不伪造字段。
 import {
   detailLine, detailSection, drawScrollbar, panel, panelFrame, pill, rich, scratchCanvas,
 } from './frame-primitives.mjs';

@@ -4,6 +4,8 @@ import { clean, graphemeSlice } from './text.mjs';
 // the evidence adapters and the run summary all read the same producer fields,
 // so a value must not mean two different things depending on which module
 // normalized it first.
+// 中文说明：这是文本/数值/时间归一化的唯一入口；所有来源（快照、宿主任务、证据、汇总）
+// 必须经过同一规则，避免同一字段在不同模块得到不同含义。
 
 // Host text is cleaned, trimmed, then cut on a grapheme boundary so a
 // surrogate pair or ZWJ cluster is never split. Whitespace-only text is

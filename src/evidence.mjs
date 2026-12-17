@@ -13,6 +13,8 @@ const rateKind = value => RATE_KINDS.has(value) ? value : undefined;
 
 // Persist only a bounded, sanitised excerpt. A full host response is measured
 // for replyBytes/replyTruncated but never copied into the viewer model.
+// 中文说明：证据函数的不变量：可证明的截断不能被显式 false 掩盖；run_stats 缺省 failed_turns 表示
+// “由 turns 推导的 0”而非记录值；所有错误路径共用同一失败类型优先级；速率间隔必须用可解析时间。
 export function replyEvidence(raw, { live, fallback } = {}) {
   const candidates = [
     ['reply', raw.reply],

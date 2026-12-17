@@ -9,6 +9,8 @@ const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 // width measurement at roughly half of all self time. These bounded caches
 // keep the pure result of each string and drop the oldest entry at the cap, so
 // a long-lived viewer cannot grow without limit on unique log lines.
+// 中文说明：清理/测量缓存按固定 FIFO 上限裁剪，避免长会话因唯一日志行无限增长；
+// 所有截断都遵守字素边界，不会拆开代理对或 ZWJ 组合。
 const CACHE_LIMIT = 4096;
 const CHAR_WIDTH_LIMIT = 1024;
 const cleanCache = new Map();

@@ -3,6 +3,8 @@
 // resolution, and the navigation re-exports. It must never import render.mjs or
 // any render-* painter, and it holds no mutable module state, input, or
 // terminal: subject-resolution memoization and counters live in derived-cache.
+// 中文说明：纯视图辅助模块不得导入渲染器或持有可变模块状态；快照级 memo 与计数在 derived-cache；
+// 布局、坐标与命中测试几何以这里的纯函数为单一来源。
 import { criticalNodeIds, filterCounts, focusSubgraph, nodeMatchesFilter } from './cockpit.mjs';
 import { DEFAULT_STALE_AFTER_MS } from './config.mjs';
 import { memoNavTasks, memoProgressCounts, memoSubjectResolution } from './derived-cache.mjs';

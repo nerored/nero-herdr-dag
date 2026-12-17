@@ -31,6 +31,8 @@ function modeBadge(snapshot, language, freshness = snapshotFreshness(snapshot)) 
 // truncated and the node is end truncated before either is dropped. Only the
 // run/node/task path segments own hitboxes (keyed by kind and id); separators,
 // status, counts, and retry markers are inert.
+// 中文说明：面包屑仅 run/node/task 路径段拥有命中框（按 kind/id），分隔符/状态/计数/重试惰性；
+// 截断优先级确保任务 id 与状态优先保留。
 function renderBreadcrumb(canvas, width, snapshot, ui, { palette, language }, hitboxes) {
   const { run, task, node, showTask } = resolveSelection(snapshot, ui, { allowRunFallback: true });
   const statusEntity = showTask ? task : node ?? run;

@@ -16,6 +16,8 @@ const ACTIVITY_BODY_LINES = ACTIVITY_DETAIL_LINES + 1;
 // A spawned task record carries host summary and spawn metadata that the
 // generic status/metrics block does not show. Plan artifacts are referenced by
 // path inside the prompt; show the extracted path and role, never the prompt.
+// 中文说明：节点与任务统一为一种主体契约，只保留刻意差异（attempt、时钟、节点证据段、告警来源）；
+// 任务只展示从提示词提取的计划路径/角色与工作目录，绝不展示提示词或完整输出。
 function taskContractRows(task, language, compact) {
   const rows = [];
   if (task.summary && task.summary !== task.description) {

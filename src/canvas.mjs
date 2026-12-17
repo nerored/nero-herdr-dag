@@ -38,6 +38,8 @@ export class Canvas {
     return this.cells[row][column];
   }
 
+  // 中文说明：宽字符占两格（头格 width=2 + 延续格 cont）；任何写入前先修复相邻半格，
+  // 防止遗留延续格或孤立头格造成整行错位。
   // Wide glyphs own two cells: a head (width 2) and a continuation (cont).
   // Before a mutation lands on either half, clear the other half so a row can
   // never keep a stale continuation or an orphaned head.

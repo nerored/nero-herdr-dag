@@ -26,6 +26,8 @@ function nodeWindow(node, clock) {
 // The ready frontier used to be a sorted array re-sorted after every release.
 // A binary min-heap keeps the same lexicographic pop order (the old default
 // sort comparator) at O(log n) per push instead of O(n log n) per edge.
+// 中文说明：汇总只使用调用方传入的时钟（保存/过期快照冻结时间）；最小堆保持旧排序的字典序；
+// 关键路径遇环返回 cycle 而不是编造路径，无时间证据则不产生关键路径。
 function heapPush(heap, value) {
   heap.push(value);
   let index = heap.length - 1;

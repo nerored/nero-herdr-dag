@@ -17,6 +17,8 @@ export function stationTaskRowsStats() {
   return { ...rowCacheCounters, cache: 'weakmap-run-station' };
 }
 
+// 中文说明：站点身份按 agent→agent_type→任务 agent→类别→route.category→任务类别回退；
+// 无任何证据才归入 unassigned，且与字面 Unassigned 区分；主成员排序与状态聚合保持确定性。
 function normalizeAgent(value) {
   if (value == null) return '';
   return String(value).normalize('NFC').replace(/\s+/gu, ' ').trim();

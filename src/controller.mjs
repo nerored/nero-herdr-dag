@@ -68,6 +68,8 @@ function runTime(run) {
 // A checkpoint is newer only when it carries a strictly later timestamp.
 // Ties keep the existing entry on the live path and prefer the checkpoint on
 // startup, matching the previous preference while no longer regressing state.
+// 中文说明：检查点仅在新时间戳严格更晚时覆盖；时间相同比较 checkpointSeq，仍相同则
+// 启动时偏向检查点、运行时偏向 live，确保状态不会回退。
 function isNewerRun(candidate, current, preferLive) {
   if (!current) return true;
   const candidateTime = runTime(candidate);

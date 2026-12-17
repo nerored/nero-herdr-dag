@@ -17,6 +17,8 @@ const SAFE_PAGER_FLAG = /^--?[A-Za-z0-9][A-Za-z0-9-]*$/;
 // PAGER is user-controlled. Only known read-only pagers are launched, and
 // optional arguments must be flags (never a second file or a command).
 const PAGER_NAMES = new Set(['less', 'more', 'most', 'pg', 'lv', 'bat', 'batcat', 'cat']);
+// 中文说明：PAGER 来自不可信环境变量，只能启动已知只读分页器加安全 flag，绝不经过 shell；
+// OSC 52 是只写协议，无法确认终端是否接受，因此文案只能称“已发送”。
 
 function commandExists(command, env = process.env, platform = process.platform) {
   if (!command) return false;
@@ -42,6 +44,7 @@ export function pagerCommand(env = process.env, { exists = command => commandExi
   return undefined;
 }
 
+// OSC 52 是只写终端转义序列；应用无法得知终端是否接受，所以调用方必须说“已发送”而不是“已复制”。
 // OSC 52 is a write-only terminal escape: the app cannot know whether the
 // terminal accepted it, so callers must say "sent", not "copied".
 const OSC52_CAP = 16_000;
