@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { normalizeSnapshot } from '../src/model.mjs';
 import { buildOrphanRun, virtualNodeForTask } from '../src/orphan-run.mjs';
 import { buildAgentScene, fullStationRoster, graphScene, stationTaskRows } from '../src/graph-scene.mjs';
+import { normalizeOmOTask } from '../src/task-data.mjs';
 
 const task = (id, description, status, agent, extra = {}) => ({ id, description, status, agent, ...extra });
 
@@ -69,6 +72,26 @@ test('selectedTaskId null never selects node-only null taskId', () => {
 
 test('frozen real and virtual inputs and cached scene remain unchanged', () => {
   const input = Object.freeze(task('t', 'Frozen', 'running', 'a')); const run = Object.freeze({ id: 'frozen', nodes: Object.freeze([{ id: 'n', state: 'running', agent: 'a', taskId: 't' }]), tasks: Object.freeze([input]), edges: Object.freeze([]) }); const before = JSON.stringify(run); const scene = JSON.stringify(graphScene(run, 'agent')); assert.doesNotThrow(() => fullStationRoster(run)); assert.equal(JSON.stringify(run), before); assert.equal(JSON.stringify(graphScene(run, 'agent')), scene); const virtual = buildOrphanRun({ runs: [], tasks: [Object.freeze(task('v', 'Virtual', 'pending', 'v'))] }); const vb = JSON.stringify(virtual); assert.doesNotThrow(() => fullStationRoster(virtual)); assert.equal(JSON.stringify(virtual), vb);
+});
+
+test('category-only host fixture records group into named stations with deterministic rows', () => {
+  const records = JSON.parse(readFileSync(new URL('./fixtures/host-category-records.json', import.meta.url), 'utf8'));
+  const tasks = records.map(normalizeOmOTask);
+  const snapshot = normalizeSnapshot({ version: 3, mode: 'live', connected: true, runs: [], tasks });
+  const run = buildOrphanRun(snapshot);
+  const roster = fullStationRoster(run);
+  assert.ok(roster.stations.length > 1);
+  assert.ok(roster.stations.every(station => station.key !== JSON.stringify(['unassigned'])));
+  const quick = roster.stations.find(station => station.key === JSON.stringify(['agent', 'quick']));
+  assert.ok(quick, 'category-only records group under their category station');
+  assert.equal(quick.agent, 'quick');
+  const rows = stationTaskRows(run, quick.key);
+  assert.equal(rows.length, quick.members.length);
+  assert.ok(rows.every(row => row.task?.agent === 'quick'));
+  assert.deepEqual(stationTaskRows(run, quick.key).map(row => row.key), rows.map(row => row.key));
+  const typed = roster.stations.find(station => station.key === JSON.stringify(['agent', 'explore']));
+  assert.ok(typed, 'agent_type records group under their agent_type');
+  assert.ok(typed.members.every(member => member.task?.agent === 'explore'));
 });
 
 test('station identity keeps literal Unassigned distinct from blank and folded rows', () => {

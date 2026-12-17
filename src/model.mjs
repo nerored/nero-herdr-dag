@@ -110,6 +110,34 @@ export function snapshotProvenance(raw, mode = modeFor(raw)) {
 
 const modelDisplay = value => text(value?.display, 128) ?? text(value?.model_id, 128) ?? text(value, 128);
 
+// Agent names share one normalization with graph stations: NFC, collapsed
+// whitespace, trimmed, and absent when no candidate carries evidence.
+function agentText(value, limit = 128) {
+  const cleaned = text(value, limit);
+  if (!cleaned) return undefined;
+  return cleaned.normalize('NFC').replace(/\s+/gu, ' ').trim() || undefined;
+}
+
+function nodeAgentEvidence(source, task) {
+  // A task agent that itself fell back to the task category is derived
+  // category evidence: source/route categories still outrank it, and the task
+  // category is considered explicitly at the end of the chain.
+  const taskAgent = task?.provenance?.agent?.kind === 'derived' && task.provenance.agent.from === 'category'
+    ? undefined : agentText(task?.agent, 64);
+  const candidates = [
+    [agentText(source?.agent, 64), () => provenanceEntry('recorded', 'agent')],
+    [agentText(source?.agent_type, 64), () => provenanceEntry('derived', 'agent_type')],
+    [taskAgent, () => inheritedProvenance(task.provenance?.agent, 'task.agent')],
+    [agentText(source?.category, 64), () => provenanceEntry('derived', 'category')],
+    [agentText(source?.route?.category, 64), () => provenanceEntry('derived', 'category')],
+    [agentText(task?.category, 64), () => provenanceEntry('derived', 'category')],
+  ];
+  for (const [value, entry] of candidates) {
+    if (value) return { value, entry: entry() };
+  }
+  return { value: undefined, entry: unavailable() };
+}
+
 function ownerFields(owner) {
   if (!owner || typeof owner !== 'object') return {};
   return {
@@ -145,9 +173,9 @@ function taskProvenanceValues(raw) {
     state: STATUSES.has(raw?.status) ? provenanceEntry('recorded', 'status') : provenanceEntry('derived', 'status'),
     percent: number(raw?.percent) !== undefined ? provenanceEntry('recorded', 'percent')
       : raw?.status === 'completed' ? provenanceEntry('derived', 'completed status') : unavailable(),
-    agent: text(raw?.agent, 128) ? provenanceEntry('recorded', 'agent')
-      : text(raw?.agent_type, 128) ? provenanceEntry('derived', 'agent_type')
-        : text(raw?.category, 128) ? provenanceEntry('derived', 'category') : unavailable(),
+    agent: agentText(raw?.agent, 128) ? provenanceEntry('recorded', 'agent')
+      : agentText(raw?.agent_type, 128) ? provenanceEntry('derived', 'agent_type')
+        : agentText(raw?.category, 128) ? provenanceEntry('derived', 'category') : unavailable(),
     model: text(raw?.resolved_model?.display ?? raw?.model, 256)
       ? provenanceEntry('recorded', 'model') : unavailable(),
     thinking: text(raw?.thinking ?? raw?.reasoning ?? raw?.reasoning_content ?? raw?.live_progress?.thinking, 1200)
@@ -167,15 +195,13 @@ function nodeProvenanceValues(source, task) {
   const ownReply = replyEvidence(source ?? {});
   const ownError = errorEvidence(source ?? {});
   const ownRetry = retryEvidence(source ?? {}, stats);
+  const agentEvidence = nodeAgentEvidence(source, task);
   const computed = {
     state: provenanceEntry('recorded', 'state'),
     percent: number(source?.percent) !== undefined ? provenanceEntry('recorded', 'percent')
       : number(task?.percent) !== undefined ? provenanceEntry('derived', 'task.percent')
         : source?.state === 'completed' ? provenanceEntry('derived', 'completed status') : unavailable(),
-    agent: text(source?.agent, 64) ? provenanceEntry('recorded', 'agent')
-      : task?.agent !== undefined ? inheritedProvenance(task.provenance?.agent, 'task.agent')
-        : (text(source?.category, 64) ?? text(source?.route?.category, 64) ?? task?.category)
-          ? provenanceEntry('derived', 'category') : unavailable(),
+    agent: agentEvidence.entry,
     model: text(source?.model, 96) ? provenanceEntry('recorded', 'model')
       : task?.model !== undefined ? inheritedProvenance(task.provenance?.model, 'task.model') : unavailable(),
     thinking: text(source?.thinking, 1200) ? provenanceEntry('recorded', 'thinking')
@@ -196,7 +222,7 @@ function nodeProvenanceValues(source, task) {
     && computed.agent.kind === 'derived' && computed.agent.from === 'category'
     ? computed.agent
     : explicit;
-  return { computed, resolve };
+  return { computed, resolve, agent: agentEvidence.value };
 }
 
 function runProvenanceValues(raw, nodes) {
@@ -368,7 +394,7 @@ export function normalizeTask(raw, { mode = 'live', legacy = false, host = false
     summary: text(raw.summary, 240) ?? text(raw.task_summary, 240),
     status,
     parentTaskId: text(raw.parentTaskId ?? raw.parent_task_id, 80),
-    agent: text(raw.agent, 128) ?? text(raw.agent_type, 128),
+    agent: agentText(raw.agent, 128) ?? agentText(raw.agent_type, 128) ?? agentText(raw.category, 128),
     model: text(raw.resolved_model?.display, 256) ?? text(raw.model, 256),
     modelRequested: text(raw.modelRequested, 128) ?? modelDisplay(raw.requested_model),
     modelEffective: text(raw.modelEffective, 128) ?? modelDisplay(raw.effective_model),
@@ -454,7 +480,7 @@ export function normalizeRun(raw, taskMap = new Map(), { mode = 'live', legacy =
     const task = taskId ? taskMap.get(taskId) : undefined;
     const stats = source.runStats ?? source.run_stats;
     const state = source.state;
-    const { computed: provenanceValues, resolve } = nodeProvenanceValues(source, task);
+    const { computed: provenanceValues, resolve, agent } = nodeProvenanceValues(source, task);
     nodes.push({
       id: nodeId,
       label: text(source.label, 80) ?? task?.description ?? nodeId,
@@ -464,7 +490,7 @@ export function normalizeRun(raw, taskMap = new Map(), { mode = 'live', legacy =
       task,
       percent: percentFor({ percent: source.percent ?? task?.percent, state }),
       category: text(source.category, 64) ?? text(source.route?.category, 64) ?? task?.category,
-      agent: text(source.agent, 64) ?? task?.agent,
+      agent,
       model: text(source.model, 96) ?? task?.model,
       progress: text(source.progress, 512) ?? task?.progress,
       thinking: text(source.thinking, 1200) ?? task?.thinking,

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   activitySummary, compareNavigationTasks, deriveRunStatus, elapsedLabel, elapsedMs, findRunningTarget, layers,
   modeFor, nodeActivity, nodeForTask, normalizeChild, normalizeRun, normalizeSnapshot, normalizeTask, orderRuns, runStats,
@@ -10,6 +11,7 @@ import { withOrphanRun } from '../src/orphan-run.mjs';
 import { messages, statusLabel } from '../src/i18n.mjs';
 import { paletteFor, statusColor, statusIcon } from '../src/theme.mjs';
 import { DemoEngine } from '../src/demo.mjs';
+import { normalizeOmOTask } from '../src/task-data.mjs';
 
 const at = time => new DemoEngine({ now: 1_000_000, startOffset: 0 }).snapshot(1_000_000 + time);
 
@@ -749,7 +751,7 @@ test('category-only checkpoint nodes expose the category as derived agent proven
     tasks: [],
   });
   const routed = routeRun.runs[0].nodes[0];
-  assert.equal(routed.agent, undefined);
+  assert.equal(routed.agent, 'quick');
   assert.equal(routed.category, 'quick');
   assert.equal(routed.provenance.agent.kind, 'derived');
   assert.equal(routed.provenance.agent.from, 'category');
@@ -762,6 +764,7 @@ test('category-only checkpoint nodes expose the category as derived agent proven
     tasks: [{ id: 'st_category', status: 'running', category: 'deep-low' }],
   });
   const linked = taskRun.runs[0].nodes[0];
+  assert.equal(linked.agent, 'deep-low');
   assert.equal(linked.category, 'deep-low');
   assert.equal(linked.provenance.agent.kind, 'derived');
   assert.equal(linked.provenance.agent.from, 'category');
@@ -795,15 +798,34 @@ test('a stale unavailable agent marker yields to a linked task category', () => 
   assert.equal(bare.runs[0].nodes[0].provenance.agent.kind, 'unavailable');
 });
 
-test('agent_type tasks provide the agent their provenance advertises', () => {
+test('agent_type and category tasks provide the agent their provenance advertises', () => {
   const task = normalizeTask({ id: 'st_agent_type', status: 'running', agent_type: 'quick' });
   assert.equal(task.agent, 'quick');
   assert.equal(task.provenance.agent.kind, 'derived');
   assert.equal(task.provenance.agent.from, 'agent_type');
 
-  const recorded = normalizeTask({ id: 'st_agent', status: 'running', agent: 'main', agent_type: 'quick' });
+  const categoryTask = normalizeTask({ id: 'st_category', status: 'running', category: 'deep-high' });
+  assert.equal(categoryTask.agent, 'deep-high');
+  assert.equal(categoryTask.category, 'deep-high');
+  assert.equal(categoryTask.provenance.agent.kind, 'derived');
+  assert.equal(categoryTask.provenance.agent.from, 'category');
+
+  const blankFallback = normalizeTask({
+    id: 'st_blank_agent', status: 'running', agent: ' \t ', agent_type: '  reviewer\tone ', category: 'quick',
+  });
+  assert.equal(blankFallback.agent, 'reviewer one');
+  assert.equal(blankFallback.provenance.agent.kind, 'derived');
+  assert.equal(blankFallback.provenance.agent.from, 'agent_type');
+
+  const categoryFallback = normalizeTask({ id: 'st_blank_category', status: 'running', agent: '   ', category: ' Cafe\u0301\tOne ' });
+  assert.equal(categoryFallback.agent, 'Café One');
+  assert.equal(categoryFallback.provenance.agent.kind, 'derived');
+  assert.equal(categoryFallback.provenance.agent.from, 'category');
+
+  const recorded = normalizeTask({ id: 'st_agent', status: 'running', agent: ' main ', agent_type: 'quick', category: 'deep' });
   assert.equal(recorded.agent, 'main');
   assert.equal(recorded.provenance.agent.kind, 'recorded');
+  assert.equal(recorded.provenance.agent.from, 'agent');
 
   const snapshot = normalizeSnapshot({
     version: 3, mode: 'live', connected: true,
@@ -814,6 +836,77 @@ test('agent_type tasks provide the agent their provenance advertises', () => {
   assert.equal(node.agent, 'quick');
   assert.equal(node.provenance.agent.kind, 'derived');
   assert.equal(node.provenance.agent.from, 'agent_type');
+});
+
+test('run nodes follow source, task, category and route agent precedence', () => {
+  const snapshot = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true,
+    runs: [{ id: 'r', status: 'running', nodes: [
+      { id: 'source-agent', state: 'running', agent: '  main  ', agent_type: 'typed', category: 'src', taskId: 'st_cat' },
+      { id: 'source-type', state: 'running', agent: '   ', agent_type: '  typed\tone ', category: 'src', taskId: 'st_cat' },
+      { id: 'task-evidence', state: 'running', category: 'src', taskId: 'st_typed' },
+      { id: 'source-category', state: 'running', category: ' src-cat ', route: { category: 'route-cat' }, taskId: 'st_cat' },
+      { id: 'route-category', state: 'running', route: { category: ' route-cat ' }, taskId: 'st_cat' },
+      { id: 'task-category', state: 'running', taskId: 'st_cat' },
+      { id: 'no-evidence', state: 'running' },
+    ], edges: [] }],
+    tasks: [
+      { id: 'st_cat', status: 'running', category: 'task-cat' },
+      { id: 'st_typed', status: 'running', agent_type: 'task-type' },
+    ],
+  });
+  const nodes = Object.fromEntries(snapshot.runs[0].nodes.map(node => [node.id, node]));
+  assert.equal(nodes['source-agent'].agent, 'main');
+  assert.equal(nodes['source-agent'].provenance.agent.kind, 'recorded');
+  assert.equal(nodes['source-agent'].provenance.agent.from, 'agent');
+  assert.equal(nodes['source-type'].agent, 'typed one');
+  assert.equal(nodes['source-type'].provenance.agent.kind, 'derived');
+  assert.equal(nodes['source-type'].provenance.agent.from, 'agent_type');
+  assert.equal(nodes['task-evidence'].agent, 'task-type');
+  assert.equal(nodes['task-evidence'].provenance.agent.kind, 'derived');
+  assert.equal(nodes['task-evidence'].provenance.agent.from, 'agent_type');
+  assert.equal(nodes['source-category'].agent, 'src-cat');
+  assert.equal(nodes['source-category'].provenance.agent.from, 'category');
+  assert.equal(nodes['route-category'].agent, 'route-cat');
+  assert.equal(nodes['route-category'].provenance.agent.from, 'category');
+  assert.equal(nodes['task-category'].agent, 'task-cat');
+  assert.equal(nodes['task-category'].provenance.agent.from, 'category');
+  assert.equal(nodes['no-evidence'].agent, undefined);
+  assert.equal(nodes['no-evidence'].provenance.agent.kind, 'unavailable');
+});
+
+test('host category fixture derives every agent name without host-local state', () => {
+  const records = JSON.parse(readFileSync(new URL('./fixtures/host-category-records.json', import.meta.url), 'utf8'));
+  assert.equal(records.length, 120);
+  assert.equal(records.filter(record => 'agent' in record).length, 0);
+  const typed = records.filter(record => record.agent_type !== undefined && record.category === undefined);
+  const categorized = records.filter(record => record.category !== undefined && record.agent_type === undefined);
+  assert.equal(typed.length, 36);
+  assert.equal(categorized.length, 84);
+  assert.equal(records.filter(record => record.spawn_spec && typeof record.spawn_spec === 'object').length, 120);
+
+  const tasks = records.map(normalizeOmOTask);
+  assert.equal(tasks.filter(Boolean).length, 120);
+  assert.equal(tasks.filter(task => task.agent).length, 120);
+  assert.equal(tasks.filter(task => task.provenance.agent.kind === 'derived').length, 120);
+  for (const [index, record] of records.entries()) {
+    const task = tasks[index];
+    if (record.agent_type !== undefined) {
+      assert.equal(task.agent, record.agent_type);
+      assert.equal(task.provenance.agent.from, 'agent_type');
+    } else {
+      assert.equal(task.agent, record.category);
+      assert.equal(task.category, record.category);
+      assert.equal(task.provenance.agent.from, 'category');
+    }
+    assert.notEqual(task.agent, 'Unassigned');
+  }
+
+  const categoryOnly = normalizeOmOTask({ task_id: 'st_host_category', status: 'running', category: 'quick' });
+  assert.equal(categoryOnly.agent, 'quick');
+  assert.equal(categoryOnly.category, 'quick');
+  assert.equal(categoryOnly.provenance.agent.kind, 'derived');
+  assert.equal(categoryOnly.provenance.agent.from, 'category');
 });
 
 test('legacy reply truncation is explicit without producer byte metadata', () => {

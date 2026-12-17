@@ -26,7 +26,38 @@ test('groups declared nodes by normalized agent and keeps Unassigned collision-f
     JSON.stringify(['unassigned']),
   ]);
   const categoryOnly = buildAgentScene({ nodes: [node('category-only', 'pending', undefined, { category: 'oracle', model: 'x' })], edges: [] });
-  assert.equal(categoryOnly.stations[0].key, JSON.stringify(['unassigned']));
+  assert.equal(categoryOnly.stations[0].key, JSON.stringify(['agent', 'oracle']));
+  assert.equal(categoryOnly.stations[0].agent, 'oracle');
+});
+
+test('agent identity follows the full fallback chain with one normalization', () => {
+  const scene = buildAgentScene({ id: 'fallback', nodes: [
+    { id: 'typed', state: 'pending', agent: '  ', agent_type: '  Cafe\u0301\tOne ', category: 'ignored' },
+    { id: 'source-cat', state: 'pending', agent: '', category: ' quick ' },
+    { id: 'route', state: 'pending', route: { category: 'deep-high' } },
+    { id: 'task-cat', state: 'pending', task: { category: 'architect' } },
+    { id: 'task-agent', state: 'pending', agent: 'main', task: { agent: 'child-agent' } },
+    { id: 'literal', state: 'pending', agent: 'Unassigned' },
+    { id: 'blank', state: 'pending', agent: '   ' },
+    { id: 'blank-cat', state: 'pending', agent: '', category: '   ' },
+    { id: 'category-conflict', state: 'pending', category: 'node-cat', task: { agent: 'task-cat', category: 'task-cat', provenance: { agent: { kind: 'derived', from: 'category' } } } },
+    { id: 'typed-task', state: 'pending', task: { agent: 'task-agent' } },
+  ], edges: [] });
+  assert.deepEqual(scene.stations.map(station => station.agent), [
+    'Café One', 'quick', 'deep-high', 'architect', 'main', 'Unassigned', 'node-cat', 'task-agent', 'Unassigned',
+  ]);
+  assert.deepEqual(scene.stations.map(station => station.key), [
+    JSON.stringify(['agent', 'Café One']),
+    JSON.stringify(['agent', 'quick']),
+    JSON.stringify(['agent', 'deep-high']),
+    JSON.stringify(['agent', 'architect']),
+    JSON.stringify(['agent', 'main']),
+    JSON.stringify(['agent', 'Unassigned']),
+    JSON.stringify(['agent', 'node-cat']),
+    JSON.stringify(['agent', 'task-agent']),
+    JSON.stringify(['unassigned']),
+  ]);
+  assert.deepEqual(scene.stations.at(-1).members.map(member => member.nodeId), ['blank', 'blank-cat']);
 });
 
 test('aggregate state covers failure, running, blocked, terminal and unknown rules', () => {

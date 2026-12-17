@@ -24,7 +24,17 @@ function normalizeAgent(value) {
 }
 
 export function agentIdentity(node) {
-  const label = normalizeAgent(node?.agent ?? node?.task?.agent);
+  const taskAgentCategory = node?.task?.provenance?.agent?.kind === 'derived'
+    && node.task.provenance.agent.from === 'category';
+  const candidates = [
+    node?.agent, node?.agent_type, taskAgentCategory ? undefined : node?.task?.agent,
+    node?.category, node?.route?.category, node?.task?.category,
+  ];
+  let label = '';
+  for (const candidate of candidates) {
+    label = normalizeAgent(candidate);
+    if (label) break;
+  }
   return label ? { key: JSON.stringify(['agent', label]), label } : { key: UNASSIGNED_KEY, label: 'Unassigned' };
 }
 

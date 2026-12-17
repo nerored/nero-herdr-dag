@@ -160,25 +160,28 @@ test('task text truncation keeps whole graphemes at the 2000-unit default', () =
   assert.equal(ascii.description.length, 2000);
 });
 
-test('agent identity stays separate from a category-only host record', () => {
+test('agent identity derives from a category-only host record after agent_type and agent', () => {
   const categoryOnly = normalizeOmOTask({
     task_id: 'st_category_only', status: 'running', category: 'quick',
   });
-  assert.equal(categoryOnly.agent, undefined);
+  assert.equal(categoryOnly.agent, 'quick');
   assert.equal(categoryOnly.category, 'quick');
-  assert.equal('agent' in categoryOnly, false);
+  assert.equal(categoryOnly.provenance.agent.kind, 'derived');
+  assert.equal(categoryOnly.provenance.agent.from, 'category');
 
   const typed = normalizeOmOTask({
     task_id: 'st_agent_type', status: 'running', agent_type: 'explorer', category: 'quick',
   });
   assert.equal(typed.agent, 'explorer');
   assert.equal(typed.category, 'quick');
+  assert.equal(typed.provenance.agent.from, 'agent_type');
 
   const recorded = normalizeOmOTask({
     task_id: 'st_agent_recorded', status: 'running', agent: 'implementer', category: 'quick',
   });
   assert.equal(recorded.agent, 'implementer');
   assert.equal(recorded.category, 'quick');
+  assert.equal(recorded.provenance.agent.from, 'agent');
 });
 
 test('task error text maps from every host field', () => {

@@ -130,7 +130,7 @@ test('missing reasoning is labelled and a reply is never painted under THINKING'
   }
 });
 
-test('a category-only host task renders category provenance, not a bare agent', () => {
+test('a category-only host task renders its derived category name and provenance', () => {
   const hostTask = normalizeOmOTask({
     task_id: 'st_category', parent_session_id: sessionId,
     description: 'Category-only host task', status: 'running', category: 'quick',
@@ -146,7 +146,7 @@ test('a category-only host task renders category provenance, not a bare agent', 
     tasks: [hostTask],
   });
   const task = snapshot.tasks[0];
-  assert.equal(task.agent, undefined);
+  assert.equal(task.agent, 'quick');
   assert.equal(task.category, 'quick');
   assert.equal(task.provenance.agent.kind, 'derived');
   assert.equal(task.provenance.agent.from, 'category');
@@ -158,7 +158,7 @@ test('a category-only host task renders category provenance, not a bare agent', 
   assert.doesNotMatch(identity.replace('category quick', ''), /\bquick\b/);
 });
 
-test('a category-only checkpoint node renders category provenance, not a bare agent', () => {
+test('a category-only checkpoint node renders its derived category name and provenance', () => {
   const snapshot = normalizeSnapshot({
     version: 3, sessionId, mode: 'live', connected: true,
     updatedAt: '2026-11-10T00:00:00Z',
@@ -170,7 +170,7 @@ test('a category-only checkpoint node renders category provenance, not a bare ag
     tasks: [],
   });
   const node = snapshot.runs[0].nodes[0];
-  assert.equal(node.agent, undefined);
+  assert.equal(node.agent, 'quick');
   assert.equal(node.category, 'quick');
   assert.equal(node.provenance.agent.kind, 'derived');
   assert.equal(node.provenance.agent.from, 'category');
@@ -178,6 +178,30 @@ test('a category-only checkpoint node renders category provenance, not a bare ag
   const result = render(snapshot, { focus: 'graph', selectedNodeId: 'category-node' }, { width: 120, height: 40 });
   assert.match(result.text, /category quick/);
   assert.doesNotMatch(result.text, /agent not recorded/);
+});
+
+test('category-only host task renders a named station and AGENT TASKS title', () => {
+  const snapshot = normalizeSnapshot({
+    version: 3, sessionId, mode: 'live', connected: true,
+    updatedAt: '2026-11-10T00:00:00Z',
+    runs: [{
+      id: 'run-category-station', name: 'Category station run', status: 'running',
+      nodes: [{ id: 'category', label: 'category', state: 'running', taskId: 'st_category' }],
+      edges: [],
+    }],
+    tasks: [normalizeOmOTask({
+      task_id: 'st_category', status: 'running', category: 'quick', description: 'Category-only task',
+    })],
+  });
+  for (const [language, unassigned] of [['en', /\? Unassigned/], ['zh', /\? 未分配/]]) {
+    const result = render(snapshot, {
+      viewLayer: 'agent', language, selectedNodeId: 'category', selectedTaskId: 'st_category', graphFilter: 'all',
+    }, { width: 120, height: 40 });
+    const title = language === 'en' ? 'AGENT TASKS · @quick' : '代理任务 · @quick';
+    assert.match(result.text, /@quick/, `${language} station name`);
+    assert.ok(result.text.includes(title), `${language} AGENT TASKS title names the station`);
+    assert.doesNotMatch(result.text, unassigned, `${language} category evidence is not unassigned`);
+  }
 });
 
 test('terminal tasks without replies or error reasons are labelled, not zeroed', () => {
