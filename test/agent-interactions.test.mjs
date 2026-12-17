@@ -13,11 +13,54 @@ import {
 import { buildGraphOverlay, fullStationRoster, stationTaskRows } from '../src/graph-scene.mjs';
 import { ensureSelectionState } from '../src/viewer-selection.mjs';
 import { createViewer } from '../src/viewer.mjs';
+import { scrollbarDragOffset } from '../src/scroll.mjs';
+import { advanceScroll } from '../src/view-model.mjs';
 import { press, themeFor } from './helpers.mjs';
 
 const NOW = Date.UTC(2026, 11, 16, 12, 0, 0);
 const { palette, theme } = themeFor(0);
 const STARTED = '2026-12-16T11:59:00.000Z';
+
+test('scrollbar drag math preserves mid-offset and zero delta', () => {
+  const bar = { y: 5, h: 30, thumbH: 14, maxOffset: 16 };
+  assert.equal(scrollbarDragOffset({ bar, startY: 12, startOffset: 4, y: 12 }), 4);
+  assert.ok(scrollbarDragOffset({ bar, startY: 12, startOffset: 4, y: 20 }) > 4);
+});
+
+test('Agent scroll settles rendered offset and thumb from agent target', () => {
+  const ui = { agentScroll: 0, agentScrollTarget: 12 };
+  advanceScroll(ui, 'agents', 24, 10_000, false);
+  assert.equal(ui.agentScroll, 12);
+  const thumb = 5 + Math.floor(((33 - 4) * ui.agentScroll) / 24);
+  assert.equal(thumb, 19);
+});
+
+test('movement normalization accepts application cursor sequences', async () => {
+  const { movementKey } = await import('../src/viewer-keymap.mjs');
+  assert.equal(movementKey('\x1bOB'), 'down');
+  assert.equal(movementKey('\x1bOC'), 'right');
+  assert.equal(movementKey('\x1bOD'), 'left');
+  assert.equal(movementKey('\x1bOH'), 'home');
+  assert.equal(movementKey('\x1bOF'), 'end');
+});
+
+test('session close helper clears Help/Settings and redraws once', async () => {
+  let draws = 0;
+  const session = createViewerSession({
+    draw: () => { draws += 1; },
+    terminalWidth: () => 120,
+    terminalHeight: () => 40,
+  });
+  session.helpFrameDrawn = true;
+  session.ui.help = true;
+  session.ui.helpScroll = 3;
+  assert.equal(session.closeHelpOrSettings(), true);
+  assert.equal(session.ui.help, false);
+  assert.equal(session.ui.settingsMenu, false);
+  assert.equal(session.ui.helpScroll, 0);
+  assert.equal(draws, 1);
+  assert.equal(session.helpFrameDrawn, false);
+});
 
 const node = (id, state, taskId, agent, extra = {}) => ({
   id, label: `${id} label`, state, agent, ...(taskId ? { task_id: taskId } : {}), ...extra,

@@ -256,8 +256,8 @@ export const SETTINGS_KEYMAP = Object.freeze([
       const movement = movementKey(key, pressed);
       if (movement === 'up') return -1;
       if (movement === 'down') return 1;
-      if (key === '\x1b[D' || pressed?.name === 'left') return -1;
-      if (key === '\x1b[C' || pressed?.name === 'right') return 1;
+      if (movement === 'left') return -1;
+      if (movement === 'right') return 1;
       return undefined;
     },
   },
@@ -337,7 +337,10 @@ export const GLOBAL_KEYMAP = Object.freeze([
   },
   {
     id: 'switchRun',
-    match: key => (key === '\x1b[C' ? 1 : key === '\x1b[D' ? -1 : undefined),
+    match: (key, pressed) => {
+      const movement = movementKey(key, pressed);
+      return movement === 'right' ? 1 : movement === 'left' ? -1 : undefined;
+    },
   },
   {
     // Movement is the last fallback and reads the focused region, so it must

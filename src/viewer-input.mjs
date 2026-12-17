@@ -3,7 +3,7 @@ import { commandItems, filterCommands } from './commands.mjs';
 import { t } from './i18n.mjs';
 import { extractMouse, wheelDirectionFromButton } from './mouse.mjs';
 import { recordForKey } from './records.mjs';
-import { regionAt, scrollbarAt, scrollbarOffsetAt } from './scroll.mjs';
+import { regionAt, scrollbarAt, scrollbarDragOffset, scrollbarOffsetAt } from './scroll.mjs';
 import { hitTargetAt } from './view-model.mjs';
 import {
   GLOBAL_KEYMAP, MODAL_ORDER, PALETTE_KEYMAP, SETTINGS_KEYMAP, SWITCHER_KEYMAP, TOUR_KEYMAP,
@@ -58,7 +58,7 @@ export function createViewerInput(ctx) {
       }
       if (motion || left) {
         const drag = state.scrollbarDrag;
-        const offset = scrollbarOffsetAt(drag.bar, mouse.y - drag.startY + drag.thumbY);
+        const offset = scrollbarDragOffset({ ...drag, y: mouse.y });
         session.scrollRegionTo(drag.region, offset);
         return;
       }
@@ -66,6 +66,13 @@ export function createViewerInput(ctx) {
     // Button bit 32 marks motion. Motion outside an active scrollbar drag is
     // intentionally inert: it must never alter selection or hover state.
     if (motion) return;
+    if (ui.tour) {
+      if (!mouse.release && left) {
+        const target = hitTargetAt(session.vm, mouse.x, mouse.y);
+        if (target?.kind === 'tour-backdrop') ui.tour = 0;
+      }
+      return;
+    }
     if (ui.settingsMenu) {
       if (mouse.button & 64) return;
       if (!mouse.release && (mouse.button & 3) === 0) selectAt(mouse.x, mouse.y);
@@ -78,10 +85,7 @@ export function createViewerInput(ctx) {
         return;
       }
       if (!mouse.release && (mouse.button & 3) === 0) {
-        ui.help = false;
-        ui.helpScroll = 0;
-        session.invalidateHelpFrame();
-        void ctx.draw();
+        closeHelpOrSettings();
       }
       return;
     }
@@ -102,7 +106,7 @@ export function createViewerInput(ctx) {
         region: hit.region,
         bar: hit.bar,
         startY: y,
-        thumbY: hit.bar.thumbTop,
+        startOffset: hit.bar.offset ?? scrollbarOffsetAt(hit.bar, hit.bar.thumbTop),
       };
       return true;
     }
@@ -138,6 +142,7 @@ export function createViewerInput(ctx) {
     const { ui, vm } = session;
     const direction = wheelDirectionFromButton(mouse.button);
     if (!direction) return;
+    if (ui.palette || ui.tour || ui.settingsMenu) return;
     // Wheel stays in the modal switcher; it never scrolls the frame underneath.
     if (ui.switcher) {
       session.moveSwitcherSelection(direction);
@@ -188,7 +193,7 @@ export function createViewerInput(ctx) {
       return;
     }
     if (target.kind === 'settings-backdrop') {
-      ui.settingsMenu = false;
+      closeHelpOrSettings();
       return;
     }
     if (target.kind === 'tasks-toggle') {
@@ -356,10 +361,7 @@ export function createViewerInput(ctx) {
     const metrics = helpScrollMetrics(ctx.terminalHeight());
     const action = helpKeyAction(key, pressed, metrics);
     if (action === 'close') {
-      ui.help = false;
-      ui.helpScroll = 0;
-      session.invalidateHelpFrame();
-      void ctx.draw();
+      closeHelpOrSettings();
     } else if (action === 'scroll' && applyHelpScroll(ui, key, pressed, metrics)) {
       session.invalidateHelpFrame();
       void ctx.draw();
@@ -367,12 +369,13 @@ export function createViewerInput(ctx) {
   }
 
   function closeHelpOrSettings() {
+    if (session.closeHelpOrSettings) return session.closeHelpOrSettings();
     const { ui } = session;
     if (!ui.help && !ui.settingsMenu) return false;
-    ui.settingsMenu = false;
     ui.help = false;
+    ui.settingsMenu = false;
     ui.helpScroll = 0;
-    session.invalidateHelpFrame();
+    session.invalidateHelpFrame?.();
     void ctx.draw();
     return true;
   }
@@ -381,7 +384,7 @@ export function createViewerInput(ctx) {
     const { ui } = session;
     const action = resolveKey(SETTINGS_KEYMAP, key, pressed);
     if (!action) return;
-    if (action.id === 'close') { ui.settingsMenu = false; return; }
+    if (action.id === 'close') { closeHelpOrSettings(); return; }
     if (action.id === 'cycle') {
       ui.settingsIndex = (ui.settingsIndex + action.value + 3) % 3;
       return;

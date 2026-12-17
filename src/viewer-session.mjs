@@ -1419,6 +1419,16 @@ export function createViewerSession({
     helpFrameDrawn = false;
   }
 
+  function closeHelpOrSettings() {
+    if (!ui.help && !ui.settingsMenu) return false;
+    ui.help = false;
+    ui.settingsMenu = false;
+    ui.helpScroll = 0;
+    invalidateHelpFrame();
+    void draw();
+    return true;
+  }
+
   function escape() {
     if (ui.graphFilter !== 'all' || ui.graphFocus) {
       setGraphFilter('all');
@@ -1643,6 +1653,7 @@ export function createViewerSession({
     toggleCompleted,
     toggleHelp,
     invalidateHelpFrame,
+    closeHelpOrSettings,
     escape,
     setGraphFilter,
     setViewLayer,

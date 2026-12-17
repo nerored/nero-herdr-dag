@@ -194,14 +194,20 @@ export function toggleFold(vm, { persist } = {}) {
 // the target and this settles the painted offset from the frame that was just
 // produced. Hidden regions keep their last offset.
 export function advanceScroll(ui, region, maxScroll, elapsedMs, interactive = true) {
-  const key = `${region}Scroll`;
-  const targetKey = `${region}ScrollTarget`;
+  const key = region === 'agents' ? 'agentScroll' : `${region}Scroll`;
+  const targetKey = region === 'agents' ? 'agentScrollTarget' : `${region}ScrollTarget`;
+  const legacyKey = region === 'agents' ? 'agentsScroll' : key;
+  const legacyTargetKey = region === 'agents' ? 'agentsScrollTarget' : targetKey;
   const max = Math.max(0, maxScroll ?? 0);
-  ui[targetKey] = clamp(ui[targetKey] ?? 0, 0, max);
+  ui[targetKey] = clamp(ui[targetKey] ?? ui[legacyTargetKey] ?? 0, 0, max);
   const from = ui[key] ?? 0;
   ui[key] = interactive
     ? clamp(smoothScroll(ui[key] ?? 0, ui[targetKey], elapsedMs), 0, max)
     : ui[targetKey];
+  if (region === 'agents' && (legacyKey in ui || legacyTargetKey in ui)) {
+    ui[legacyKey] = ui[key];
+    ui[legacyTargetKey] = ui[targetKey];
+  }
   return { key, targetKey, from };
 }
 
@@ -294,6 +300,10 @@ export function hitTargetAt(vm, x, y) {
       if (inside(rect, x, y)) return { kind: 'settings', id };
     }
     return { kind: 'settings-backdrop' };
+  }
+  if (ui.tour) {
+    if (inside(hitboxes.tourPanel, x, y)) return { kind: 'tour-panel' };
+    return { kind: 'tour-backdrop' };
   }
   if (inside(hitboxes.tasksToggle, x, y)) return { kind: 'tasks-toggle' };
   const currentRun = id => (vm.snapshot.runs ?? []).find(run => run.id === id);

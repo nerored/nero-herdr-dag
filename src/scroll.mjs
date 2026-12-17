@@ -1,30 +1,20 @@
 const DEFAULT_TIME_CONSTANT_MS = 90;
 
-const LINE_KEYS = new Map([
-  ['j', 1], ['down', 1], ['\x1b[B', 1],
-  ['k', -1], ['up', -1], ['\x1b[A', -1],
-]);
-const PAGE_KEYS = new Map([
-  ['pagedown', 1], ['\x1b[6~', 1],
-  ['pageup', -1], ['\x1b[5~', -1],
-]);
-const EDGE_KEYS = new Map([
-  ['home', -1], ['\x1b[H', -1], ['\x1b[1~', -1], ['g', -1],
-  ['end', 1], ['\x1b[F', 1], ['\x1b[4~', 1], ['G', 1],
-]);
+import { movementKey } from './viewer-keymap.mjs';
 
 // Pure key -> scroll intent mapping. The caller supplies the focus region and
 // the current viewport metrics; this function performs no I/O and no clamping.
 export function keyboardScrollTarget(key, focus, { pageSize = 1, maxScroll = 0 } = {}) {
   const region = focus === 'details' ? 'details' : focus === 'tasks' ? 'tasks' : 'graph';
-  const raw = key ?? '';
-  const name = String(raw).toLowerCase();
-  const line = LINE_KEYS.get(raw) ?? LINE_KEYS.get(name);
-  if (line !== undefined) return { region, delta: line };
-  const page = PAGE_KEYS.get(raw) ?? PAGE_KEYS.get(name);
-  if (page !== undefined) return { region, delta: page * Math.max(1, Math.round(pageSize)) };
-  const edge = EDGE_KEYS.get(raw) ?? EDGE_KEYS.get(name);
-  if (edge !== undefined) return { region, delta: edge * Math.max(0, Math.round(maxScroll)) };
+  const movement = movementKey(key);
+  if (movement === 'up' || movement === 'down') return { region, delta: movement === 'down' ? 1 : -1 };
+  if (movement === 'pageup' || movement === 'pagedown') {
+    return { region, delta: (movement === 'pagedown' ? 1 : -1) * Math.max(1, Math.round(pageSize)) };
+  }
+  if (movement === 'home' || movement === 'end') {
+    return { region, delta: (movement === 'end' ? 1 : -1) * Math.max(0, Math.round(maxScroll)) };
+  }
+  if (key === 'g' || key === 'G') return { region, delta: (key === 'G' ? 1 : -1) * Math.max(0, Math.round(maxScroll)) };
   return null;
 }
 const DEFAULT_SNAP_DISTANCE = 1;
@@ -80,6 +70,15 @@ export function scrollbarOffsetAt(bar, y) {
   const travel = Math.max(1, bar.h - thumbH);
   const position = Math.max(0, Math.min(travel, y - bar.y - Math.floor(thumbH / 2)));
   return Math.round((position / travel) * bar.maxOffset);
+}
+
+export function scrollbarDragOffset({ bar, startY, startOffset, y } = {}) {
+  if (!bar || !(bar.maxOffset > 0)) return 0;
+  const thumbH = Math.max(1, bar.thumbH ?? 1);
+  const travel = Math.max(1, bar.h - thumbH);
+  const start = Number.isFinite(startOffset) ? startOffset : 0;
+  const delta = Number.isFinite(y) && Number.isFinite(startY) ? y - startY : 0;
+  return Math.max(0, Math.min(bar.maxOffset, Math.round(start + (delta * bar.maxOffset) / travel)));
 }
 
 // Map a region offset to a one-cell-wide scrollbar thumb. The caller supplies

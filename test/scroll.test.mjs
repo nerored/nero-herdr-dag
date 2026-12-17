@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { regionAt, scrollbarGeometry, smoothScroll } from '../src/scroll.mjs';
+import { regionAt, scrollbarDragOffset, scrollbarGeometry, smoothScroll } from '../src/scroll.mjs';
 
 test('smoothScroll eases without overshoot and snaps short distances', () => {
   const first = smoothScroll(0, 20, 16);
@@ -82,5 +82,17 @@ test('scrollbarGeometry keeps the thumb inside the track for every offset', () =
         }
       }
     }
+  }
+});
+
+test('scrollbarDragOffset preserves grab offset and maps track travel proportionally', () => {
+  const bar = { y: 5, h: 30, thumbH: 14, maxOffset: 16 };
+  assert.equal(scrollbarDragOffset({ bar, startY: 12, startOffset: 4, y: 12 }), 4);
+  assert.equal(scrollbarDragOffset({ bar, startY: 12, startOffset: 4, y: 20 }), 12);
+  assert.equal(scrollbarDragOffset({ bar, startY: 12, startOffset: 4, y: -100 }), 0);
+  assert.equal(scrollbarDragOffset({ bar, startY: 12, startOffset: 4, y: 100 }), 16);
+  for (const thumbH of [1, 5, 14]) {
+    const wide = { y: 2, h: 40, thumbH, maxOffset: 50 };
+    assert.equal(scrollbarDragOffset({ bar: wide, startY: 10, startOffset: 25, y: 10 }), 25);
   }
 });
