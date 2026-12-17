@@ -57,6 +57,31 @@ export function regionAt(x, y, regions) {
   return null;
 }
 
+// Scrollbar hit testing deliberately returns the owning region and geometry,
+// rather than treating the bar as a selection target.  Bars are registered in
+// the same frame as regions and may be either a Map or an iterable pair list.
+export function scrollbarAt(x, y, scrollbars) {
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !scrollbars) return null;
+  const entries = typeof scrollbars.entries === 'function' ? scrollbars.entries() : scrollbars;
+  for (const [region, bar] of entries) {
+    if (!bar) continue;
+    if (x >= bar.x && x < bar.x + (bar.w ?? 1) && y >= bar.y && y < bar.y + bar.h) {
+      const thumbTop = bar.thumbTop ?? bar.y;
+      const thumbH = bar.thumbH ?? bar.h;
+      return { region, bar, thumb: y >= thumbTop && y < thumbTop + thumbH };
+    }
+  }
+  return null;
+}
+
+export function scrollbarOffsetAt(bar, y) {
+  if (!bar || !(bar.maxOffset > 0) || !(bar.h > 0)) return 0;
+  const thumbH = Math.max(1, bar.thumbH ?? 1);
+  const travel = Math.max(1, bar.h - thumbH);
+  const position = Math.max(0, Math.min(travel, y - bar.y - Math.floor(thumbH / 2)));
+  return Math.round((position / travel) * bar.maxOffset);
+}
+
 // Map a region offset to a one-cell-wide scrollbar thumb. The caller supplies
 // the track's cell y/height; unitHeight lets the task list express its rows in
 // items while the geometry stays in terminal cells.

@@ -193,10 +193,18 @@ export function advanceScroll(ui, region, maxScroll, elapsedMs, interactive = tr
   const targetKey = `${region}ScrollTarget`;
   const max = Math.max(0, maxScroll ?? 0);
   ui[targetKey] = clamp(ui[targetKey] ?? 0, 0, max);
+  const from = ui[key] ?? 0;
   ui[key] = interactive
     ? clamp(smoothScroll(ui[key] ?? 0, ui[targetKey], elapsedMs), 0, max)
     : ui[targetKey];
-  return { key, targetKey, from: ui[key] };
+  return { key, targetKey, from };
+}
+
+// Wide and narrow Agent layouts resolve a station's members identically; only
+// the caller's geometry differs. Keeping this lookup here prevents duplicate
+// fallback logic from drifting between pointer and keyboard paths.
+export function stationMembersFor(run, stationKey) {
+  return fullStationRoster(run).stations.find(station => station.key === stationKey)?.members ?? [];
 }
 
 export function settleScroll(vm, frame = vm?.frame, { elapsed = 0, interactive = true } = {}) {

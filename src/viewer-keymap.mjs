@@ -53,9 +53,11 @@ const MOVEMENT_SEQUENCES = new Map([
   ['\x1b[5~', 'pageup'], ['\x1b[6~', 'pagedown'],
   ['\x1b[H', 'home'], ['\x1b[1~', 'home'], ['\x1bOH', 'home'],
   ['\x1b[F', 'end'], ['\x1b[4~', 'end'], ['\x1bOF', 'end'],
+  ['\x1b[D', 'left'], ['\x1bOD', 'left'],
+  ['\x1b[C', 'right'], ['\x1bOC', 'right'],
 ]);
 
-const MOVEMENT_NAMES = new Set(['up', 'down', 'pageup', 'pagedown', 'home', 'end']);
+const MOVEMENT_NAMES = new Set(['up', 'down', 'pageup', 'pagedown', 'home', 'end', 'left', 'right']);
 
 export function movementKey(key, pressed) {
   if (typeof key === 'string') {

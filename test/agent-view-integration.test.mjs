@@ -1790,7 +1790,7 @@ test('real PTY at 140x42 drives station/task/Unassigned/virtual clicks, w switch
   // Mouse capture off: tracking sequence, footer hint, clicks and wheel still work.
   await sleep(140);
   pty.send('m');
-  await pty.waitForRaw(raw => raw.includes('\x1b[?1000l\x1b[?1006l'), { label: 'mouse capture off sequence' });
+  await pty.waitForRaw(raw => raw.includes('\x1b[?1002l\x1b[?1006l'), { label: 'mouse capture off sequence' });
   const mouseOffFrame = await pty.waitForFrame({
     after: backLive.index + 1,
     predicate: text => text.includes('Herdr select mode'),
@@ -1829,7 +1829,7 @@ test('real PTY at 140x42 drives station/task/Unassigned/virtual clicks, w switch
 
   await sleep(140);
   pty.send('m');
-  await pty.waitForRaw(raw => raw.includes('\x1b[?1000h\x1b[?1006h'), { label: 'mouse capture on sequence' });
+  await pty.waitForRaw(raw => raw.includes('\x1b[?1002h\x1b[?1006h'), { label: 'mouse capture on sequence' });
   await sleep(140);
   pty.send('2');
   const beforeStep = pty.frames.length;
@@ -1948,7 +1948,7 @@ test('real PTY at 120x40 and 70x24 switches layers, handles arrows/clicks/keys, 
   assert.equal(wideExit, 0, 'SIGTERM exits cleanly');
   assert.equal(processGone(widePid), true, 'SIGTERM child is gone');
   assert.ok(
-    wide.raw().includes('\x1b[?1000l\x1b[?1006l\x1b[?25h\x1b[?1049l'),
+    wide.raw().includes('\x1b[?1002l\x1b[?1006l\x1b[?25h\x1b[?1049l'),
     'SIGTERM restores terminal (mouse off, cursor, alternate screen)',
   );
 

@@ -1326,7 +1326,7 @@ test('sanitizing a record preserves line structure while stripping terminal cont
 
 test('terminal restore covers mouse tracking, cursor, and the alternate screen', async () => {
   const sequence = terminalRestoreSequence();
-  assert.match(sequence, /\x1b\[\?1000l/);
+  assert.match(sequence, /\x1b\[\?1002l/);
   assert.match(sequence, /\x1b\[\?25h/);
   assert.match(sequence, /\x1b\[\?1049l/);
 

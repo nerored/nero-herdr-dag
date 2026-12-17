@@ -487,7 +487,7 @@ test('q and termination signals restore the terminal before exit', { timeout: 30
     assert.equal(await within(viewer.proc.exited, 5000, `${name}: viewer exited`), 0, `${name}: clean exit`);
     assert.ok(viewer.output.includes('\x1b[?1049l'), `${name}: leaves the alternate screen`);
     assert.ok(viewer.output.includes('\x1b[?25h'), `${name}: restores the cursor`);
-    assert.ok(viewer.output.includes('\x1b[?1000l\x1b[?1006l'), `${name}: disables mouse tracking`);
+    assert.ok(viewer.output.includes('\x1b[?1002l\x1b[?1006l'), `${name}: disables mouse tracking`);
     assert.ok(viewer.output.includes(terminalRestoreSequence()), `${name}: full restore sequence`);
   }
 });

@@ -5,8 +5,8 @@ import { extractMouse, isLeftClick, mouseTrackingSequence, parseMouse, wheelDire
 const ESC = String.fromCharCode(27);
 
 test('mouse tracking can be released for Herdr native selection', () => {
-  assert.equal(mouseTrackingSequence(true), `${ESC}[?1000h${ESC}[?1006h`);
-  assert.equal(mouseTrackingSequence(false), `${ESC}[?1000l${ESC}[?1006l`);
+  assert.equal(mouseTrackingSequence(true), `${ESC}[?1002h${ESC}[?1006h`);
+  assert.equal(mouseTrackingSequence(false), `${ESC}[?1002l${ESC}[?1006l`);
 });
 
 test('SGR wheel events map to immediate scroll directions', () => {

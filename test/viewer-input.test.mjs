@@ -38,7 +38,7 @@ test('input writes only the documented modal ui fields and never session state',
   const stateWrites = [...text.matchAll(/\bstate\.([A-Za-z_$][\w$]*)\s*=(?!=)/g)].map(match => match[1]);
   assert.deepEqual(
     [...new Set(stateWrites)].sort(),
-    ['ignoreKeysUntil', 'mousePendingUntil', 'rawInput'],
+    ['ignoreKeysUntil', 'mousePendingUntil', 'rawInput', 'scrollbarDrag'],
     'only the viewer-owned input adapter state is written',
   );
 

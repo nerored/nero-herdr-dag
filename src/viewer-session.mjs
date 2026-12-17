@@ -1097,6 +1097,18 @@ export function createViewerSession({
     }
   }
 
+  function scrollRegionTo(region, offset) {
+    const max = vm.frame?.scroll?.[region]?.maxScroll ?? 0;
+    const value = clamp(Number.isFinite(offset) ? offset : 0, 0, max);
+    if (region === 'graph') { ui.follow = false; ui.manualScroll = true; ui.graphScrollTarget = value; return; }
+    if (region === 'agents') { ui.follow = false; ui.manualScroll = true; ui.agentScrollTarget = value; return; }
+    if (region === 'agentTasks') { ui.agentTasksScrollTarget = value; return; }
+    if (region === 'tasks') { ui.follow = false; ui.tasksScrollTarget = value; return; }
+    if (region === 'runs') { ui.runsScrollTarget = value; return; }
+    if (region === 'cells') { ui.cellsScrollTarget = value; return; }
+    if (region === 'details') { ui.follow = false; ui.detailsScrollTarget = value; }
+  }
+
   function dispatchKeyboardScroll(key, pressed) {
     const structural = vm.frame?.layout?.layout ?? structuralFor(terminalWidth(), {
       expanded: ui.expanded, sidebar: sidebarEnabled(),
@@ -1640,6 +1652,7 @@ export function createViewerSession({
     maxGraphScroll,
     pageScrollStep,
     scrollRegionBy,
+    scrollRegionTo,
     dispatchKeyboardScroll,
     regionStep,
     revealTaskSelection,

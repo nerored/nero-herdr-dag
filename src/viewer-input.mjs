@@ -3,7 +3,7 @@ import { commandItems, filterCommands } from './commands.mjs';
 import { t } from './i18n.mjs';
 import { extractMouse, wheelDirectionFromButton } from './mouse.mjs';
 import { recordForKey } from './records.mjs';
-import { regionAt } from './scroll.mjs';
+import { regionAt, scrollbarAt, scrollbarOffsetAt } from './scroll.mjs';
 import { hitTargetAt } from './view-model.mjs';
 import {
   GLOBAL_KEYMAP, MODAL_ORDER, PALETTE_KEYMAP, SETTINGS_KEYMAP, SWITCHER_KEYMAP, TOUR_KEYMAP,
@@ -47,11 +47,25 @@ export function createViewerInput(ctx) {
     const { ui } = session;
     // Readline may also emit a keypress for the same bytes; ignore that copy.
     state.ignoreKeysUntil = Date.now() + MOUSE_PENDING_KEY_MS;
-    // Button bit 32 marks motion (drag). A terminal that leaves a motion mode
-    // enabled must not turn dragging into repeated selection changes or modal
-    // dismissal, so motion reports are never treated as clicks.
-    if (mouse.button & 32) return;
+    const motion = Boolean(mouse.button & 32);
+    const left = (mouse.button & 3) === 0;
+    if (state.scrollbarDrag) {
+      if (mouse.release) {
+        state.scrollbarDrag = null;
+        return;
+      }
+      if (motion || left) {
+        const drag = state.scrollbarDrag;
+        const offset = scrollbarOffsetAt(drag.bar, mouse.y - drag.startY + drag.thumbY);
+        session.scrollRegionTo(drag.region, offset);
+        return;
+      }
+    }
+    // Button bit 32 marks motion. Motion outside an active scrollbar drag is
+    // intentionally inert: it must never alter selection or hover state.
+    if (motion) return;
     if (ui.settingsMenu) {
+      if (mouse.button & 64) return;
       if (!mouse.release && (mouse.button & 3) === 0) selectAt(mouse.x, mouse.y);
       return;
     }
@@ -73,7 +87,25 @@ export function createViewerInput(ctx) {
       applyWheel(mouse);
       return;
     }
+    if (!mouse.release && left && beginScrollbar(mouse.x, mouse.y)) return;
     if (!mouse.release && (mouse.button & 3) === 0) selectAt(mouse.x, mouse.y);
+  }
+
+  function beginScrollbar(x, y) {
+    const frame = session.vm.frame;
+    const hit = scrollbarAt(x, y, frame?.hitboxes?.scrollbars);
+    if (!hit) return false;
+    if (hit.thumb) {
+      state.scrollbarDrag = {
+        region: hit.region,
+        bar: hit.bar,
+        startY: y,
+        thumbY: hit.bar.thumbTop,
+      };
+      return true;
+    }
+    session.scrollRegionTo(hit.region, scrollbarOffsetAt(hit.bar, y));
+    return true;
   }
 
   function inputBytes(chunk) {
@@ -110,7 +142,8 @@ export function createViewerInput(ctx) {
       return;
     }
     if (!vm.frame) return;
-    const region = regionAt(mouse.x, mouse.y, vm.frame.hitboxes?.regions);
+    const region = regionAt(mouse.x, mouse.y, vm.frame.hitboxes?.regions)
+      ?? scrollbarAt(mouse.x, mouse.y, vm.frame.hitboxes?.scrollbars)?.region;
     if (!region) return;
     session.scrollRegionBy(region, direction * session.regionStep(region));
   }
@@ -331,6 +364,17 @@ export function createViewerInput(ctx) {
     }
   }
 
+  function closeHelpOrSettings() {
+    const { ui } = session;
+    if (!ui.help && !ui.settingsMenu) return false;
+    ui.settingsMenu = false;
+    ui.help = false;
+    ui.helpScroll = 0;
+    session.invalidateHelpFrame();
+    void ctx.draw();
+    return true;
+  }
+
   function handleSettingsKey(key, pressed) {
     const { ui } = session;
     const action = resolveKey(SETTINGS_KEYMAP, key, pressed);
@@ -474,10 +518,7 @@ export function createViewerInput(ctx) {
     // Dismissal is exempt from the close/pointer debounce: Esc must always
     // close Help or Settings, even while a mouse report is still settling.
     if (isEscapeKey(key, pressed) && (ui.settingsMenu || ui.help)) {
-      ui.settingsMenu = false;
-      ui.help = false;
-      ui.helpScroll = 0;
-      session.invalidateHelpFrame();
+      closeHelpOrSettings();
       return;
     }
     if (state.closing || Date.now() < state.ignoreKeysUntil || Date.now() < state.mousePendingUntil) return;
