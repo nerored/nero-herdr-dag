@@ -232,6 +232,16 @@ test('post-4096 virtual stations share full projection and task-aware overlay se
     assert.ok(overlay.displayByStation.get(stationB.key), `${filter} still displays a task-only member`);
   }
   assert.doesNotThrow(() => buildGraphOverlay(scene, { graphFilter: 'critical', criticalIds: null }));
+  for (const malformed of [{ has: () => true }, { has: 'not-a-function' }, {}, 42, 'blocked']) {
+    assert.doesNotThrow(() => buildGraphOverlay(scene, { graphFilter: 'critical', criticalIds: malformed }), `malformed criticalIds ${String(malformed)} does not throw`);
+    const overlay = buildGraphOverlay(scene, { graphFilter: 'critical', criticalIds: malformed });
+    assert.equal(overlay.matchCounts.get(stationB.key).matched, 0, `malformed criticalIds ${String(malformed)} matches nothing`);
+    assert.ok(overlay.displayByStation.get(stationB.key), `malformed criticalIds ${String(malformed)} still displays a task-only member`);
+    assert.doesNotThrow(() => stationMemberMatchesFilter(stationB.members[0], 'critical', malformed), `malformed criticalIds ${String(malformed)} is safe in member filter`);
+  }
+  const arrayCritical = buildGraphOverlay(scene, { graphFilter: 'critical', criticalIds: ['b4100'] });
+  assert.equal(arrayCritical.matchCounts.get(stationB.key).matched, 1, 'array criticalIds preserve critical filter semantics');
+  assert.equal(arrayCritical.displayByStation.get(stationB.key).id, 'b4100');
   const failed = buildGraphOverlay(scene, { graphFilter: 'failed' });
   assert.equal(failed.displayByStation.get(stationB.key).id, 'b4100');
   assert.equal(failed.displayByStation.get(stationB.key).description, 'Failed');

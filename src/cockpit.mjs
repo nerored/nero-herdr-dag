@@ -22,7 +22,7 @@ export function nodeMatchesFilter(node, filter, criticalIds = new Set()) {
     case 'running':
       return states.includes('running');
     case 'critical':
-      return Boolean(criticalIds?.has?.(node?.id));
+      return typeof criticalIds?.has === 'function' && criticalIds.has(node?.id);
     default:
       return true;
   }

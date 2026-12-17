@@ -180,7 +180,7 @@ export function stationMemberMatchesFilter(member, graphFilter = 'all', critical
     case 'failed': return isFailedState(status);
     case 'blocked': return isBlockedState(status);
     case 'running': return status === 'running';
-    case 'critical': return Boolean(criticalIds?.has?.(task?.id ?? member.taskId));
+    case 'critical': return typeof criticalIds?.has === 'function' && criticalIds.has(task?.id ?? member.taskId);
     default: return true;
   }
 }
@@ -346,6 +346,12 @@ export function sceneSignature(scene, { foldedStations = new Set() } = {}) {
   });
 }
 
+function normalizeCriticalIds(criticalIds) {
+  if (criticalIds instanceof Set) return criticalIds;
+  if (!Array.isArray(criticalIds)) return new Set();
+  try { return new Set(criticalIds); } catch { return new Set(); }
+}
+
 export function buildGraphOverlay(scene, {
   selectedNodeId, selectedTaskId, graphFilter = 'all', criticalIds = new Set(), foldedStations = new Set(),
 } = {}) {
@@ -353,7 +359,7 @@ export function buildGraphOverlay(scene, {
   const matchCounts = new Map();
   const nodeMatches = new Map();
   const stations = scene?.stations ?? [];
-  const criticalSet = criticalIds instanceof Set ? criticalIds : new Set(criticalIds ?? []);
+  const criticalSet = normalizeCriticalIds(criticalIds);
   const allMatch = graphFilter === 'all';
   const members = stations.flatMap(station => station.members);
   const selectedNode = selectedNodeId == null ? undefined
