@@ -11,7 +11,11 @@ import {
   diagnosisPathsText, osc52, pagerCommand, payloadLines, safeFileWithin,
   safeOpenRecordPath,
 } from '../src/clipboard.mjs';
+import { Canvas } from '../src/canvas.mjs';
 import { normalizeSnapshot } from '../src/model.mjs';
+import {
+  diagnosisCompactSection, diagnosisErrorSection, diagnosisSection,
+} from '../src/render-diagnosis.mjs';
 import { diagnosisForSelection, recordForKey, renderApp } from '../src/render.mjs';
 import { width as textWidth } from '../src/text.mjs';
 import { baseUi as makeBaseUi, makeTaskStore, renderWith, themeFor } from './helpers.mjs';
@@ -361,6 +365,63 @@ test('both languages localize the card and keep technical source tokens', t => {
   assert.match(zh, /任务#status\/节点#state/);
   assert.match(zh, /已取消/);
   assert.doesNotMatch(zh, /DIAGNOSIS/);
+});
+
+test('compact and wide diagnosis format last activity without stripping translated prefixes', t => {
+  const root = makeStore();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const snapshot = fixture({ root });
+  const compactEn = detailsText(render(snapshot, {}, { width: 54, height: 40 })).replace(/\s+/g, ' ');
+  assert.match(compactEn, /last activity upload failed/);
+  assert.doesNotMatch(compactEn, /last last activity/);
+  const expanded = { expanded: true, focus: 'details', lastFocus: 'graph' };
+  const wideEn = detailsText(render(snapshot, expanded, { width: 120, height: 40 })).replace(/\s+/g, ' ');
+  assert.match(wideEn, /last activity upload failed/);
+
+  const compactZh = detailsText(render(snapshot, { language: 'zh' }, { width: 54, height: 40 }))
+    .replace(/\s+/g, ' ');
+  assert.match(compactZh, /最后活动 upload failed/);
+  assert.equal((compactZh.match(/活动/g) ?? []).length, 1, 'zh compact activity label appears once');
+  const wideZh = detailsText(render(snapshot, { ...expanded, language: 'zh' }, { width: 120, height: 40 }))
+    .replace(/\s+/g, ' ');
+  assert.match(wideZh, /最后 活动 upload failed/);
+  assert.equal((wideZh.match(/活动/g) ?? []).length, 1, 'zh wide activity label appears once');
+});
+
+test('diagnosis error section wraps no-provenance errors and malformed source tokens stay bounded', () => {
+  const longError = 'permission denied while promoting build 8842 because the signer rejected the artifact signature';
+  const errorCanvas = new Canvas(36, 20, { fg: palette.text, bg: palette.panel });
+  const endY = diagnosisErrorSection(errorCanvas, 0, 0, 36, {
+    state: 'failed', error: longError,
+  }, {}, palette, 'en');
+  const painted = errorCanvas.toString(theme).split('\n').slice(0, endY)
+    .map(line => line.trimEnd()).join(' ');
+  assert.match(painted, /permission denied/);
+  assert.match(painted, /artifact signature/);
+  assert.ok(endY >= 4, `long error should wrap across rows, ended at ${endY}`);
+
+  const diagnosis = {
+    state: 'failed', mode: 'live', reason: 'boom', blockedBy: [],
+    statusSources: [
+      { token: 'task#status', state: 'failed' },
+      { token: null, state: 'failed' },
+      { token: 'weird#token', state: 'running' },
+    ],
+    mismatch: true, terminalAt: undefined, failedTurns: 1, retries: 1, attempt: 1,
+    records: [], artifact: { rejected: 'unsafe-path' }, lastActivity: { kind: 'log', text: 'upload failed' },
+  };
+  for (const language of ['en', 'zh']) {
+    for (const draw of [diagnosisSection, diagnosisCompactSection]) {
+      const canvas = new Canvas(48, 20, { fg: palette.text, bg: palette.panel });
+      const end = draw(canvas, 0, 0, 48, diagnosis, { palette, language, record: null });
+      assert.ok(end > 0);
+      const lines = canvas.toString(theme).split('\n').slice(0, end);
+      const text = lines.join('\n');
+      assert.doesNotMatch(text, /undefined|null/);
+      assert.ok(text.includes('weird#token'), 'unknown tokens stay visible');
+      for (const line of lines) assert.ok(textWidth(line.trimEnd()) <= 48, `${language} row width`);
+    }
+  }
 });
 
 test('the CLI --once frames show the card at 54 and 120 without a clipboard escape', t => {

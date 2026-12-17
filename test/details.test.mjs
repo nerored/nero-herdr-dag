@@ -5,12 +5,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Canvas } from '../src/canvas.mjs';
 import { diagnosisCopyText, diagnosisFor, diagnosisPathsText } from '../src/diagnosis.mjs';
+import { detailSection, rich } from '../src/frame-primitives.mjs';
 import { t } from '../src/i18n.mjs';
 import { normalizeSnapshot } from '../src/model.mjs';
 import { MAX_RECORD_BYTES, recordTargetFor } from '../src/records.mjs';
-import { meaningfulReply, recordForKey, recordForSelection, renderApp } from '../src/render.mjs';
 import {
-  center, fitTail, padEnd, padStart, truncateMiddle, width as textWidth, wrap,
+  meaningfulReply, recordForKey, recordForSelection, renderApp, subjectResolutionStats,
+} from '../src/render.mjs';
+import {
+  center, charWidth, ellipsizeTokens, fitTail, padEnd, padStart, segments, truncateMiddle,
+  width as textWidth, wrap, wrapTokens,
 } from '../src/text.mjs';
 import { baseUi as makeBaseUi, renderWith, snapshotBuilder, themeFor } from './helpers.mjs';
 
@@ -725,6 +729,72 @@ test('repeated details frames reuse their scratch canvases without leaking conte
 });
 
 // ---- F-76: literal display-width oracles for the text engine ----
+
+test('wrapTokens shares plain wrap rules and ellipsizeTokens keeps token style', () => {
+  const cases = [
+    ['hello world', 5], ['abcdefgh', 4], ['你好世界', 4],
+    ['e\u0301e\u0301e\u0301', 2], ['activity upload failed after 3 attempts', 12], ['abc', 0],
+  ];
+  for (const [input, columns] of cases) {
+    const tokens = segments(input).map(segment => ({ text: segment, width: charWidth(segment) }));
+    assert.deepEqual(
+      wrapTokens(tokens, columns).map(line => line.map(token => token.text).join('')),
+      wrap(input, columns),
+      `${JSON.stringify(input)} at ${columns}`,
+    );
+  }
+  const styled = [
+    { text: 'ab', width: 2, style: { fg: '#ff0000' } },
+    { text: 'cd', width: 2, style: { fg: '#00ff00' } },
+    { text: 'ef', width: 2, style: { fg: '#0000ff' } },
+  ];
+  const cut = ellipsizeTokens(styled, 4);
+  assert.deepEqual(cut.map(token => token.text), ['ab', '…']);
+  assert.equal(cut[1].width, 1);
+  assert.deepEqual(cut[1].style, { fg: '#ff0000' });
+  assert.ok(textWidth(cut.map(token => token.text).join('')) <= 4);
+});
+
+test('rich forwards underline and detailSection measures the uppercased label', () => {
+  const row = new Canvas(24, 1, { fg: palette.text, bg: palette.panel });
+  rich(row, 0, 0, 24, [['link', { fg: palette.accent, underline: true }]], palette, palette.panel);
+  assert.ok(row.cell(1, 0).flags & 8, 'underline flag reaches the canvas cell');
+  const colorTheme = themeFor(0, { color: true }).theme;
+  assert.ok(row.toString(colorTheme).split('\n')[0].includes('\x1b[4m'));
+
+  const section = new Canvas(12, 1, { fg: palette.text, bg: palette.panel });
+  detailSection(section, 0, 0, 12, 'ß', palette);
+  assert.equal(section.cell(0, 0).ch, 'S');
+  assert.equal(section.cell(1, 0).ch, 'S');
+  assert.equal(section.cell(2, 0).ch, ' ');
+  for (let x = 3; x < 12; x++) assert.equal(section.cell(x, 0).ch, '─');
+});
+
+test('duty and wide details share one cached selection resolution', () => {
+  const snapshot = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'shared-resolution',
+    provenance: {
+      origin: 'controller', statePath: '/tmp/shared-resolution.json',
+      capturedAt: '2026-11-10T00:00:00Z',
+    },
+    runs: [{
+      id: 'r', name: 'Run', status: 'running',
+      nodes: [{ id: 'n', label: 'Focus node', state: 'failed', task_id: 'st_n' }],
+      edges: [],
+    }],
+    tasks: [{ id: 'st_n', description: 'Focus task', status: 'failed', error_message: 'boom' }],
+  });
+  const before = subjectResolutionStats();
+  const duty = render(snapshot, {}, { width: 54, height: 42 });
+  const afterDuty = subjectResolutionStats();
+  assert.equal(duty.layout.layout, 'duty');
+  const wide = render(snapshot, {}, { width: 140, height: 60 });
+  const afterWide = subjectResolutionStats();
+  assert.equal(wide.layout.layout, 'investigation');
+  assert.ok(afterDuty.misses - before.misses >= 1);
+  assert.equal(afterWide.misses, afterDuty.misses, 'wide details reuses the duty subject resolution');
+  assert.ok(afterWide.hits > afterDuty.hits);
+});
 
 test('wrap breaks at display width with literal rows for wide and combining glyphs', () => {
   const cases = [

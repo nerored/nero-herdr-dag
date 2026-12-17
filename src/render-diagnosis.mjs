@@ -3,7 +3,8 @@ import { detailLine, detailSection, rich } from './frame-primitives.mjs';
 import { statusLabel, t } from './i18n.mjs';
 import { statusIcon } from './theme.mjs';
 import {
-  charWidth as textCharWidth, compactDuration, fit, segments as textSegments, width as textWidth, wrap,
+  charWidth as textCharWidth, compactDuration, ellipsizeTokens, fit, segments as textSegments,
+  width as textWidth, wrap, wrapTokens,
 } from './text.mjs';
 // The pure render-view leaf owns the shared entity-state and mode-label
 // helpers. Diagnosis never imports the render entry point, so the module graph
@@ -76,9 +77,19 @@ function diagnosisLast(diagnosis, language) {
     };
   }
   return {
-    text: t(language, 'diagnosisLastActivity', { text: activity.text }).replace(/^activity\s+/u, ''),
+    text: t(language, 'diagnosisLastActivity', { text: activity.text }),
     missing: false,
   };
+}
+
+// Compact rows have one label slot, so the full "last activity …" phrase owns
+// its own localized template instead of stripping an English prefix.
+function diagnosisCompactLast(diagnosis, language) {
+  const activity = diagnosis.lastActivity;
+  if (activity && activity.kind !== 'tool') {
+    return t(language, 'diagnosisCompactLastActivity', { text: activity.text });
+  }
+  return `${t(language, 'diagnosisLast')} ${diagnosisLast(diagnosis, language).text}`;
 }
 
 function diagnosisRetry(diagnosis, language, { compact = false } = {}) {
@@ -97,15 +108,23 @@ function diagnosisRetry(diagnosis, language, { compact = false } = {}) {
   return parts.join(' · ');
 }
 
+// One token mapping for both the wide parts and the compact source string.
+// Unknown or malformed tokens remain visible instead of throwing.
+function diagnosisSourceToken(token, language) {
+  if (token === 'task#status') return t(language, 'diagnosisTaskStatus');
+  if (token === 'node#state') return t(language, 'diagnosisNodeState');
+  if (token === 'simulated') return t(language, 'diagnosisSimulated');
+  return token === undefined || token === null ? '' : String(token);
+}
+
 function diagnosisSourceParts(diagnosis, language, palette) {
   const tone = diagnosisColor(palette, diagnosis.state);
   const parts = [];
-  for (const source of diagnosis.statusSources) {
-    const token = source.token === 'task#status' ? t(language, 'diagnosisTaskStatus')
-      : source.token === 'node#state' ? t(language, 'diagnosisNodeState')
-        : source.token === 'simulated' ? t(language, 'diagnosisSimulated') : source.token;
+  for (const source of diagnosis.statusSources ?? []) {
+    const token = diagnosisSourceToken(source?.token, language);
+    const label = statusLabel(language, source?.state).toUpperCase();
     if (parts.length) parts.push([' · ', { fg: palette.faint }]);
-    parts.push([`${token} ${statusLabel(language, source.state).toUpperCase()}`, {
+    parts.push([`${token ? `${token} ` : ''}${label}`, {
       fg: tone, bold: !diagnosis.simulated,
     }]);
   }
@@ -167,60 +186,14 @@ function trimStyledLine(line) {
   return line.slice(start);
 }
 
-// Fit a styled line with a trailing ellipsis, keeping each token's own tone.
-function ellipsizeStyledLine(line, columns) {
-  const limit = columns - 1;
-  const kept = [];
-  let used = 0;
-  for (const token of line) {
-    if (used + token.width > limit) break;
-    kept.push(token);
-    used += token.width;
-  }
-  const style = kept.at(-1)?.style ?? line[0]?.style ?? {};
-  kept.push({ text: '…', style, width: 1 });
-  return kept;
-}
-
-// Wrap styled parts with the same word-break rules as wrap(), but keep every
-// part's color, bold, and dim attributes instead of flattening the row to the
-// first style.
+// Wrap styled parts with the shared token break rule, keeping each part's
+// color, bold, and dim attributes instead of flattening the row to one style.
 function wrapStyled(parts, columns, maxLines) {
   if (columns <= 0) return [];
-  const lines = [];
-  let line = [];
-  let lineWidth = 0;
-  for (const token of styledTokens(parts)) {
-    const size = token.width;
-    if (line.length && lineWidth + size > columns) {
-      let space = -1;
-      for (let index = line.length - 1; index >= 0; index--) {
-        if (line[index].text === ' ') { space = index; break; }
-      }
-      if (space > 0 && token.text !== ' ') {
-        lines.push(line.slice(0, space));
-        line = line.slice(space + 1);
-        lineWidth = line.reduce((sum, item) => sum + item.width, 0);
-      } else {
-        lines.push(line);
-        line = [];
-        lineWidth = 0;
-      }
-      if (line.length && lineWidth + size > columns) {
-        lines.push(line);
-        line = [];
-        lineWidth = 0;
-      }
-      if (token.text === ' ') continue;
-    }
-    line.push(token);
-    lineWidth += size;
-  }
-  lines.push(line);
-  const wrapped = lines.map(trimStyledLine);
+  const wrapped = wrapTokens(styledTokens(parts), columns).map(trimStyledLine);
   const shown = maxLines ? wrapped.slice(0, maxLines) : wrapped;
   if (wrapped.length > shown.length && shown.length) {
-    shown[shown.length - 1] = ellipsizeStyledLine(shown[shown.length - 1], columns);
+    shown[shown.length - 1] = ellipsizeTokens(shown[shown.length - 1], columns);
   }
   return shown;
 }
@@ -263,17 +236,18 @@ function diagnosisWideRow(canvas, x, y, w, text, style, palette, { maxLines } = 
 
 function diagnosisCompactSource(diagnosis, language) {
   if (diagnosis.simulated) {
-    return `${t(language, 'diagnosisSimulated')} ${statusLabel(language, diagnosis.state).toUpperCase()}`;
+    return `${diagnosisSourceToken('simulated', language)} ${statusLabel(language, diagnosis.state).toUpperCase()}`;
   }
-  const task = diagnosis.statusSources.find(source => source.token === 'task#status');
-  const node = diagnosis.statusSources.find(source => source.token === 'node#state');
+  const sources = diagnosis.statusSources ?? [];
+  const task = sources.find(source => source?.token === 'task#status');
+  const node = sources.find(source => source?.token === 'node#state');
   if (task && node && task.state === node.state) {
-    return `${t(language, 'diagnosisTaskStatus')}/${t(language, 'diagnosisNodeState')} ${statusLabel(language, task.state).toUpperCase()}`;
+    return `${diagnosisSourceToken('task#status', language)}/${diagnosisSourceToken('node#state', language)} ${statusLabel(language, task.state).toUpperCase()}`;
   }
-  const parts = diagnosis.statusSources.map(source => {
-    const token = source.token === 'task#status' ? t(language, 'diagnosisTaskStatus')
-      : source.token === 'node#state' ? t(language, 'diagnosisNodeState') : source.token;
-    return `${token} ${statusLabel(language, source.state).toUpperCase()}`;
+  const parts = sources.map(source => {
+    const token = diagnosisSourceToken(source?.token, language);
+    const label = statusLabel(language, source?.state).toUpperCase();
+    return `${token ? `${token} ` : ''}${label}`;
   });
   if (diagnosis.mismatch) parts.push(t(language, 'diagnosisStatusMismatch'));
   return parts.join(' · ');
@@ -299,11 +273,8 @@ export function diagnosisCompactSection(canvas, x, y, w, diagnosis, { palette, l
   y = diagnosisWideRow(canvas, x, y, w,
     `${statusIcon(diagnosis.state)} ${reason.text}`,
     { fg: reason.missing ? palette.faint : tone, dim: reason.missing }, palette, { maxLines: 3 });
-  const compactLast = last.missing
-    ? t(language, 'diagnosisLastMissingShort')
-    : last.text.replace(/^activity\s+/u, '');
   y = diagnosisWideRow(canvas, x, y, w,
-    `${t(language, 'diagnosisSrc')} ${diagnosisCompactSource(diagnosis, language)} · ${terminal ? `${t(language, 'diagnosisAt')} ${terminal}` : t(language, 'diagnosisTimeMissing')} · ${t(language, 'diagnosisLast')} ${compactLast}`,
+    `${t(language, 'diagnosisSrc')} ${diagnosisCompactSource(diagnosis, language)} · ${terminal ? `${t(language, 'diagnosisAt')} ${terminal}` : t(language, 'diagnosisTimeMissing')} · ${diagnosisCompactLast(diagnosis, language)}`,
     {
       fg: palette.text,
     }, palette, {
@@ -378,18 +349,19 @@ export function diagnosisErrorSection(canvas, x, y, w, entity, diagnosis, palett
   // The card owns the reason. Keep ERROR for recorded failure provenance and
   // for the explicit not-recorded line expected by existing evidence views,
   // but do not paint the same reason twice.
+  y = detailSection(canvas, x, y, w, t(language, 'errorSection'), palette);
   if (!entity.error) {
-    y = detailSection(canvas, x, y, w, t(language, 'errorSection'), palette);
     y = detailLine(canvas, x, y, w, [[t(language, 'errorNotRecorded'), {
       fg: palette.faint, dim: true,
     }]], palette);
     return errorSourceLine(canvas, x, y, w, entity, palette, language);
   }
   if (entity.errorSource === undefined && entity.errorKind === undefined) {
-    y = detailSection(canvas, x, y, w, t(language, 'errorSection'), palette);
-    return detailLine(canvas, x, y, w, [[entity.error, { fg: palette.failed }]], palette);
+    for (const line of wrap(entity.error, w - 2)) {
+      y = detailLine(canvas, x, y, w, [[line, { fg: palette.failed }]], palette);
+    }
+    return y;
   }
-  y = detailSection(canvas, x, y, w, t(language, 'errorSection'), palette);
   return errorSourceLine(canvas, x, y, w, entity, palette, language);
 }
 

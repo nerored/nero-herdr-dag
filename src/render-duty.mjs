@@ -4,7 +4,7 @@
 // progress/source/empty painters come from render-panels; duty never imports
 // the render entry point, so the module graph stays acyclic.
 import {
-  detailLine, detailSection, drawScrollbar, panel, pill, rich, scratchCanvas,
+  detailLine, detailSection, drawScrollbar, panel, panelFrame, pill, rich, scratchCanvas,
 } from './frame-primitives.mjs';
 import { diagnosisCompactSection } from './render-diagnosis.mjs';
 import {
@@ -21,29 +21,17 @@ import {
 } from './render-panels.mjs';
 import {
   displayRunName, isActiveSnapshot, orphanNavTasks, percentInfo, progressCounts,
-  resolveSelection, scrollOffset, selectionResolution, summaryTime,
+  resolveSelection, scrollOffset, selectionResolutionFor, summaryTime,
 } from './render-view.mjs';
 import { scrollbarGeometry } from './scroll.mjs';
 import { statusColor, statusIcon } from './theme.mjs';
 import { clamp, fit, width as textWidth, wrap } from './text.mjs';
 
-function dutySelectionResolution(snapshot, selection) {
-  const { run, task, node, kind } = selection;
-  if (kind === 'task') {
-    return selectionResolution(
-      snapshot,
-      { snapshot, run, node, task, subject: 'task' },
-      `task:${task.id}`,
-    );
-  }
-  if (kind === 'node') {
-    return selectionResolution(
-      snapshot,
-      { snapshot, run, node, task: node.task, subject: 'node' },
-      `node:${run?.id ?? ''}:${node.id}`,
-    );
-  }
-  return { diagnosis: null, record: null };
+function selectionStatus(selection) {
+  if (selection?.showTask) return entityState(selection.task, 'pending');
+  if (selection?.node) return entityState(selection.node, 'unknown');
+  if (selection?.run) return entityState(selection.run, 'pending');
+  return undefined;
 }
 
 // Duty is the primary surface below 112 columns. Tier 1 is packed into four
@@ -68,7 +56,7 @@ function dutyBody(canvas, full, snapshot, ui, {
     });
     return y;
   }
-  const status = showTask ? entityState(task) : node ? entityState(node) : entityState(run);
+  const status = selectionStatus(selection);
   const color = status ? statusColor(palette, status) : palette.dim;
   const stats = run ? runStats(run) : null;
   const compact = viewportH <= 6;
@@ -91,7 +79,7 @@ function dutyBody(canvas, full, snapshot, ui, {
   else if (stats?.percentKnown) progress = { known: true, value: stats.percent, label: `${stats.percent}%` };
   else progress = { known: false, label: t(language, 'percentNotRecorded') };
   const retryText = retryInfo(subject, language).text;
-  const { diagnosis, record } = dutySelectionResolution(snapshot, selection);
+  const { diagnosis, record } = selectionResolutionFor(snapshot, selection);
   const activity = isActiveSnapshot(snapshot)
     ? activitySummary(nodeActivity(subject), { now: viewNow, language })
     : null;
@@ -239,114 +227,131 @@ function narrowListFrame(canvas, rect, title, palette, focused) {
   panel(canvas, rect, focused ? `▸ ${title}` : title, { palette, focused });
 }
 
-function renderNarrowRunList(canvas, rect, snapshot, ui, { palette, language, focused = false }, hitboxes) {
-  const runs = snapshot?.runs ?? [];
-  narrowListFrame(canvas, rect, t(language, 'runs'), palette, focused);
+// Shared scaffold for narrow RUNS/CELLS/TASKS: panel chrome, clipped slice,
+// selection fill, empty row, scrollbar/region geometry, and optional row
+// hitboxes. Each list owns only its title, empty copy, and row painter.
+function renderNarrowList(canvas, rect, {
+  title, items, ui, scrollKey, palette, focused, emptyText, selected, paintRow, hitboxMap,
+}) {
+  narrowListFrame(canvas, rect, title, palette, focused);
   const viewport = Math.max(1, rect.h - 2);
-  const maxScroll = Math.max(0, runs.length - viewport);
-  const offset = scrollOffset(ui.runsScroll, maxScroll);
+  const maxScroll = Math.max(0, items.length - viewport);
+  const offset = scrollOffset(ui[scrollKey], maxScroll);
   const region = { x: rect.x + 1, y: rect.y + 1, w: Math.max(1, rect.w - 2), h: viewport };
   let row = rect.y + 1;
-  for (const run of runs.slice(offset, offset + viewport)) {
+  for (const item of items.slice(offset, offset + viewport)) {
     if (row >= rect.y + rect.h - 1) break;
-    const selected = run.id === snapshot.runs[ui.runIndex]?.id;
-    if (selected) canvas.fill(rect.x + 1, row, rect.w - 2, 1, { bg: palette.selection, fg: palette.text });
-    const stats = runStats(run);
-    const status = entityState(run, 'pending');
-  const virtual = isVirtualRun(run);
-  const color = virtual ? palette.accent2 : statusColor(palette, status);
-    const suffix = stats?.percentKnown
-      ? `${stats.percent}%`
-      : t(language, 'runningCount', { count: stats?.counts.running ?? 0 });
-    rich(canvas, rect.x + 2, row, Math.max(1, rect.w - 4), [
-      [`${selected ? '▸' : ' '} `, { fg: selected ? palette.accent : palette.faint, bold: selected }],
-      [`${virtual ? ' ' : statusIcon(status)} `, { fg: color, bold: true }],
-      [fit(displayRunName(run, language), Math.max(8, rect.w - 22)), { fg: selected ? palette.white : palette.text, bold: selected }],
-      ...(virtual ? [[` ${t(language, 'virtualRunBadge')}`, { fg: palette.accent2, bold: true }]] : []),
-      [` ${fit(suffix, 12)}`, { fg: palette.faint }],
-    ], palette, selected ? palette.selection : palette.panel);
-    hitboxes.runs.set(run.id, { x: rect.x + 1, y: row, w: rect.w - 2, h: 1 });
+    const isSelected = selected(item);
+    if (isSelected) canvas.fill(rect.x + 1, row, rect.w - 2, 1, { bg: palette.selection, fg: palette.text });
+    paintRow(canvas, row, item, isSelected);
+    if (hitboxMap) hitboxMap.set(item.id, { x: rect.x + 1, y: row, w: rect.w - 2, h: 1 });
     row++;
   }
-  if (!runs.length) {
-    rich(canvas, rect.x + 2, rect.y + 1, rect.w - 4, [[t(language, 'noWorkflow'), { fg: palette.faint }]], palette, palette.panel);
+  if (!items.length) {
+    rich(canvas, rect.x + 2, rect.y + 1, rect.w - 4, [[emptyText, { fg: palette.faint }]], palette, palette.panel);
   }
-  const barGeometry = scrollbarGeometry({ y: rect.y + 1, trackHeight: viewport, viewport, content: runs.length, offset });
+  const barGeometry = scrollbarGeometry({ y: rect.y + 1, trackHeight: viewport, viewport, content: items.length, offset });
   const bar = barGeometry ? { x: rect.x + rect.w - 2, w: 1, ...barGeometry } : null;
   if (bar) drawScrollbar(canvas, bar, palette);
-  return { viewportH: viewport, contentH: runs.length, offset, maxScroll, bar, region };
+  return { viewportH: viewport, contentH: items.length, offset, maxScroll, bar, region };
 }
 
-function renderNarrowCellList(canvas, rect, snapshot, ui, { palette, language, focused = false }, hitboxes) {
-  const run = snapshot?.runs?.[clamp(ui.runIndex ?? 0, 0, Math.max(0, (snapshot?.runs?.length ?? 1) - 1))];
-  const nodes = run?.nodes ?? [];
+function renderNarrowRunList(canvas, rect, snapshot, ui, currentRun, { palette, language, focused = false }, hitboxes) {
+  const runs = snapshot?.runs ?? [];
+  const selectedRunId = currentRun?.id;
+  return renderNarrowList(canvas, rect, {
+    title: t(language, 'runs'),
+    items: runs,
+    ui,
+    scrollKey: 'runsScroll',
+    palette,
+    focused,
+    // RUNS and TASKS share the workflow-empty copy; CELLS uses its own key.
+    emptyText: t(language, 'noWorkflow'),
+    selected: run => run.id === selectedRunId,
+    hitboxMap: hitboxes?.runs,
+    paintRow(canvas, row, run, selected) {
+      const stats = runStats(run);
+      const status = entityState(run, 'pending');
+      const virtual = isVirtualRun(run);
+      const color = virtual ? palette.accent2 : statusColor(palette, status);
+      const suffix = stats?.percentKnown
+        ? `${stats.percent}%`
+        : t(language, 'runningCount', { count: stats?.counts.running ?? 0 });
+      rich(canvas, rect.x + 2, row, Math.max(1, rect.w - 4), [
+        [`${selected ? '▸' : ' '} `, { fg: selected ? palette.accent : palette.faint, bold: selected }],
+        [`${virtual ? ' ' : statusIcon(status)} `, { fg: color, bold: true }],
+        [fit(displayRunName(run, language), Math.max(8, rect.w - 22)), { fg: selected ? palette.white : palette.text, bold: selected }],
+        ...(virtual ? [[` ${t(language, 'virtualRunBadge')}`, { fg: palette.accent2, bold: true }]] : []),
+        [` ${fit(suffix, 12)}`, { fg: palette.faint }],
+      ], palette, selected ? palette.selection : palette.panel);
+    },
+  });
+}
+
+function renderNarrowCellList(canvas, rect, snapshot, ui, currentRun, { palette, language, focused = false }, hitboxes) {
+  const nodes = currentRun?.nodes ?? [];
   const viewport = Math.max(1, rect.h - 2);
-  const layoutHidden = isVirtualRun(run) ? Math.max(0, nodes.length - viewport) : 0;
-  const cap = isVirtualRun(run) && run.virtual?.omittedNodes
-    ? ` · ${t(language, 'virtualGraphOmitted', { count: run.virtual.omittedNodes })}`
+  const layoutHidden = isVirtualRun(currentRun) ? Math.max(0, nodes.length - viewport) : 0;
+  const cap = isVirtualRun(currentRun) && currentRun.virtual?.omittedNodes
+    ? ` · ${t(language, 'virtualGraphOmitted', { count: currentRun.virtual.omittedNodes })}`
       + ` · ${t(language, 'virtualGraphHidden', { count: layoutHidden })}`
     : '';
-  narrowListFrame(canvas, rect, run ? `${t(language, 'cells')} · ${fit(`${displayRunName(run, language)}${cap}`, Math.max(6, rect.w - 12))}` : t(language, 'cells'), palette, focused);
-  const maxScroll = Math.max(0, nodes.length - viewport);
-  const offset = scrollOffset(ui.cellsScroll, maxScroll);
-  const region = { x: rect.x + 1, y: rect.y + 1, w: Math.max(1, rect.w - 2), h: viewport };
-  let row = rect.y + 1;
-  for (const node of nodes.slice(offset, offset + viewport)) {
-    if (row >= rect.y + rect.h - 1) break;
-    const selected = node.id === ui.selectedNodeId;
-    if (selected) canvas.fill(rect.x + 1, row, rect.w - 2, 1, { bg: palette.selection, fg: palette.text });
-    const status = entityState(node, 'unknown');
-    const suffix = percentInfo(node, language).known ? percentInfo(node, language).label : statusLabel(language, status);
-    rich(canvas, rect.x + 2, row, Math.max(1, rect.w - 4), [
-      [`${selected ? '▸' : ' '} `, { fg: selected ? palette.accent : palette.faint, bold: selected }],
-      [`${statusIcon(status)} `, { fg: statusColor(palette, status), bold: true }],
-      [fit(node.label, Math.max(8, rect.w - 20)), { fg: selected ? palette.white : palette.text, bold: selected }],
-      [` ${fit(suffix, 9)}`, { fg: palette.faint }],
-    ], palette, selected ? palette.selection : palette.panel);
-    hitboxes.nodes.set(node.id, { x: rect.x + 1, y: row, w: rect.w - 2, h: 1 });
-    row++;
-  }
-  if (!nodes.length) {
-    rich(canvas, rect.x + 2, rect.y + 1, rect.w - 4, [[t(language, 'noCells'), { fg: palette.faint }]], palette, palette.panel);
-  }
-  const barGeometry = scrollbarGeometry({ y: rect.y + 1, trackHeight: viewport, viewport, content: nodes.length, offset });
-  const bar = barGeometry ? { x: rect.x + rect.w - 2, w: 1, ...barGeometry } : null;
-  if (bar) drawScrollbar(canvas, bar, palette);
-  return { viewportH: viewport, contentH: nodes.length, offset, maxScroll, bar, region };
+  const title = currentRun
+    ? `${t(language, 'cells')} · ${fit(`${displayRunName(currentRun, language)}${cap}`, Math.max(6, rect.w - 12))}`
+    : t(language, 'cells');
+  return renderNarrowList(canvas, rect, {
+    title,
+    items: nodes,
+    ui,
+    scrollKey: 'cellsScroll',
+    palette,
+    focused,
+    emptyText: t(language, 'noCells'),
+    selected: node => node.id === ui.selectedNodeId,
+    hitboxMap: hitboxes?.nodes,
+    paintRow(canvas, row, node, selected) {
+      const status = entityState(node, 'unknown');
+      const suffix = percentInfo(node, language).known ? percentInfo(node, language).label : statusLabel(language, status);
+      rich(canvas, rect.x + 2, row, Math.max(1, rect.w - 4), [
+        [`${selected ? '▸' : ' '} `, { fg: selected ? palette.accent : palette.faint, bold: selected }],
+        [`${statusIcon(status)} `, { fg: statusColor(palette, status), bold: true }],
+        [fit(node.label, Math.max(8, rect.w - 20)), { fg: selected ? palette.white : palette.text, bold: selected }],
+        [` ${fit(suffix, 9)}`, { fg: palette.faint }],
+      ], palette, selected ? palette.selection : palette.panel);
+    },
+  });
 }
 
-function renderNarrowTaskList(canvas, rect, snapshot, ui, { palette, language, focused = false }) {
+function renderNarrowTaskList(canvas, rect, snapshot, ui, currentRun, { palette, language, focused = false }) {
   const tasks = orphanNavTasks(snapshot);
-  narrowListFrame(canvas, rect, isVirtualRun(snapshot?.runs?.[ui.runIndex])
+  const title = isVirtualRun(currentRun)
     ? `${t(language, 'tasks')} · ${t(language, 'taskScopeUnattached')}`
-    : t(language, 'tasks'), palette, focused);
-  const viewport = Math.max(1, rect.h - 2);
-  const maxScroll = Math.max(0, tasks.length - viewport);
-  const offset = scrollOffset(ui.tasksScroll, maxScroll);
-  const region = { x: rect.x + 1, y: rect.y + 1, w: Math.max(1, rect.w - 2), h: viewport };
-  let row = rect.y + 1;
-  for (const task of tasks.slice(offset, offset + viewport)) {
-    if (row >= rect.y + rect.h - 1) break;
-    const selected = task.id === ui.selectedTaskId;
-    if (selected) canvas.fill(rect.x + 1, row, rect.w - 2, 1, { bg: palette.selection, fg: palette.text });
-    const status = entityState(task, 'pending');
-    const progress = percentInfo(task, language);
-    const suffix = progress.known ? progress.label : statusLabel(language, status);
-    rich(canvas, rect.x + 2, row, Math.max(1, rect.w - 4), [
-      [`${selected ? '▸' : ' '} `, { fg: selected ? palette.accent : palette.faint, bold: selected }],
-      [`${statusIcon(status)} `, { fg: statusColor(palette, status), bold: true }],
-      [fit(task.description, Math.max(8, rect.w - 22)), { fg: selected ? palette.white : palette.text, bold: selected }],
-      [` ${fit(suffix, 11)}`, { fg: palette.faint }],
-    ], palette, selected ? palette.selection : palette.panel);
-    row++;
-  }
-  if (!tasks.length) {
-    rich(canvas, rect.x + 2, rect.y + 1, rect.w - 4, [[t(language, 'noWorkflow'), { fg: palette.faint }]], palette, palette.panel);
-  }
-  const barGeometry = scrollbarGeometry({ y: rect.y + 1, trackHeight: viewport, viewport, content: tasks.length, offset });
-  const bar = barGeometry ? { x: rect.x + rect.w - 2, w: 1, ...barGeometry } : null;
-  if (bar) drawScrollbar(canvas, bar, palette);
-  return { viewportH: viewport, contentH: tasks.length, offset, maxScroll, bar, region };
+    : t(language, 'tasks');
+  // Narrow TASKS rows are keyboard-only by contract: render.mjs registers the
+  // tasks region and scrollbar, but hitboxes.tasks stays empty (pinned by
+  // test/ia.test.mjs), so this painter receives no row hitbox map.
+  return renderNarrowList(canvas, rect, {
+    title,
+    items: tasks,
+    ui,
+    scrollKey: 'tasksScroll',
+    palette,
+    focused,
+    emptyText: t(language, 'noWorkflow'),
+    selected: task => task.id === ui.selectedTaskId,
+    paintRow(canvas, row, task, selected) {
+      const status = entityState(task, 'pending');
+      const progress = percentInfo(task, language);
+      const suffix = progress.known ? progress.label : statusLabel(language, status);
+      rich(canvas, rect.x + 2, row, Math.max(1, rect.w - 4), [
+        [`${selected ? '▸' : ' '} `, { fg: selected ? palette.accent : palette.faint, bold: selected }],
+        [`${statusIcon(status)} `, { fg: statusColor(palette, status), bold: true }],
+        [fit(task.description, Math.max(8, rect.w - 22)), { fg: selected ? palette.white : palette.text, bold: selected }],
+        [` ${fit(suffix, 11)}`, { fg: palette.faint }],
+      ], palette, selected ? palette.selection : palette.panel);
+    },
+  });
 }
 
 export function renderNarrowDuty(canvas, rect, snapshot, ui, opts, hitboxes) {
@@ -376,14 +381,16 @@ export function renderNarrowDuty(canvas, rect, snapshot, ui, opts, hitboxes) {
     ? { ...rect, y: rect.y + runsH + cellsH, h: tasksH }
     : null;
   const detailsRect = { ...rect, y: rect.y + runsH + cellsH + tasksH, h: detailsH };
-  const runs = renderNarrowRunList(canvas, runsRect, snapshot, ui, {
+  const runsList = snapshot?.runs ?? [];
+  const currentRun = runsList[clamp(ui.runIndex ?? 0, 0, Math.max(0, runsList.length - 1))];
+  const runs = renderNarrowRunList(canvas, runsRect, snapshot, ui, currentRun, {
     ...opts, focused: ui.focus === 'runs',
   }, hitboxes);
-  const cells = renderNarrowCellList(canvas, cellsRect, snapshot, ui, {
+  const cells = renderNarrowCellList(canvas, cellsRect, snapshot, ui, currentRun, {
     ...opts, focused: ui.focus === 'cells',
   }, hitboxes);
   const tasks = tasksRect
-    ? renderNarrowTaskList(canvas, tasksRect, snapshot, ui, {
+    ? renderNarrowTaskList(canvas, tasksRect, snapshot, ui, currentRun, {
       ...opts, focused: ui.focus === 'tasks',
     })
     : null;
@@ -393,8 +400,7 @@ export function renderNarrowDuty(canvas, rect, snapshot, ui, opts, hitboxes) {
 
 export function renderDuty(canvas, rect, snapshot, ui, { now, time, motion = true, palette, language, freshness, buffers }) {
   const selection = resolveSelection(snapshot, ui, { allowRunFallback: true });
-  const status = selection.showTask ? entityState(selection.task)
-    : selection.node ? entityState(selection.node) : entityState(selection.run);
+  const status = selectionStatus(selection);
   const label = selection.showTask ? selection.task.description
     : selection.node ? selection.node.label
       : selection.run ? displayRunName(selection.run, language) : t(language, 'noWorkflow');
@@ -433,20 +439,9 @@ export function renderDuty(canvas, rect, snapshot, ui, { now, time, motion = tru
   const offset = scrollOffset(ui.detailsScroll, maxScroll);
   const inner = scratchCanvas(buffers, 'inner', rect.w, rect.h, palette);
   const local = { x: 0, y: 0, w: rect.w, h: rect.h };
-  panel(inner, local, shownTitle, { palette, focused, badge });
+  inner.fill(local.x, local.y, local.w, local.h, { bg: palette.panel, fg: palette.text });
   inner.blit(body, 0, -offset, { x: 1, y: 2, w: rect.w - 2, h: viewportH });
-  const badgeText = badge ? ` ${fit(badge, Math.max(1, Math.floor(rect.w * 0.45)))} ` : '';
-  inner.frame(0, 0, rect.w, rect.h, {
-    border: focused ? palette.borderHot : palette.border,
-    bg: palette.panel,
-    title: fit(shownTitle, Math.max(1, rect.w - 6 - textWidth(badgeText))),
-    titleColor: focused ? palette.accent : palette.dim,
-  });
-  if (badgeText) {
-    inner.put(rect.w - 1 - textWidth(badgeText), 0, badgeText, {
-      fg: palette.dim, bg: palette.panel,
-    });
-  }
+  panelFrame(inner, local, shownTitle, { palette, focused, badge });
   const barGeometry = scrollbarGeometry({
     y: 2, trackHeight: viewportH, viewport: viewportH, content: contentH, offset,
   });

@@ -166,38 +166,67 @@ export function fitTail(text, columns) {
   return `…${kept.join('')}`;
 }
 
-export function wrap(text, columns) {
+// Shared break rule for plain and styled wrapping: each token carries its own
+// display width (and optionally a style object). Tokens stay whole, spaces are
+// the only break points, and a break space is dropped from the continuation.
+export function wrapTokens(tokens, columns) {
+  if (columns <= 0) return [[]];
   const result = [];
-  if (columns <= 0) return [''];
-  let line = '';
+  let line = [];
   let lineWidth = 0;
-  for (const segment of segments(text)) {
-    const size = charWidth(segment);
-    if (line && lineWidth + size > columns) {
-      const space = line.lastIndexOf(' ');
-      if (space > 0 && segment !== ' ') {
+  const sumWidth = items => items.reduce((total, item) => total + item.width, 0);
+  for (const token of tokens) {
+    const size = token.width;
+    if (line.length && lineWidth + size > columns) {
+      let space = -1;
+      for (let index = line.length - 1; index >= 0; index--) {
+        if (line[index].text === ' ') { space = index; break; }
+      }
+      if (space > 0 && token.text !== ' ') {
         result.push(line.slice(0, space));
         line = line.slice(space + 1);
-        lineWidth = width(line);
+        lineWidth = sumWidth(line);
       } else {
         result.push(line);
-        line = '';
+        line = [];
         lineWidth = 0;
       }
-      if (line && lineWidth + size > columns) {
+      if (line.length && lineWidth + size > columns) {
         result.push(line);
-        line = '';
+        line = [];
         lineWidth = 0;
       }
-      // The overflowing grapheme was the break space itself: drop it so the
+      // The overflowing token was the break space itself: drop it so the
       // continuation line starts flush instead of one cell in.
-      if (segment === ' ') continue;
+      if (token.text === ' ') continue;
     }
-    line += segment;
+    line.push(token);
     lineWidth += size;
   }
   result.push(line);
   return result;
+}
+
+// Truncate a token line to `columns` cells, ending with an ellipsis that keeps
+// the tone of the last kept token.
+export function ellipsizeTokens(tokens, columns) {
+  if (columns <= 0) return [];
+  const limit = columns - 1;
+  const kept = [];
+  let used = 0;
+  for (const token of tokens) {
+    if (used + token.width > limit) break;
+    kept.push(token);
+    used += token.width;
+  }
+  const style = kept.at(-1)?.style ?? tokens[0]?.style ?? {};
+  kept.push({ text: '…', style, width: 1 });
+  return kept;
+}
+
+export function wrap(text, columns) {
+  const tokens = segments(text).map(segment => ({ text: segment, width: charWidth(segment) }));
+  return wrapTokens(tokens, columns).map(line => line.map(token => token.text).join(''));
 }
 
 export function padEnd(text, columns) {

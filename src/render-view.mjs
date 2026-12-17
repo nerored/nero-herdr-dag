@@ -727,6 +727,41 @@ export function selectionResolution(snapshot, args, key) {
   return resolved;
 }
 
+// Shared argument/key construction for duty and wide details. Run selections
+// have no diagnosis or record resolution; the cache key matches the subject
+// identity so both painters reuse one entry.
+export function selectionResolutionFor(snapshot, selection) {
+  if (selection?.kind === 'task') {
+    if (!selection.task) return { diagnosis: null, record: null };
+    return selectionResolution(
+      snapshot,
+      {
+        snapshot,
+        run: selection.run,
+        node: selection.node,
+        task: selection.task,
+        subject: 'task',
+      },
+      `task:${selection.task.id}`,
+    );
+  }
+  if (selection?.kind === 'node') {
+    if (!selection.node) return { diagnosis: null, record: null };
+    return selectionResolution(
+      snapshot,
+      {
+        snapshot,
+        run: selection.run,
+        node: selection.node,
+        task: selection.node.task,
+        subject: 'node',
+      },
+      `node:${selection.run?.id ?? ''}:${selection.node.id}`,
+    );
+  }
+  return { diagnosis: null, record: null };
+}
+
 // One resolver owns subject selection for the painted pane, the details reset
 // key, and the c/p/o actions. `allowRunFallback` is the only intentional
 // difference between them: the details pane can paint a run overview, while

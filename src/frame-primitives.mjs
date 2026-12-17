@@ -69,6 +69,7 @@ export function rich(canvas, x, y, width, parts, palette, bg) {
       bold: part.bold,
       dim: part.dim,
       italic: part.italic,
+      underline: part.underline,
     });
     const used = textWidth(shown);
     cursor += used;
@@ -77,10 +78,11 @@ export function rich(canvas, x, y, width, parts, palette, bg) {
   }
 }
 
-export function panel(canvas, rect, title, { palette, focused = false, badge } = {}) {
+// Frame, title, and badge only. Callers that paint body content (or reuse a
+// scratch grid) fill/blit first and then lay the chrome once over it.
+export function panelFrame(canvas, rect, title, { palette, focused = false, badge } = {}) {
   const badgeText = badge ? ` ${fit(badge, Math.max(1, Math.floor(rect.w * 0.45)))} ` : '';
-  canvas.fill(rect.x, rect.y, rect.w, rect.h, { bg: palette.panel, fg: palette.text });
-  canvas.box(rect.x, rect.y, rect.w, rect.h, {
+  canvas.frame(rect.x, rect.y, rect.w, rect.h, {
     border: focused ? palette.borderHot : palette.border,
     bg: palette.panel,
     title: fit(title, Math.max(1, rect.w - 6 - textWidth(badgeText))),
@@ -91,6 +93,11 @@ export function panel(canvas, rect, title, { palette, focused = false, badge } =
       fg: palette.dim, bg: palette.panel,
     });
   }
+}
+
+export function panel(canvas, rect, title, { palette, focused = false, badge } = {}) {
+  canvas.fill(rect.x, rect.y, rect.w, rect.h, { bg: palette.panel, fg: palette.text });
+  panelFrame(canvas, rect, title, { palette, focused, badge });
 }
 
 // Every status color has one of pure black or pure white above 4.5:1, so the
@@ -160,10 +167,11 @@ export function formatCost(value) {
 }
 
 export function detailSection(canvas, x, y, w, label, palette) {
+  const title = label.toUpperCase();
   rich(canvas, x, y, w, [
-    [label.toUpperCase(), { fg: palette.accent2, bold: true }],
+    [title, { fg: palette.accent2, bold: true }],
     [' ', { fg: palette.faint }],
-    ['─'.repeat(Math.max(0, w - textWidth(label) - 1)), { fg: palette.border }],
+    ['─'.repeat(Math.max(0, w - textWidth(title) - 1)), { fg: palette.border }],
   ], palette, palette.panel);
   return y + 1;
 }

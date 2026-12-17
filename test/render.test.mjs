@@ -1361,6 +1361,55 @@ test('details subject key changes only when the subject changes', () => {
   }));
 });
 
+test('narrow duty clamps out-of-range run selection and renders status-only nodes', () => {
+  const base = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'duty-clamp',
+    provenance: {
+      origin: 'controller', statePath: '/tmp/duty-clamp.json', capturedAt: '2026-11-10T00:00:00Z',
+    },
+    runs: [
+      {
+        id: 'run_a', name: 'first run', status: 'completed',
+        nodes: [{ id: 'n_a', label: 'Node A', state: 'completed', task_id: 'st_a' }], edges: [],
+      },
+      {
+        id: 'run_b', name: 'last run', status: 'running',
+        nodes: [{ id: 'n_b', label: 'Status Node', state: 'running', task_id: 'st_b' }], edges: [],
+      },
+    ],
+    tasks: [
+      { id: 'st_a', description: 'Task A', status: 'completed' },
+      { id: 'st_b', description: 'Task B', status: 'running' },
+    ],
+  });
+  const clampedRun = base.runs.at(-1);
+  const clampedNode = clampedRun.nodes[0];
+  const statusOnly = {
+    ...base,
+    runs: base.runs.map(run => run.id !== clampedRun.id ? run : {
+      ...run,
+      nodes: run.nodes.map(node => ({
+        ...node, label: 'Status Node', state: undefined, status: 'running', percent: undefined,
+      })),
+    }),
+  };
+  const result = renderApp(statusOnly, {
+    ...ui, runIndex: 999, selectedNodeId: clampedNode.id, selectedTaskId: undefined,
+  }, { width: 54, height: 42, time: 0, now, palette, theme });
+  assert.equal(result.layout.layout, 'duty');
+  const runRect = result.hitboxes.runs.get(clampedRun.id);
+  assert.ok(runRect, 'clamped last run is painted');
+  const runRow = frameLines(result)[runRect.y].slice(runRect.x, runRect.x + runRect.w);
+  assert.match(runRow, /▸/, 'clamped last run is selected');
+  assert.ok(result.text.includes(`CELLS · ${clampedRun.name}`));
+  const nodeRect = result.hitboxes.nodes.get(clampedNode.id);
+  assert.ok(nodeRect);
+  const nodeRow = frameLines(result)[nodeRect.y].slice(nodeRect.x, nodeRect.x + nodeRect.w);
+  assert.match(nodeRow, /Status Node/);
+  assert.match(nodeRow, /Running/, 'status-only node renders its status');
+  assert.equal(result.hitboxes.tasks.size, 0, 'narrow TASKS remains keyboard-only');
+});
+
 test('duty names its subject and renders focus as a visible glyph', () => {
   const at = (focus, overrides = {}) => renderApp(snapshot, { ...ui, focus, ...overrides }, {
     width: 54, height: 42, time: 0, now, palette, theme,

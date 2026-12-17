@@ -16,7 +16,7 @@ import { nodeSubject, renderSubjectBody, taskSubject } from './render-subject.mj
 import {
   FOOTER_H, HEADER_H, agentDashboardLayout, bindGraphLayout, dashboardLayout, detailsSubjectKey, displayRunName,
   entityState, fixedSectionRows, isActiveSnapshot, meaningfulReply, navTasks, percentInfo,
-  progressCounts, resolveSelection, runColor, runListLayout, scrollOffset, selectionResolution,
+  progressCounts, resolveSelection, runColor, runListLayout, scrollOffset, selectionResolutionFor,
   snapshotFreshness, summaryTime, taskListLayout,
 } from './render-view.mjs';
 import { runSummary } from './run-summary.mjs';
@@ -497,13 +497,11 @@ const SUBJECT_SECTIONS = {
 
 function nodeDetails(canvas, rect, run, node, snapshot, ui, {
   now, time, motion = true, palette, language, viewportH, freshness,
-}) {
+}, selection) {
   const viewNow = freshness?.stale ? freshness.frozenNow : now;
-  const { diagnosis, record } = selectionResolution(
-    snapshot,
-    { snapshot, run, node, task: node.task, subject: 'node' },
-    `node:${run?.id ?? ''}:${node.id}`,
-  );
+  const { diagnosis, record } = selectionResolutionFor(snapshot, selection ?? {
+    kind: 'node', run, node,
+  });
   const stats = runStats(run);
   const names = id => nodeMap(run).get(id)?.label ?? id;
   renderSubjectBody(canvas, rect, nodeSubject(node, run, {
@@ -522,14 +520,12 @@ function nodeDetails(canvas, rect, run, node, snapshot, ui, {
 
 function taskDetails(canvas, rect, task, snapshot, ui, {
   now, time, motion = true, palette, language, viewportH, freshness,
-}) {
+}, selection) {
   const viewNow = freshness?.stale ? freshness.frozenNow : now;
   const linked = nodeForTask(snapshot, task.id);
-  const { diagnosis, record } = selectionResolution(
-    snapshot,
-    { snapshot, run: linked?.run, node: linked?.node, task, subject: 'task' },
-    `task:${task.id}`,
-  );
+  const { diagnosis, record } = selectionResolutionFor(snapshot, selection ?? {
+    kind: 'task', run: linked?.run, node: linked?.node, task,
+  });
   renderSubjectBody(canvas, rect, taskSubject(task, {
     elapsed: elapsedLabel(task, { now: viewNow, connected: isActiveSnapshot(snapshot), updatedAt: snapshot.generatedAt }),
     progress: percentInfo(task, language, progressCounts(snapshot, task, linked?.run)),
@@ -609,7 +605,8 @@ function runOverview(canvas, rect, run, snapshot, { now, palette, language, verb
 function renderDetails(canvas, rect, snapshot, ui, {
   now, time, motion = true, palette, language, freshness, buffers,
 }) {
-  const { run, task, node, showTask } = resolveSelection(snapshot, ui, { allowRunFallback: true });
+  const selection = resolveSelection(snapshot, ui, { allowRunFallback: true });
+  const { run, task, node, showTask } = selection;
   const focused = ui.focus === 'details';
   const title = showTask
     ? t(language, 'taskTitle', { id: task.id })
@@ -629,10 +626,10 @@ function renderDetails(canvas, rect, snapshot, ui, {
   const full = { x: 0, y: 0, w: rect.w, h: measureH };
   if (showTask) taskDetails(body, full, task, snapshot, ui, {
     now, time, motion, palette, language, viewportH: detailsViewportH, freshness,
-  });
+  }, selection);
   else if (node) nodeDetails(body, full, run, node, snapshot, ui, {
     now, time, motion, palette, language, viewportH: detailsViewportH, freshness,
-  });
+  }, selection);
   else runOverview(body, full, run, snapshot, {
     now, palette, language, verbose: ui.verbose, freshness, filter: ui.graphFilter,
   });
