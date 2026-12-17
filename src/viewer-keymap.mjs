@@ -181,6 +181,17 @@ export const MODAL_ORDER = Object.freeze([
   },
 ]);
 
+// All modal surfaces use this resolver for ownership. Keeping the lookup
+// derived from MODAL_ORDER prevents rendering, hit-testing, and input from
+// acquiring subtly different precedence when overlays are combined.
+export function activeModal(ui) {
+  return MODAL_ORDER.find(modal => modal.active(ui)) ?? null;
+}
+
+export function modalOwnsPointer(ui) {
+  return activeModal(ui) !== null;
+}
+
 // ---------------------------------------------------------------------------
 // Table resolution
 // ---------------------------------------------------------------------------

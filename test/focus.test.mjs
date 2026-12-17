@@ -358,6 +358,99 @@ test('the wheel scrolls Help while the overlay is open', async () => {
   assert.equal(viewer.ui.helpScroll, 0);
 });
 
+test('production scrollbar track and thumb interactions preserve selection and focus', async () => {
+  const runs = Array.from({ length: 18 }, (_, index) => ({
+    id: `run-${index}`, name: `Run ${index}`, status: 'completed',
+    createdAt: at(index), nodes: [{ id: `node-${index}`, label: `Node ${index}`, state: 'completed' }], edges: [],
+  }));
+  const tasks = runs.map((item, index) => ({ id: `task-${index}`, description: `Task ${index}`, status: 'completed' }));
+  const viewer = await createViewer(
+    { noColor: true, noMotion: true, fps: 10 },
+    { loadConfig: async () => ({ language: 'en' }), loadOmoTheme: async () => 'system',
+      loadOmoAppearance: async () => ({}), columns: 140, rows: 42, write: () => {} },
+  );
+  viewer.ui.follow = false;
+  viewer.acceptSnapshot(normalizeSnapshot({ version: 3, mode: 'live', connected: true, sessionId: 'scrollbar-prod', runs, tasks }), { silent: true });
+  viewer.draw();
+  const beforeSelection = { runIndex: viewer.ui.runIndex, focus: viewer.ui.focus };
+  const bar = viewer.lastRender.scroll.runs.bar;
+  assert.ok(bar, 'RUNS scrollbar is rendered');
+  viewer.onMouseEvent({ button: 0, x: bar.x, y: bar.y + bar.thumbH + 1, release: false });
+  assert.ok(viewer.ui.runsScrollTarget > 0, 'track click changes target offset');
+  viewer.draw();
+  const dragged = viewer.lastRender.scroll.runs.bar;
+  viewer.onMouseEvent({ button: 0, x: dragged.x, y: dragged.thumbTop + 1, release: false });
+  const start = viewer.ui.runsScrollTarget;
+  viewer.onMouseEvent({ button: 32, x: dragged.x, y: dragged.thumbTop + dragged.thumbH + 4, release: false });
+  assert.ok(viewer.ui.runsScrollTarget >= start, 'thumb motion changes target proportionally');
+  viewer.onMouseEvent({ button: 0, x: dragged.x, y: dragged.thumbTop + dragged.thumbH + 4, release: true });
+  const released = viewer.ui.runsScrollTarget;
+  viewer.onMouseEvent({ button: 32, x: dragged.x, y: dragged.thumbTop + 20, release: false });
+  assert.equal(viewer.ui.runsScrollTarget, released, 'motion after release does not drag');
+  assert.deepEqual({ runIndex: viewer.ui.runIndex, focus: viewer.ui.focus }, beforeSelection);
+});
+
+test('production modal wheel ownership isolates the background and tour clicks', async () => {
+  const viewer = await createViewer(
+    { noColor: true, noMotion: true, fps: 10 },
+    { loadConfig: async () => ({ language: 'en' }), loadOmoTheme: async () => 'system',
+      loadOmoAppearance: async () => ({}), columns: 140, rows: 42, write: () => {} },
+  );
+  viewer.ui.follow = false;
+  viewer.acceptSnapshot(normalizeSnapshot({ version: 3, mode: 'live', connected: true, sessionId: 'modal-prod', runs: Array.from({ length: 16 }, (_, i) => ({
+    id: `run-${i}`, name: `Run ${i}`, status: 'completed', createdAt: at(i), nodes: [], edges: [],
+  })), tasks: [] }), { silent: true });
+  viewer.draw();
+  const background = { x: viewer.lastRender.layout.details.x + 1, y: viewer.lastRender.layout.details.y + 2 };
+  const initial = viewer.ui.runsScrollTarget;
+  for (const open of [
+    () => { viewer.ui.palette = true; },
+    () => { viewer.ui.tour = 1; },
+    () => { viewer.ui.help = true; },
+    () => { viewer.ui.settingsMenu = true; },
+  ]) {
+    viewer.ui.palette = false; viewer.ui.tour = 0; viewer.ui.help = false; viewer.ui.settingsMenu = false;
+    open(); viewer.draw();
+    viewer.onMouseEvent({ button: 65, ...background, release: false });
+    assert.equal(viewer.ui.runsScrollTarget, initial);
+    assert.ok(viewer.ui.palette || viewer.ui.tour || viewer.ui.help || viewer.ui.settingsMenu);
+  }
+  viewer.ui.palette = false; viewer.ui.help = false; viewer.ui.settingsMenu = false; viewer.ui.tour = 1; viewer.draw();
+  const panel = viewer.lastRender.hitboxes.tourPanel;
+  viewer.onMouseEvent({ button: 0, x: panel.x, y: panel.y, release: false });
+  assert.equal(viewer.ui.tour, 1, 'tour panel consumes background click');
+  viewer.onMouseEvent({ button: 0, x: 1, y: viewer.lastRender.layout.details.y, release: false });
+  assert.equal(viewer.ui.tour, 0, 'tour backdrop closes without selecting background');
+});
+
+test('production DECCKM sequences and close helper reach viewer paths', async () => {
+  const viewer = await createViewer(
+    { noColor: true, noMotion: true, fps: 10 },
+    { loadConfig: async () => ({ language: 'en' }), loadOmoTheme: async () => 'system',
+      loadOmoAppearance: async () => ({}), columns: 140, rows: 42, write: () => {} },
+  );
+  viewer.ui.follow = false;
+  viewer.acceptSnapshot(normalizeSnapshot({ version: 3, mode: 'live', connected: true, sessionId: 'decckm-prod', runs: [{
+    id: 'run', name: 'Run', status: 'running', createdAt: at(0), nodes: [], edges: [],
+  }], tasks: [] }), { silent: true });
+  viewer.draw();
+  viewer.ui.focus = 'details';
+  const before = viewer.ui.detailsScrollTarget;
+  viewer.handleKey('\x1bOB', { sequence: '\x1bOB', name: 'down' });
+  assert.ok(viewer.ui.detailsScrollTarget >= before);
+  viewer.ui.settingsMenu = true;
+  const index = viewer.ui.settingsIndex;
+  viewer.handleKey('\x1bOC', { sequence: '\x1bOC', name: 'right' });
+  assert.notEqual(viewer.ui.settingsIndex, index);
+  viewer.ui.settingsMenu = false;
+  viewer.ui.help = true;
+  viewer.ui.helpScroll = 3;
+  viewer.handleKey('s', { sequence: 's', name: 's' });
+  assert.equal(viewer.ui.help, true, 's is not a Help close key');
+  viewer.handleKey('\x1b', { sequence: '\x1b', name: 'escape' });
+  assert.equal(viewer.ui.help, false, 'early Esc closes Help through helper');
+});
+
 test('help scroll is immediate and has no write-only target', () => {
   const state = createViewerState();
   assert.equal(Object.hasOwn(state, 'helpScrollTarget'), false);

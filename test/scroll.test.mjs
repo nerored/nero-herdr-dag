@@ -96,3 +96,10 @@ test('scrollbarDragOffset preserves grab offset and maps track travel proportion
     assert.equal(scrollbarDragOffset({ bar: wide, startY: 10, startOffset: 25, y: 10 }), 25);
   }
 });
+
+test('scrollbar drag keeps zero movement stable with tall thumbs', () => {
+  for (const startOffset of [0, 3, 12]) {
+    const bar = { y: 5, h: 30, thumbH: 14, maxOffset: 16 };
+    assert.equal(scrollbarDragOffset({ bar, startY: 18, startOffset, y: 18 }), startOffset);
+  }
+});

@@ -30,6 +30,7 @@ import {
   runStats, isVirtualRun,
 } from './model.mjs';
 import { scrollbarGeometry } from './scroll.mjs';
+import { activeModal, modalOwnsPointer } from './viewer-keymap.mjs';
 import { contrastRatio, statusColor, statusIcon } from './theme.mjs';
 import { clamp, percentBar, width as textWidth, wrap } from './text.mjs';
 
@@ -617,26 +618,27 @@ export function renderApp(viewOrSnapshot, uiOrOptions, options = {}) {
     palette, time, now, language, freshness,
   }, hitboxes);
   let helpInfo = null;
-  if (ui.settingsMenu) {
+  const modal = activeModal(ui);
+  if (modal?.id === 'settings') {
     renderSettingsMenu(canvas, width, height, {
       palette, time, motion: ui.motion !== false, language,
       index: ui.settingsIndex ?? 0, animation: ui.motion !== false,
       themeName: ui.themeName,
     }, hitboxes);
-  } else if (ui.palette) {
+  } else if (modal?.id === 'palette') {
     renderPalette(canvas, width, height, ui, {
       palette, time, motion: ui.motion !== false, language,
     }, hitboxes);
     invalidateOverlayHitboxes(hitboxes);
-  } else if (ui.tour) {
+  } else if (modal?.id === 'tour') {
     renderTour(canvas, width, height, ui, { palette, language }, hitboxes);
     invalidateOverlayHitboxes(hitboxes);
-  } else if (ui.help) {
+  } else if (modal?.id === 'help') {
     helpInfo = renderHelp(canvas, width, height, {
       palette, time, motion: ui.motion !== false, language, snapshot,
       helpScroll: ui.helpScroll, viewLayer: layer,
     }, hitboxes);
-  } else if (ui.switcher) {
+  } else if (modal?.id === 'switcher') {
     renderSwitcher(canvas, width, height, snapshot, ui, {
       palette, time, motion: ui.motion !== false, language,
     }, hitboxes);
@@ -655,7 +657,7 @@ export function renderApp(viewOrSnapshot, uiOrOptions, options = {}) {
     const clipped = clipToBody(rect);
     if (clipped.w > 0 && clipped.h > 0) hitboxes.regions.set(id, clipped);
   };
-  if (!ui.settingsMenu && !ui.help && !ui.switcher) {
+  if (!modalOwnsPointer(ui)) {
     if (agentWide || agentNarrow || agentTiny) {
       if (layout.runs) addRegion('runs', layout.runs);
       if (layout.agents) addRegion('agents', layout.agents);

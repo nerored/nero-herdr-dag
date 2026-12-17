@@ -9,6 +9,7 @@ import {
 } from './render-view.mjs';
 import { clamp } from './text.mjs';
 import { advanceRunSelection } from './view-state.mjs';
+import { activeModal } from './viewer-keymap.mjs';
 import {
   ensureSelectionState, resetRunSelectionScroll, selectNode as selectNodeInRun, selectRunById,
   selectRunOverview, selectTaskHit, setNodeSubject,
@@ -279,14 +280,15 @@ export function hitTargetAt(vm, x, y) {
   if (!frame || !vm.snapshot || !Number.isFinite(x) || !Number.isFinite(y)) return null;
   const { ui } = vm;
   const hitboxes = frame.hitboxes;
-  if (ui.palette) {
+  const modal = activeModal(ui);
+  if (modal?.id === 'palette') {
     for (const [id, rect] of hitboxes.palette ?? []) {
       if (inside(rect, x, y)) return { kind: 'palette', id };
     }
     if (inside(hitboxes.palettePanel, x, y)) return { kind: 'palette-panel' };
     return { kind: 'palette-backdrop' };
   }
-  if (ui.switcher) {
+  if (modal?.id === 'switcher') {
     for (const [key, rect] of hitboxes.switcher ?? []) {
       if (inside(rect, x, y)) return { kind: 'switcher', key };
     }
@@ -295,15 +297,19 @@ export function hitTargetAt(vm, x, y) {
   }
   // Settings owns the pointer while open. Its panel paints over the
   // breadcrumb, so this branch must run before the context hitboxes.
-  if (ui.settingsMenu) {
+  if (modal?.id === 'settings') {
     for (const [id, rect] of hitboxes.settingsOptions ?? []) {
       if (inside(rect, x, y)) return { kind: 'settings', id };
     }
     return { kind: 'settings-backdrop' };
   }
-  if (ui.tour) {
+  if (modal?.id === 'tour') {
     if (inside(hitboxes.tourPanel, x, y)) return { kind: 'tour-panel' };
     return { kind: 'tour-backdrop' };
+  }
+  if (modal?.id === 'help') {
+    if (inside(hitboxes.helpPanel, x, y)) return { kind: 'help-panel' };
+    return { kind: 'help-backdrop' };
   }
   if (inside(hitboxes.tasksToggle, x, y)) return { kind: 'tasks-toggle' };
   const currentRun = id => (vm.snapshot.runs ?? []).find(run => run.id === id);

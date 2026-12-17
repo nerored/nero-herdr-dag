@@ -62,6 +62,38 @@ test('session close helper clears Help/Settings and redraws once', async () => {
   assert.equal(session.helpFrameDrawn, false);
 });
 
+test('active modal ownership follows the declared precedence table', async () => {
+  const { activeModal } = await import('../src/viewer-keymap.mjs');
+  assert.equal(activeModal({ switcher: {}, palette: true, tour: 1, help: true, settingsMenu: true }).id, 'switcher');
+  assert.equal(activeModal({ palette: true, tour: 1, help: true, settingsMenu: true }).id, 'palette');
+  assert.equal(activeModal({ tour: 1, help: true, settingsMenu: true }).id, 'tour');
+  assert.equal(activeModal({ help: true, settingsMenu: true }).id, 'help');
+  assert.equal(activeModal({ settingsMenu: true }).id, 'settings');
+  assert.equal(activeModal({}).id, undefined);
+});
+
+test('production AGENTS wheel and scrollbar paths update rendered offset and thumb', async () => {
+  for (const [width, height] of [[140, 42], [90, 30]]) {
+    const viewer = await makeViewer({ width, height, viewLayer: 'agent' });
+    viewer.ui.follow = false;
+    viewer.draw();
+    const initial = viewer.lastRender.scroll.agents;
+    assert.ok(initial.bar, `${width}x${height} renders an AGENTS scrollbar`);
+    const body = viewer.lastRender.hitboxes.regions.get('agents');
+    viewer.onMouseEvent({ button: 65, x: body.x + 1, y: body.y + 1, release: false });
+    viewer.draw();
+    assert.ok(viewer.ui.agentScrollTarget >= 0);
+    assert.equal(viewer.lastRender.scroll.agents.offset, viewer.ui.agentScroll);
+    const bar = viewer.lastRender.scroll.agents.bar;
+    viewer.onMouseEvent({ button: 0, x: bar.x, y: bar.y, release: false });
+    viewer.onMouseEvent({ button: 32, x: bar.x, y: bar.thumbTop + bar.thumbH + 2, release: false });
+    viewer.onMouseEvent({ button: 0, x: bar.x, y: bar.thumbTop + bar.thumbH + 2, release: true });
+    viewer.draw();
+    assert.equal(viewer.lastRender.scroll.agents.offset, viewer.ui.agentScroll);
+    assert.equal(viewer.lastRender.scroll.agents.bar.offset, viewer.ui.agentScroll);
+  }
+});
+
 const node = (id, state, taskId, agent, extra = {}) => ({
   id, label: `${id} label`, state, agent, ...(taskId ? { task_id: taskId } : {}), ...extra,
 });

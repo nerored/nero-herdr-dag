@@ -7,6 +7,7 @@ import { regionAt, scrollbarAt, scrollbarDragOffset, scrollbarOffsetAt } from '.
 import { hitTargetAt } from './view-model.mjs';
 import {
   GLOBAL_KEYMAP, MODAL_ORDER, PALETTE_KEYMAP, SETTINGS_KEYMAP, SWITCHER_KEYMAP, TOUR_KEYMAP,
+  activeModal,
   applyHelpScroll, helpKeyAction, helpScrollMetrics, isEscapeKey, keyToken, matchingKeys,
   resolveKey,
 } from './viewer-keymap.mjs';
@@ -66,19 +67,20 @@ export function createViewerInput(ctx) {
     // Button bit 32 marks motion. Motion outside an active scrollbar drag is
     // intentionally inert: it must never alter selection or hover state.
     if (motion) return;
-    if (ui.tour) {
+    const modal = activeModal(ui);
+    if (modal?.id === 'tour') {
       if (!mouse.release && left) {
         const target = hitTargetAt(session.vm, mouse.x, mouse.y);
         if (target?.kind === 'tour-backdrop') ui.tour = 0;
       }
       return;
     }
-    if (ui.settingsMenu) {
+    if (modal?.id === 'settings') {
       if (mouse.button & 64) return;
       if (!mouse.release && (mouse.button & 3) === 0) selectAt(mouse.x, mouse.y);
       return;
     }
-    if (ui.help) {
+    if (modal?.id === 'help') {
       if (mouse.button & 64) {
         const direction = wheelDirectionFromButton(mouse.button);
         if (direction) session.scrollHelpPage(direction);
@@ -142,9 +144,10 @@ export function createViewerInput(ctx) {
     const { ui, vm } = session;
     const direction = wheelDirectionFromButton(mouse.button);
     if (!direction) return;
-    if (ui.palette || ui.tour || ui.settingsMenu) return;
+    const modal = activeModal(ui);
+    if (modal && modal.id !== 'switcher') return;
     // Wheel stays in the modal switcher; it never scrolls the frame underneath.
-    if (ui.switcher) {
+    if (modal?.id === 'switcher') {
       session.moveSwitcherSelection(direction);
       return;
     }
@@ -185,6 +188,16 @@ export function createViewerInput(ctx) {
     if (target.kind === 'switcher-panel') return;
     if (target.kind === 'switcher-backdrop') {
       ui.switcher = null;
+      return;
+    }
+    if (target.kind === 'tour-panel') return;
+    if (target.kind === 'tour-backdrop') {
+      ui.tour = 0;
+      return;
+    }
+    if (target.kind === 'help-panel') return;
+    if (target.kind === 'help-backdrop') {
+      closeHelpOrSettings();
       return;
     }
     if (target.kind === 'settings') {
