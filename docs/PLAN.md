@@ -23,8 +23,8 @@
 - 历史 run：实时、checkpoint 恢复和视图专用未归属分组（末位）都可通过 RUNS、`←/→`、
   查找器、`x/X/u` 访问；点击 run 打开运行汇总并刷新工作站/名册/任务列表/详情，两层可
   往返；不跨快照归档。
-- 持续动画：运行呼吸色、spinner、边流动点、进度条微光、选中态过渡、
-  footer 状态提示、平滑滚动（无过冲）。
+- 持续动画：运行呼吸色、spinner、连线字形微光重着色（无圆点）、整条进度条单格
+  `▓` 扫描、选中态双线边框/背景、footer 状态提示、平滑滚动（无过冲）。
 - 更完整的细节：耗时、token、轮次、工具调用、重试、活动阶段、
   模型思考/回复摘录、最近日志（详细模式）、依赖、子任务、错误、运行级统计。
 - 自适应布局：宽屏 investigation 布局；窄屏或紧凑 pane 使用 Agent 堆叠或 DAG duty
@@ -56,6 +56,7 @@ OmO 扩展入口：源码为 `extension.mjs`，安装后为 `<agent-dir>/extensi
 7. **确定性**：假数据由时间函数和固定种子生成，任意时刻可复现。
 8. **零运行时依赖**：只用 Node.js 内置模块。
 9. **安全**：所有外部文本清理 ANSI/控制字符；不落盘 prompt、完整输出、完整回复或 transcript；只为详情面板保留有界、清理后的思考/回复摘录。
+10. **注释语言**：公共标识符与 API 注释保留英文；复杂不变量、状态机、缓存/上限规则和 why 注释用简明中文说明，不逐行翻译。
 
 ## 3. 界面布局
 
@@ -103,6 +104,7 @@ OmO 扩展入口：源码为 `extension.mjs`，安装后为 `<agent-dir>/extensi
     `1 运行 · 2 节点 · 3 详情 · 4 任务`（宽屏 DAG 下映射到实际绘制的侧栏任务、图谱、
     详情和任务区域）。
 - `--pane` 启动时优先紧凑；pane 变宽/全屏后自动恢复宽屏布局；仍可用 `S` 手动切换。
+- controller 通过 `herdr split --pane <parentPane> --direction right --ratio 0.6666666666666666 --cwd <cwd> --no-focus` 打开 pane（`ratio = 2 / 3`，包装层实际执行 `herdr pane split ...`；ratio 是原 pane 的占比）。
 
 ### 面板
 
@@ -139,8 +141,9 @@ OmO 扩展入口：源码为 `extension.mjs`，安装后为 `<agent-dir>/extensi
 3. **DAG 层**：
    - 宽屏 **NAVIGATION** 侧栏（RUNS 与 TASKS；`t` 在运行/全部范围切换，`T` 折叠已完成
      任务，`S` 开关侧栏），中间 **GRAPH** 只绘制任务卡（卡片宽 ≥22 列 7 行，<22 列
-     5 行，折叠 3 行），含状态图标/边框/文字、百分比与进度、全部状态的活动/结果、
-     agent/model、token/轮次/工具/重试、sparkline、依赖/折叠提示与子任务证据；右侧
+     5 行，折叠 3 行）。7 行完整卡含状态图标/边框/文字、百分比与进度或 `—`、全部
+     状态的活动/结果、agent/model、token/轮次/工具/重试、sparkline 与子任务证据；
+     5 行卡保留状态、进度与活动/结果；折叠 3 行卡只保留标题/状态与百分比；右侧
      **DETAILS**。
    - 窄屏 duty：**RUNS**（单行）、**CELLS**（当前 run 节点单行）、可选孤立 **TASKS**
      和主体详情（标题 `TASK · id` / `CURRENT NODE · label` / `RUN · name`）。
@@ -185,23 +188,23 @@ OmO 扩展入口：源码为 `extension.mjs`，安装后为 `<agent-dir>/extensi
 
 ## 4. 动画系统
 
-交互终端只在有活动动画（运行中任务、滚动、demo）时按 60 fps 刷新；宽屏 investigation 布局（两层，≥112 列）静态时也不低于 24 fps，窄屏 duty/Agent 布局降到 1 fps，pager 暂停帧循环；输入/状态变化立即请求一帧。`--fps N` 可在 2-120 之间覆盖活动帧率（实际帧率受终端刷新率与终端尺寸影响）；所有动画由 `now` 推导，不依赖帧计数累积。AGENTS 和 AGENT TASKS 的滚动同样触发活动帧率。
+交互终端只在有活动动画（运行中任务、滚动、demo）时按 60 fps 刷新；宽屏 investigation 布局（两层，≥112 列）空闲时使用 24 fps 下限。帧耗上限（≥40 ms 降到 10 fps、≥25 ms 降到 15 fps、≥12 ms 降到 30 fps）、更低的 `--fps`、已保存/断开/过期快照、pager 和 `--no-motion` 都会限制该下限，窄屏 duty/Agent 布局空闲时为 1 fps，pager 暂停帧循环；输入/状态变化立即请求一帧。`--fps N` 可在 2-120 之间设置偏好帧率（实际帧率受终端刷新率、帧耗上限与终端尺寸影响）；所有动画由 `now` 推导，不依赖帧计数累积。AGENTS 和 AGENT TASKS 的滚动同样触发活动帧率。
 
 | 动画 | 实现 |
 | --- | --- |
-| 运行 spinner | 10 帧 braille 循环 |
-| 运行呼吸 | 边框/状态色在基色与亮色间正弦插值 |
-| 边流动 | 沿 Manhattan 路径按时间推进亮色 `•` |
-| 进度微光 | 高亮段在已完成区间内往返 |
-| 选中态 | 边框颜色脉冲 + 柔和背景 |
-| 状态变化 | 节点边框 flash 1.2s + toast |
-| 平滑滚动 | 基于时间常数的指数缓动，无过冲；`↑↓` 一行；PageUp/PageDown 与鼠标滚轮使用同一分区步长：图谱为视口高度减 4 行，其他区域为半个视口 |
+| 运行 spinner | 10 帧 braille 循环（每帧 90ms） |
+| 运行呼吸 | 边框/状态色在基色与亮色间正弦插值（仅运行中且开启动画时） |
+| 边流动 | 连线字形重着色（无圆点标记）：11 格 raised-cosine 微光带每 2 秒沿 Manhattan 走线扫过带 10 格 padding 的路径 |
+| 进度微光 | 整条进度条上单格 `▓` 每 180ms 循环扫描，仅当 0 < percent < 100 且开启动画 |
+| 选中态 | 双线边框 + `selection` 背景；仅运行中目标（任务 running 或工作站含 running 成员）且开启动画时边框颜色脉冲 |
+| 状态变化 | footer 状态提示（5s 后消失）；无节点边框 flash 实现 |
+| 平滑滚动 | 基于时间常数的指数缓动，无过冲；`↑↓` 一行；PageUp/PageDown 与鼠标滚轮使用同一分区步长：图谱和 AGENTS 工作区为视口高度减 4 行，其他区域为半个视口 |
 | 时钟 | 每秒更新 |
-| LIVE 点 | 1.4s 呼吸 |
+| LIVE 点 | 颜色脉冲周期约 4.4s（`pulse(good, time / 700, 0.4)`） |
 | 工作站颜文字 | 固定 9/14 列显示宽度，按聚合状态选择中文/Tieba-QQ 帧表（running 360ms，failed 340ms，completed 480ms，waiting/blocked 600ms），帧切换不移动边框 |
 | 状态提示 | 显示在 footer 右侧，5s 后消失，不覆盖面板内容 |
 
-在设置菜单关闭 Animation（或使用 `--no-motion`）后保留静态 spinner 与完整信息。图谱动画与工作站颜文字共用统一运动门控：`ui.motion !== false`、快照处于活跃状态且未过期时播放；`--no-motion`、已保存、断开或过期快照冻结在首帧。
+在设置菜单关闭 Animation（或使用 `--no-motion`）后保留静态状态图标与完整信息。图谱动画与工作站颜文字共用统一运动门控：`ui.motion !== false`、快照处于活跃状态且未过期时播放；`--no-motion`、已保存、断开或过期快照冻结在首帧。
 
 ## 5. 假数据场景
 
@@ -225,18 +228,19 @@ OmO 扩展入口：源码为 `extension.mjs`，安装后为 `<agent-dir>/extensi
 运行中节点进度、token、轮次、工具数、活动文本随时间增长。
 周期末尾全部完成，随后重置并产生一组 toast。
 
-另外两条 run 提供已完成/失败样本：
+另外两条非 Goldbach 静态 run 提供已完成/失败样本（Goldbach run 见下节）：
 
 - `docs polish`：4 节点全部完成。
 - `release audit`：5 节点，一个 `failed`（含错误），一个 `cancelled`。
 
-独立任务：
+非 Goldbach 独立任务（4 个）：
 
 - `refresh dependency index`：running，35% 起，循环。
 - `cleanup stale branches`：completed。
 - `probe GPU runner`：pending。
+- `Replay flaky history test`：paused，1 次重试。
 
-子任务：`build-api` 下挂 lint / typecheck / unit tests，状态随父进度变化。
+子任务：`build-api` 下挂 lint / typecheck / unit tests，`test-coverage` 下挂 unit suite / coverage report，`write-docs` 下挂 spellcheck docs，Goldbach 任务共 25 个子任务；状态随父进度变化。
 
 `bun run demo` 直接进入演示；`bun run make-demo` 写出
 `demo/snapshot.json` 供静态检查。
@@ -244,13 +248,19 @@ OmO 扩展入口：源码为 `extension.mjs`，安装后为 `<agent-dir>/extensi
 ### Goldbach 证明尝试
 
 默认 demo 还包含一个静态的 `run_goldbach`（`Goldbach proof attempt`）用例：
-15 个节点、16 条边、21 个 Goldbach 主题任务和 25 个子任务。节点覆盖
-命题形式化、素数筛、小范围穷举、4e18 有限验证、配对搜索、Lean 形式化与
-kernel 检查、反例搜索、解析例外集估计、归纳步骤、评审、证据和发布。
+15 个节点、16 条边、21 个 Goldbach 主题任务（15 个关联节点 + 6 个独立任务）和
+25 个子任务。节点覆盖命题形式化、素数筛、小范围穷举、4e18 有限验证、配对搜索、
+Lean 形式化与 kernel 检查、反例搜索、解析例外集估计、归纳步骤、评审、证据和发布。
 
 该 run 被标记为 `failed`：`analytic-bound` 和 `induction-step` 分别失败，
 评审/证据/报告被阻塞，发布声明取消。这是复杂失败 workflow 的展示样本，
 不是对哥德巴赫猜想的真实证明（该猜想仍未解决）。
+
+Goldbach 独立任务（6 个）：`Audit prime sieve checksum`（running）、
+`Benchmark pair-search shard`（running）、`Review Lean induction lemma`（failed）、
+`Rebuild Goldbach corpus`（paused）、`Package Goldbach evidence`（pending）、
+`Write Goldbach proof appendix`（completed）。加上 4 个非 Goldbach 独立任务，
+演示共 10 个独立任务；子任务挂在 API、测试、文档和 Goldbach 任务上。
 
 ## 6. 快照协议 v3
 
@@ -388,10 +398,9 @@ extension.mjs             OmO 生命周期、事件订阅、/dag-studio
 src/model.mjs             快照 v1/v2/v3 规范化、模式与字段来源、运行排序、拓扑分层
 src/orphan-run.mjs        可见根孤立任务的视图专用 run 投影（追加末位、扁平零边、显示上限、纯虚拟节点投影）
 src/graph-scene.mjs       循环安全 agent 工作站场景、完整名册、按 run/工作站 WeakMap 记忆化的完整任务行与选择过滤覆盖层
-src/graph-cells.mjs       宽度安全的任务/工作站单元绘制与状态驱动颜文字
 src/normalize.mjs         宿主值原语（文本、数字、整数、ISO 时间、字节长度、已定义字段）
 src/evidence.mjs          任务/运行证据字段的统一规范化（回复、错误、重试、turn、run_stats）
-src/task-data.mjs         任务存储读取、合并、父子关系
+src/task-data.mjs         任务存储读取、合并、父子关系（自动发现含带标记项目存储、会话存储、宿主项目存储，以及仅在记录 `parent_session_id` 匹配当前会话时启用的 legacy `<agent-dir>/senpi-task`）
 src/dir-watch.mjs         惰性创建目录的监听封装：跟随祖先创建、重新挂载、失效退避重试
 src/run-summary.mjs       运行级聚合（token/成本/缓存/时长/关键路径/并行度）
 src/demo.mjs              周期性假数据引擎
@@ -399,10 +408,11 @@ src/limits.mjs            共享数值上限（4 MiB 记录读取、64 MiB 状�
 src/records.mjs           记录文件的有界读取、条目元数据与相对显示路径
 src/viewer-snapshot.mjs   状态文件有界读取、快照上限校验、读取失败占位与证据、会话标识
 src/text.mjs              grapheme、宽字符、fit/fitTail/wrap
-src/theme.mjs             调色板、truecolor/256 色、颜色插值、明暗外观探测
+src/theme.mjs             调色板、truecolor/256 色、颜色插值、`COLORFGBG` 明暗外观、`TERM`/`COLORTERM`/`WT_SESSION` truecolor 探测
 src/canvas.mjs            单元格画布、边框、裁剪、ANSI 输出
 src/frame-primitives.mjs  单帧单元格缓冲、面板/药丸/滚动条/详情行与指标格式化
-src/graph.mjs             任务卡与循环安全工作站网格布局、定向交接连线与动画边
+src/graph-cells.mjs       宽度安全的任务/工作站单元、卡片字段行与状态驱动颜文字（只依赖 data/theme/text/i18n 中立叶子）
+src/graph.mjs             任务卡与循环安全工作站网格布局、定向交接连线与连线微光重着色动画边
 src/i18n.mjs              英文/中文文案表（图层、Agent 座舱、任务列表、帮助、footer）与插值
 src/render.mjs            组装当前图层（Agent 座舱或 DAG 侧栏/图谱/详情）、共享 chrome 与详情，导出 renderApp
 src/render-agent.mjs      宽屏 RUNS 轨道/AGENTS 工作站画布/AGENT TASKS 检查器与窄屏 RUNS/AGENTS/任务列表堆叠
@@ -429,20 +439,20 @@ src/derived-cache.mjs     按快照/run/task 身份记忆化逐帧派生（navTa
 src/viewer.mjs            选项/依赖接线、draw/main（含图层焦点与滚动）、公共 API 与 CLI
 src/viewer-source.mjs     状态文件有界读取、监听安装与退避重试
 src/viewer-runtime.mjs    终端初始化/恢复、帧节奏与定时器、pager、关闭顺序
-src/controller.mjs        事件串行队列、快照写入、pane 生命周期
-src/omo.mjs               OmO agent 目录、project key、主题与明暗外观
+src/controller.mjs        事件串行队列、快照写入、pane 生命周期（split ratio = 2/3）
+src/omo.mjs               OmO agent 目录、project key、主题读取，以及 `<settings-dir>/cache/terminal-theme.json` 明暗外观缓存（缺失时回退 `COLORFGBG`）
 src/config.mjs            语言/主题配置读取与串行原子保存（~/.config/nero-herdr-dag/config.json）、STALE 阈值
-src/env.mjs               studio 设置/路径、PAGER、agent-dir 与 PATH 查找的共享解析入口（终端外观与 home 缩短由读取模块处理）
+src/env.mjs               studio 设置/路径、`PAGER`、agent-dir 与 `PATH` 查找的共享解析入口（`PAGER` 由 clipboard 经 readEnv 校验；`NO_COLOR`、`COLORFGBG`、`COLORTERM`、`TERM`、`WT_SESSION` 与 home 缩短由读取模块处理）
 src/herdr.mjs             herdr 二进制解析与 pane CLI 封装
 src/layout.mjs            安装代际目录、代际命名/解析与 current.json 指针路径（安装器、扩展、viewer、controller 共用）
 src/session-path.mjs      /senpi-task/ 边界解析：子会话判断、子任务 id、会话存储根目录
 src/runtime.mjs           Bun 1.4+ / Node 24+ 探测
 src/storage.mjs           原子 JSON 读写
-src/retention.mjs         过期快照清理
+src/retention.mjs         清理过期的自有快照、pane 记录与视图 sidecar 文件，始终保留当前会话文件
 src/stream-tap.mjs        子任务流式活动捕获
 src/todo-title.mjs        OmO TODO 事件到 run 标题的匹配
 src/diagnosis.mjs         失败/阻塞诊断模型与可复制证据包
-src/clipboard.mjs         OSC52/pager 证据复制，诊断与路径函数的兼容再导出
+src/clipboard.mjs         构造 OSC 52 剪贴板负载并校验只读 pager 命令；pager 仅由 `o` 打开记录，无 pager 复制回退；诊断与路径函数的兼容再导出
 src/safe-path.mjs         绝对路径校验、根目录内 JSON 记录的安全打开
 scripts/install.mjs       分代安装
 scripts/install-lib.mjs   安装/卸载共享参数解析、布局检查与文件系统守卫
@@ -468,7 +478,7 @@ test/*.test.mjs           模型/演示/渲染单元测试
 - [x] 模型思考/回复摘录与详细日志模式
 - [x] header/footer/toast/help
 - [x] 中英文界面、设置菜单、语言配置持久化
-- [x] 复杂 Goldbach 证明尝试 demo（15 节点、21 个任务/子任务）
+- [x] 复杂 Goldbach 证明尝试 demo（15 节点、21 个 Goldbach 主题任务、25 个子任务）
 - [x] viewer 主循环、按键、跟随
 - [x] 平滑滚动、鼠标滚轮与点击选中
 - [x] 运行级汇总（token、成本、缓存、时长、关键路径、并行度）
@@ -489,9 +499,9 @@ test/*.test.mjs           模型/演示/渲染单元测试
 
 ## 9. 验收标准
 
-1. `bun run demo` 在当前终端进入全屏仪表盘并默认打开 Agent 层；demo 持续动画时按 60 fps 运行，可用 `--fps N` 在 2-120 之间调整，宽屏 investigation 布局（两层）静态时至少 24 fps、窄屏降到 1 fps。
+1. `bun run demo` 在当前终端进入全屏仪表盘并默认打开 Agent 层；demo 持续动画时按 60 fps 运行，可用 `--fps N` 在 2-120 之间调整；宽屏 investigation 布局（两层）空闲时使用 24 fps 下限，帧耗上限（10/15/30 fps）、更低的 `--fps`、已保存/断开/过期快照、pager、`--no-motion` 会降低速率，窄屏降到 1 fps。
 2. 112/120/140/160/111/90/70/54 列与 tiny 回退（如 54×20）在 en/zh 下无横向溢出、无崩溃。
-3. 运行中节点有 spinner/呼吸边框/流动边；完成时有 toast。
+3. 运行中节点有 spinner/呼吸边框/连线微光重着色；完成时有 toast。
 4. `←/→` 切 run，Tab/点击选工作站/任务/节点，`↑↓` 平滑滚动，`Space` 折叠（DAG 节点持久化 / Agent 工作站仅会话），`d` 详细模式，`f` 跟随，`s` 设置（主题/动画/语言），`?` 帮助，`w` 整帧切换图层，`q` 退出。
 5. 切换语言后界面立即刷新；重启 viewer 后语言保持不变；帮助、命令面板和 footer 文案随图层变化且中英文一致。
 6. `--once --no-color --width 120 --height 40` 输出稳定、可断言；`--once` 不创建也不写入 `.view.json`。
@@ -518,6 +528,11 @@ test/*.test.mjs           模型/演示/渲染单元测试
   覆盖真实 viewer/session、headless `--once --state`、真实 PTY、NO_COLOR/主题/CJK 宽度、
   历史 checkpoint run、mouse-capture-off 点击/滚轮、256-run/100+ station 压力与虚拟孤立上限。
 - 性能/内存：`test/memory-bounds.test.mjs`、`test/frame-cache.test.mjs` 与 `bun run bench`
-  验证四项 fixture 预算（demo/100/300/500 warm 与 100 layout）、内存增长 <=4 MB 与各级缓存上限。
+  验证五行 fixture 预算（demo/100/300/500 计时门槛、`demo/motion` 像素一致与流单元分配硬门槛）、
+  内存增长 <=4 MB 与各级缓存上限。
+- 文档核对：`bun test test/module-map.test.mjs test/i18n.test.mjs`，以及只读命令
+  `bun bin/dag-studio.mjs install --dry-run --agent-dir ' /tmp/x '`、
+  `bun src/viewer.mjs --demo --once --no-color`、`bun src/viewer.mjs --help`、
+  `bun bin/dag-studio.mjs --help` 核对 README/README_ZH/docs/PLAN 的示例与事实。
 - 构建：`bun scripts/build.mjs` 使用 Bun transpiler 检查全部模块并生成 dist；
   `bun test test/module-map.test.mjs test/package.test.mjs` 验证文档地图与打包。

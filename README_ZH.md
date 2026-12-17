@@ -16,7 +16,7 @@
 - **窄屏 Agent 堆叠（<112 列）**：单行 `RUNS` 条、紧凑 `AGENTS` 名册、所选工作站的富文本两行 `AGENT TASKS` 行，以及紧凑 duty 正文。正文不足 16 行时回退为仅详情的紧凑正文。焦点按键为 `1 运行 · 2 代理 · 3 任务 · 4 详情`。
 - **DAG 图层**：把原有依赖视图作为独立整帧层：宽屏任务卡图谱（侧栏/图谱/详情三栏），窄屏 duty 的 `RUNS`/`CELLS`/可选孤立 `TASKS`/详情，焦点按键为 `1 运行 · 2 节点 · 3 详情 · 4 任务`。该层只画任务卡；旧的边框视图标签和图内 agent 视图已退役。
 - **导航与历史**：活动/失败/checkpoint 恢复/已完成 run 列表、迷你进度条；run 标题取自创建 run 时 OmO TODO 中正在进行的条目。历史 run 仍可通过 RUNS 轨道/条、`←/→`、查找器以及 `x/X/u` 访问；选中 run 会打开运行汇总，并在两层中刷新 Agent 工作站、任务列表和详情。
-- **DAG 画布**：DAG 层绘制拓扑分层、自适应换行、边流动点、运行 spinner、呼吸边框、进度微光、折叠节点、自动跟随滚动。任务卡为 7 行（卡片宽小于 22 列时 5 行，折叠时 3 行），显示状态图标/边框/文字、百分比与进度、全部状态的动态活动/结果、agent/model、记录到的 token/轮次/工具/重试、sparkline、依赖提示和子任务证据。
+- **DAG 画布**：DAG 层绘制拓扑分层、自适应换行、连线字形微光重着色（无圆点标记）、运行 spinner、运行中呼吸边框、整条进度条上的单格 `▓` 微光、折叠节点、自动跟随滚动。任务卡为 7 行（卡片宽小于 22 列时 5 行，折叠时 3 行）：7 行完整卡显示状态图标/边框/文字、百分比与进度或 `—`、全部状态的活动/结果、agent/model、记录到的 token/轮次/工具/重试、有记录时的 sparkline 和子任务证据；5 行卡保留状态、进度和活动/结果；折叠的 3 行卡只保留标题/状态和百分比。
 - **详情面板**：状态、耗时、agent/model、token 输入输出、轮次、工具调用、
   重试次数、实时活动、token 速率 sparkline、依赖、子任务、错误、模型思考/回复摘录；
   按 `d` 进入详细模式时显示最近日志。选中 run 时，宽屏和较高的窄屏 duty 正文显示运行汇总
@@ -24,7 +24,7 @@
   与并行度；节点证据不完整时标注 `seen/total`。
   被委派或计划任务会显示任务契约：宿主摘要、归属、执行方式、模型链、运行统计，
   以及提取出的计划路径与角色。
-- **动画**：有运行中任务、活动滚动或 demo 时按 60 fps 播放（可用 `--fps N` 提升到 120）；宽屏 investigation 布局（两层，112 列及以上）至少保持 24 fps，窄屏 duty/Agent 布局空闲时为 1 fps，pager 暂停帧循环；输入/状态变化会立即重绘；`--no-motion` 保留 1 fps 时钟刷新。包含平滑 PageUp/PageDown 与鼠标滚轮滚动、LIVE 呼吸点。状态变化提示显示在 footer，不会覆盖画布或详情。
+- **动画**：有运行中任务、活动滚动或 demo 时按 60 fps 播放（`--fps N` 可设为 2 到 120）；宽屏 investigation 布局（两层，112 列及以上）空闲时使用 24 fps 下限以保持环境动画顺滑，帧耗上限（10/15/30 fps）、更低的 `--fps`、已保存/断开/过期快照、pager、`--no-motion` 和窄屏布局会降低速率；窄屏 duty/Agent 布局空闲时为 1 fps，pager 暂停帧循环；输入/状态变化会立即重绘；`--no-motion` 保留 1 fps 时钟刷新。包含平滑 PageUp/PageDown 与鼠标滚轮滚动、LIVE 呼吸点。状态变化提示显示在 footer，不会覆盖画布或详情。
 - **与 OmO 一致的主题**：system、dark、light、grok-day、grok-night 五套，使用 OmO 的配色；
   `system` 按终端明暗外观切换，页面背景与正文使用终端默认色，因此终端的背景设置
   （包括半透明效果）会直接透出。未在设置中手动选择前，默认跟随 OmO 的 `theme` 设置。
@@ -32,7 +32,7 @@
 - **中英文界面**：按 `s` 打开“设置 / SETTINGS”弹窗，或点击 footer 最右侧的 `⚙ 设置`；可选择 English 或中文；
   选择会保存到 `~/.config/nero-herdr-dag/config.json`，下次启动自动恢复。
 - **复杂演示用例**：内置 15 节点的“Goldbach 证明尝试”campaign，包含 21 个
-  Goldbach 主题任务和 25 个子任务，用于展示大规模失败 workflow。
+  Goldbach 主题任务和 25 个子任务，另有 10 个独立任务（4 个通用、6 个 Goldbach），用于展示大规模失败 workflow。
 - **零运行时依赖**：仅使用 Node.js 内置模块。
 
 ## 快速开始
@@ -67,9 +67,8 @@ bun run make-demo
 - `test-coverage + security-review + write-docs → verify-evidence → release`
 - 另外三个静态 run：`Goldbach proof attempt`（失败）、`docs polish`（全部完成）、
   `release audit`（失败 + 取消）
-- 独立任务：运行中、已完成、等待中、暂停中、失败；viewer 会把它们归入
-  `未归属任务` run，而 `demo/snapshot.json` 本身仍是 4 个生产者 run
-- API / 测试 / 文档 / Goldbach 任务带子任务
+- 10 个独立任务（4 个非 Goldbach：`Refresh dependency index`、`Cleanup stale branches`、`Probe GPU runner`、`Replay flaky history test`；6 个 Goldbach：`Audit prime sieve checksum`、`Benchmark pair-search shard`、`Review Lean induction lemma`、`Rebuild Goldbach corpus`、`Package Goldbach evidence`、`Write Goldbach proof appendix`）；viewer 会把它们归入 `未归属任务` run，而 `demo/snapshot.json` 本身仍是 4 个生产者 run
+- API / 测试 / 文档 / Goldbach 任务带子任务（Goldbach 任务共 25 个子任务）
 
 默认从周期第 32 秒开始，因此一启动就能看到多个并行节点。
 `--scenario early` 从头开始，`--scenario late` 从周期后段开始。
@@ -79,7 +78,7 @@ bun run make-demo
 演示还包含一个合成的 **Goldbach 证明尝试** campaign，15 个节点覆盖：
 命题形式化、素数筛、小范围穷举、到 4e18 的有限区间配对搜索、Lean 形式化与
 kernel 检查、反例搜索、解析例外集估计、归纳步骤、独立评审、证据打包与发布。
-该 campaign 包含 21 个 Goldbach 主题任务和 25 个子任务。
+该 campaign 包含 21 个 Goldbach 主题任务（15 个关联 run 节点，6 个为独立 Goldbach 任务）和 25 个子任务。
 解析估计和归纳步骤显式失败，下游节点被阻塞，发布声明被取消。
 
 这是一个用于展示复杂 workflow 的合成用例，**不是**对哥德巴赫猜想的真实证明
@@ -92,12 +91,12 @@ kernel 检查、反例搜索、解析例外集估计、归纳步骤、独立评�
 | 按键 | 作用 |
 | --- | --- |
 | `↑/↓`、`j/k` | 当前聚焦区域向上/向下滚动一行 |
-| `PageUp` / `PageDown`（`PgUp` / `PgDn`） | 当前聚焦区域翻一页：图谱按视口高度减 4 行，其他区域翻半个视口。帮助层内翻一页 |
+| `PageUp` / `PageDown`（`PgUp` / `PgDn`） | 当前聚焦区域翻一页：图谱和 AGENTS 工作区按视口高度减 4 行，其他区域翻半个视口。帮助层内翻一页 |
 | `g` / `G`、`Home` / `End` | 当前聚焦区域跳到顶部/底部 |
 | `Tab` / `Shift-Tab` | 在 Agent 层按当前焦点选择下一个/上一个工作站或代理任务行；在 DAG 层选择下一个/上一个图谱节点或任务 |
 | 鼠标点击 | 选中运行（打开运行汇总）、工作站（其显示/主成员）、代理任务行、DAG 节点或任务 |
 | `m` | 开关鼠标捕获。释放后由 Herdr 接管拖选和复制；再按一次恢复 viewer 鼠标操作 |
-| 鼠标滚轮 | 滚动指针所在区域（图谱：视口高度减 4 行；其他区域：半个视口）。查找器打开时移动选中项，帮助打开时翻页 |
+| 鼠标滚轮 | 滚动指针所在区域（图谱和 AGENTS 工作区：视口高度减 4 行；其他区域：半个视口）。查找器打开时移动选中项，帮助打开时翻页 |
 | `←` / `→` | 切换运行 |
 | `Space` / `Enter` | 折叠或展开选中 DAG 节点（按 run 持久化）或宽屏 AGENTS 工作区中选中的 Agent 工作站（仅当前运行会话有效，不写入 `.view.json`；窄屏名册始终显示全部工作站，不绘制折叠状态）。详情聚焦时 `Enter` 折叠或展开当前段落；导览中 Space 或 Enter 进入下一步 |
 | `d` | 在宽屏或展开布局切换详细模式；duty 布局只显示提示 |
@@ -141,7 +140,7 @@ viewer 提供两个整帧图层，共享同一套规范 run、节点/任务身�
 
 ### DAG 图谱层
 
-- **宽屏（112 列及以上）**：原有三栏布局：侧栏 `NAVIGATION`（RUNS 和 TASKS，支持 `t` 任务范围、`T` 折叠已完成、`S` 侧栏开关）、只画任务卡的 `GRAPH`（卡片宽 ≥22 列时 7 行任务卡，<22 列时 5 行，折叠时 3 行；支持过滤、`z` 聚焦、跟随、折叠和滚动）以及 `DETAILS`。卡片显示冗余状态（图标、边框、文字）、百分比/进度或诚实的 `—`、状态相关活动/结果、agent/model 身份、记录到的遥测、有记录时的 sparkline、依赖/折叠提示以及空间允许时的子任务证据。
+- **宽屏（112 列及以上）**：原有三栏布局：侧栏 `NAVIGATION`（RUNS 和 TASKS，支持 `t` 任务范围、`T` 折叠已完成、`S` 侧栏开关）、只画任务卡的 `GRAPH`（卡片宽 ≥22 列时 7 行任务卡，<22 列时 5 行，折叠时 3 行；支持过滤、`z` 聚焦、跟随、折叠和滚动）以及 `DETAILS`。7 行完整卡显示冗余状态（图标、边框、文字）、百分比/进度或诚实的 `—`、状态相关活动/结果、agent/model 身份、记录到的遥测、有记录时的 sparkline 以及子任务证据；5 行卡保留状态、进度和活动/结果；折叠的 3 行卡只保留标题/状态和百分比。
 - **窄屏（<112 列）**：duty 界面：`RUNS`、`CELLS`、可选的孤立 `TASKS` 列表（当快照中存在未被任何 run 节点关联的任务，或没有任何 run 时绘制），以及主体详情面板（`TASK · id`、`CURRENT NODE · label` 或 `RUN · name`），正文为紧凑 duty 正文，在视口不超过 6 行时回退为四行。焦点按键为 `1 运行 · 2 节点 · 3 详情 · 4 任务`；宽屏 DAG 下相同按键映射到实际绘制的侧栏任务、图谱、详情和任务区域。
 - 选择、过滤、聚焦、跟随、折叠和详情在两层之间保持规范一致。点击工作站选中其显示/主成员，选中任务高亮所属工作站，`Space` 仅在当前运行会话折叠选中的 Agent 工作站，`n`/`N` 按焦点遍历工作站或任务行，侧栏/查找器选择任务会高亮所属工作站。DAG 节点折叠按 run 持久化到 `.view.json`；虚拟孤立节点不可折叠，旧的虚拟折叠键会被清理。图谱动画与颜文字共用统一运动门控（`ui.motion !== false`、活跃快照、非过期）：实时/新快照播放动画，`--no-motion`、已保存、断开或过期快照冻结在首帧。
 
@@ -159,6 +158,21 @@ viewer 提供两个整帧图层，共享同一套规范 run、节点/任务身�
 ```
 
 `expanded` 把 JSON `[runId,nodeId]` 键映射为布尔值，用于 DAG 节点折叠。`viewLayer` 为可选字段，取值 `"agent"` 或 `"dag"`；缺失时打开 Agent 层。非法 `viewLayer` 或格式错误的 sidecar JSON/schema 会抛出 `Invalid DAG view preferences.`，viewer 继续以 Agent 默认层运行并显示 `视图偏好：` 提示。旧字段 `graphPerspective` 为可选，取值只能是 `"task"` 或 `"agent"`，重写 sidecar 时原样保留，viewer 忽略该字段。其他 session id 的 sidecar 会按空状态加载。有真实状态路径的交互式 viewer 通过受跟踪的原子 sidecar 写入保存 `viewLayer`（包括 hydration 前的切换：在匹配的会话状态加载后补写）；写入失败会显示提示。demo 模式、没有 `--state` 的会话、尚未完成 hydration 以及 `--once` 从不写入 sidecar，`--once` 也不会在文件缺失时创建它。工作站折叠仅当前会话有效；DAG 节点折叠和 `viewLayer` 是唯二持久化的视图偏好。没有新增 CLI 参数、配置开关、依赖，也没有修改生产者或快照格式。
+
+## 审阅自己的快照
+
+viewer 接受当前 v3 快照，以及来自 `omo-herdr-dag` 的 v2 和原始 v1 快照：
+
+```bash
+bun src/viewer.mjs --state /path/to/snapshot.json
+# 高刷新终端：可选提升到 120 fps（默认 60）
+bun src/viewer.mjs --state /path/to/snapshot.json --fps 120
+```
+
+文件会被监听，生产者替换它时仪表盘会自动刷新。viewer 在任意宽度默认打开
+Agent 层，按 `w` 切到 DAG 图谱层。使用 `--once` 只渲染一帧（不会写入
+`.view.json`，文件缺失时也不会创建它）；`--fps` 接受 2 到 120；`--no-color`
+和 `--no-motion` 可用于无障碍与确定性输出。
 
 ## 从 npm 安装
 
@@ -237,8 +251,10 @@ bun bin/dag-studio.mjs uninstall --agent-dir /path/to/agent
 
 安装器会在 `<agent-dir>/herdr-dag-studio/integration/` 下创建新的
 generation，并写入稳定入口 `<agent-dir>/extensions/omo-herdr-dag-studio.js`。
-每次安装使用新的模块路径，因此 `/reload` 会加载更新后的扩展模块；旧 generation
-保留为备份。
+每次安装使用新的模块路径，因此 `/reload` 会加载更新后的扩展模块。
+安装器默认保留最新 2 个 generation 并清理更旧的 generation；
+`--keep-generations N` 可调整保留窗口，`current.json` 指向的 generation
+始终保留。`uninstall` 不接受 `--keep-generations`。
 
 `/reload` 不会重启 viewer。图形 pane 是独立的 Node 子进程，会保持启动时使用的
 generation；`/dag-studio` 会复用仍在运行的 pane，而不是替换它。安装后请启动
@@ -259,8 +275,10 @@ generation；`/dag-studio` 会复用仍在运行的 pane，而不是替换它。
 - socket 路径存在
 - 能通过 `HERDR_BIN_PATH` 或 `PATH` 找到真实 `herdr`
 
-viewer 通过 `herdr pane split --ratio 0.667 --no-focus` 并带 `--pane` 标志打开。
-Herdr 的 ratio 是原 pane 的占比，所以原 pane 保留三分之二，嵌入 viewer pane
+controller 通过 Herdr 包装调用
+`herdr split --pane <parentPane> --direction right --ratio 0.6666666666666666 --cwd <cwd> --no-focus`
+（包装层实际执行 `herdr pane split ...`，`ratio = 2 / 3`，由 `String(ratio)`
+序列化）。Herdr 的 ratio 是原 pane 的占比，所以原 pane 保留三分之二，嵌入 viewer pane
 占整体宽度三分之一。viewer 默认打开 Agent 层：窄 pane 纵向堆叠 RUNS 条、AGENTS
 名册、AGENT TASKS 和紧凑详情面板，活动面板带有焦点字形；按 `w` 切到 DAG 层的窄屏
 duty 界面（RUNS、CELLS、可选孤立 TASKS 和主体详情）。放大或全屏后使用当前图层的
@@ -273,14 +291,14 @@ duty 界面（RUNS、CELLS、可选孤立 TASKS 和主体详情）。放大或�
 | --- | --- | --- |
 | `OMO_HERDR_DAG_STUDIO_STATE_DIR` | `<agent-dir>/herdr-dag-studio`（默认 `~/.omo/agent/herdr-dag-studio`） | 快照、pane 记录和视图偏好目录。空值会原样保留 |
 | `OMO_HERDR_DAG_STUDIO_TASK_STATE_DIRS` | 未设置 | 以平台路径分隔符分隔的任务存储根目录（POSIX 为 `:`，Windows 为 `;`）。设置后覆盖 `..._TASK_STATE_DIR` 和自动发现。每项会去除首尾空白、展开 `~`、去掉末尾分隔符 |
-| `OMO_HERDR_DAG_STUDIO_TASK_STATE_DIR` | 未设置 | 单个显式任务存储根目录，仅在 `..._TASK_STATE_DIRS` 为空时使用。两者都未设置时，controller 会发现当前项目带标记的 `.omo/senpi-task`、会话存储，以及宿主项目存储 `~/.omo/agent/projects/<project-key>/senpi-task` |
+| `OMO_HERDR_DAG_STUDIO_TASK_STATE_DIR` | 未设置 | 单个显式任务存储根目录，仅在 `..._TASK_STATE_DIRS` 为空时使用。两者都未设置时，controller 会发现当前项目带 `.in-project` 标记且有匹配会话记录的 `.omo/senpi-task`、会话存储，以及宿主项目存储 `~/.omo/agent/projects/<project-key>/senpi-task`。只有 legacy `<agent-dir>/senpi-task` 中存在 `parent_session_id` 匹配当前会话的记录时，才会追加该存储 |
 | `OMO_HERDR_DAG_STUDIO_RUNTIME` | 探测 Bun 1.4+ 或 Node 24+ | 显式 viewer 运行时。`OMO_HERDR_DAG_STUDIO_NODE` 是兼容别名；`RUNTIME` 优先 |
 | `OMO_HERDR_DAG_STUDIO_NODE` | 未设置 | `..._RUNTIME` 的兼容别名 |
-| `OMO_HERDR_DAG_STUDIO_OMO_SETTINGS` | `<agent-dir>/settings.json` | 读取初始主题的 OmO 设置文件；优先于 `NERO_` 别名 |
+| `OMO_HERDR_DAG_STUDIO_OMO_SETTINGS` | `<agent-dir>/settings.json` | 读取初始主题的 OmO 设置文件；其所在目录也是外观缓存 `<settings-dir>/cache/terminal-theme.json` 的基准。优先于 `NERO_` 别名 |
 | `NERO_HERDR_DAG_OMO_SETTINGS` | 未设置 | `..._OMO_SETTINGS` 的兼容别名 |
 | `NERO_HERDR_DAG_CONFIG_DIR` | `~/.config/nero-herdr-dag` | 界面配置目录。`config.json` 保存语言和主题 |
 | `OMO_HERDR_DAG_STUDIO_STALE_MS` | `60000` | 连接快照超过该毫秒数标记 `▲ STALE`。空值、非数字或非正值使用默认值 |
-| `OMO_HERDR_DAG_STUDIO_RETENTION_DAYS` | `14` | 快照保留天数。未设置时使用 14；空值、非数字、0 或负数关闭清理 |
+| `OMO_HERDR_DAG_STUDIO_RETENTION_DAYS` | `14` | 自有快照、pane 记录和视图 sidecar 文件的保留天数。未设置时使用 14；空值、非数字、0 或负数关闭清理。当前会话的文件始终保留 |
 | `OMO_CODING_AGENT_DIR` | `~/.omo/agent` | OmO agent 目录。优先于 `SENPI_` 别名；也是默认状态和任务存储路径的基准 |
 | `SENPI_CODING_AGENT_DIR` | `~/.omo/agent` | `OMO_CODING_AGENT_DIR` 的兼容别名 |
 | `HERDR_ENV` | 未设置 | 必须正好为 `1`，扩展才会激活 |
@@ -288,7 +306,7 @@ duty 界面（RUNS、CELLS、可选孤立 TASKS 和主体详情）。放大或�
 | `HERDR_SOCKET_PATH` | 未设置 | Herdr socket 路径。必须存在才能激活 |
 | `HERDR_BIN_PATH` | 未设置 | 显式 `herdr` 可执行文件。未设置或不可执行时搜索 `PATH` |
 | `PATH` | 进程 `PATH` | 用于搜索 `herdr` 和 pager 可执行文件 |
-| `PAGER` | 先用 `less -R`，再用 `more` | `o` 打开诊断记录时使用的 pager。只接受一个可执行文件加只读白名单内的参数（less、more、most、pg、lv、bat、batcat、cat） |
+| `PAGER` | 先用 `less -R`，再用 `more` | `o` 打开记录时使用的 pager。只接受一个可执行文件加只读白名单内的参数（less、more、most、pg、lv、bat、batcat、cat） |
 
 连接状态的快照超过 `OMO_HERDR_DAG_STUDIO_STALE_MS` 后，header 和来源区块会显示
 `▲ STALE`，已用时间冻结在采集时刻而不再增长；窄于 48 列时 header 保留紧凑年龄
@@ -297,8 +315,9 @@ duty 界面（RUNS、CELLS、可选孤立 TASKS 和主体详情）。放大或�
 或 `not recorded`）；token 速率区分为 `(instant)`、`(average (lifetime))`、`(constant)`、
 `(tick-sampled)` 和 `(history)`。
 
-viewer 也会遵守 `NO_COLOR`，并根据 `TERM`、`COLORTERM`、`COLORFGBG`、`WT_SESSION`
-判断颜色能力。这些是终端变量，不属于 studio 设置；`--no-color` 可强制纯文本输出。
+`src/env.mjs`（`readEnv`）是 studio 自身设置/路径、`PAGER`、agent 目录和 `PATH` 查找的唯一解析入口。`PAGER` 由 `src/clipboard.mjs` 校验（一个只读可执行文件加安全参数），该模块同时构造 `c` 和 `p` 使用的 OSC 52 负载；pager 只通过 `o` 打开记录，没有 pager 复制回退。终端变量仍由各自读取模块处理：viewer 读取 `NO_COLOR`，主题层读取 `COLORFGBG`、`COLORTERM`、`TERM` 和 `WT_SESSION`，文本格式化读取 `HOME` 做显示路径缩短。
+
+viewer 遵守 `NO_COLOR`，`--no-color` 强制纯文本输出。`COLORFGBG` 选择终端明暗外观，truecolor 探测使用 `TERM`、`COLORTERM` 和 `WT_SESSION`。未在设置中手动选择主题前，`src/omo.mjs` 从设置文件读取 OmO 主题，并从 `<settings-dir>/cache/terminal-theme.json` 读取缓存的明暗外观（设置 `OMO_HERDR_DAG_STUDIO_OMO_SETTINGS` 时取该文件所在目录，否则取 `<agent-dir>`）；缓存缺失时回退到 `COLORFGBG`。
 
 语言也可以按 `s` 修改，或点击 footer 最右侧的 `⚙ 设置`。workflow 提供的标签、任务描述和日志
 保持原样，只翻译界面固定文案。
@@ -329,7 +348,6 @@ OmO 进程                                  Herdr viewer 进程
   run 之后；统计使用完整成员，显示节点保持扁平并有上限，并导出纯虚拟节点投影。
 - `src/graph-scene.mjs`：把 run 投影成循环安全的 agent 工作站场景和完整工作站名册，
   在 WeakMap 中按 run/工作站记忆化完整任务行，并提供不缓存的选择/过滤覆盖层。
-- `src/graph-cells.mjs`：绘制宽度安全的任务/工作站单元和状态驱动颜文字，不依赖 graph 或 viewer 层。
 - `src/normalize.mjs`：宿主值原语只有这一份实现，覆盖文本、数字、整数、
   ISO 时间、字节长度和已定义字段。
 - `src/evidence.mjs`：统一归一化宿主证据，包括思考/回复摘录、速率历史、
@@ -348,7 +366,8 @@ OmO 进程                                  Herdr viewer 进程
 **呈现基础**
 
 - `src/text.mjs`：按字素测量宽度，并负责裁剪、填充和换行。
-- `src/theme.mjs`：把 OmO 调色板映射到面板，输出 truecolor/256 色并做颜色插值。
+- `src/theme.mjs`：把 OmO 调色板映射到面板，从 `COLORFGBG` 解析明暗外观，从 `TERM`/`COLORTERM`/`WT_SESSION` 探测 truecolor，并输出 truecolor/256 色和颜色插值。
+- `src/graph-cells.mjs`：绘制宽度安全的任务/工作站单元、卡片字段行和状态驱动颜文字；只依赖数据、主题、文本和 i18n 中立叶子，不依赖 graph 或 viewer 层。
 - `src/canvas.mjs`：单元格画布，支持边框、裁剪和 ANSI 输出。
 - `src/frame-primitives.mjs`：管理单帧复用的单元格网格，并提供面板、药丸、
   滚动条、详情行和指标格式化。
@@ -414,20 +433,19 @@ hydration、受跟踪的 `.view.json` 写入，以及 viewer 的分图层 UI 字
 - `src/viewer-runtime.mjs`：负责终端初始化与恢复、帧节奏与定时器、pager 和
   关闭顺序。
 - `src/controller.mjs`：事件串行队列、快照写入、Herdr pane 生命周期。
-- `src/omo.mjs`：解析 OmO agent 目录、项目键、主题和明暗外观。
+- `src/omo.mjs`：解析 OmO agent 目录和项目键，读取 OmO 主题以及 `<settings-dir>/cache/terminal-theme.json` 明暗外观缓存（缺失时回退 `COLORFGBG`）。
 - `src/config.mjs`：读取并原子保存语言与主题，解析过期阈值。
-- `src/env.mjs`：集中解析 studio 设置/路径、PAGER、agent-dir 与 PATH 查找；`NO_COLOR`、`COLORFGBG`、`COLORTERM`、`TERM`、`WT_SESSION` 等终端变量和 home 显示缩短仍由读取它们的模块处理。
+- `src/env.mjs`：集中解析 studio 设置/路径、`PAGER`、agent-dir 与 `PATH` 查找；`PAGER` 由 `clipboard.mjs` 经 `readEnv` 校验解析；`NO_COLOR`、`COLORFGBG`、`COLORTERM`、`TERM`、`WT_SESSION` 等终端变量和 home 显示缩短仍由读取它们的模块处理。
 - `src/herdr.mjs`：解析 herdr 二进制并封装 pane 命令。
 - `src/layout.mjs`：定义安装代际目录、代际命名/解析与 `current.json` 指针路径，安装器、扩展、viewer 和 controller 共用。
 - `src/session-path.mjs`：解析 `/senpi-task/` 边界，统一子会话判断、子任务 id 和会话存储根目录。
 - `src/runtime.mjs`：探测 Bun 1.4+ 或 Node 24+。
 - `src/storage.mjs`：读取并原子写入 JSON。
-- `src/retention.mjs`：只清理超过保留期的自有快照文件。
+- `src/retention.mjs`：只清理超过保留期的自有快照、pane 记录和视图 sidecar 文件，并始终保留当前会话文件。
 - `src/stream-tap.mjs`：捕获子 agent 的流式活动。
 - `src/todo-title.mjs`：把 run 标题匹配到 OmO TODO 事件。
 - `src/diagnosis.mjs`：诊断模型、文案和可复制的证据包。
-- `src/clipboard.mjs`：通过 OSC52 或 pager 复制证据，并为旧版嵌入方重新导出
-  诊断与路径守卫。
+- `src/clipboard.mjs`：构造复制操作使用的 OSC 52 剪贴板负载，并经 `readEnv` 校验只读 pager 命令；pager 只通过 `o` 打开记录，没有 pager 复制回退，并为旧版嵌入方重新导出诊断与路径守卫。
 - `src/safe-path.mjs`：校验绝对路径，并保证记录读取不超出可信根目录。
 
 画面组装只有一个归属模块。它构建当前图层的布局（Agent 座舱或 DAG 侧栏/图谱/详情
@@ -439,6 +457,43 @@ hydration、受跟踪的 `.view.json` 写入，以及 viewer 的分图层 UI 字
 viewer 只保留接线：它组装 session、input、source 和 runtime 适配器，再对外提供
 命令接口与 CLI。source 适配器负责有界读取与文件监听，session 负责选择、焦点、
 折叠、图层和滚动，keymap 负责模态与全局按键，runtime 负责终端与定时器。
+
+代码注释遵循统一的中英分工：公共标识符和 API 注释保留英文，复杂不变量、状态机、
+缓存与上限规则以及设计原因用简明中文注释说明，英文标识符保留在内联上下文中。
+
+### v3 快照
+
+```json
+{
+  "version": 3,
+  "sessionId": "demo-7f3a",
+  "mode": "live",
+  "connected": true,
+  "updatedAt": "2026-11-09T09:00:00.000Z",
+  "provenance": {
+    "origin": "controller",
+    "statePath": "/home/me/.omo/agent/herdr-dag-studio/0123456789abcdef01234567.json",
+    "taskStateDir": "/home/me/.omo/agent/projects/my-repo-d1641f7e/senpi-task",
+    "capturedAt": "2026-11-09T09:00:00.000Z",
+    "view": "watch"
+  },
+  "sources": [{
+    "id": "agent-project-1234abcd", "label": "host store", "origin": "agent-project",
+    "root": "/home/me/.omo/agent/projects/my-repo-d1641f7e/senpi-task", "status": "ok",
+    "tasks": { "files": 12, "accepted": 12, "foreign": 0, "invalid": 0 },
+    "runs": { "files": 4, "accepted": 4, "foreign": 0, "invalid": 0 },
+    "scannedAt": "2026-11-09T09:00:00.000Z"
+  }],
+  "runs": [{ "id": "run", "name": "integration review", "status": "running",
+    "nodes": [{ "id": "api", "label": "build-api", "state": "running", "taskId": "st_api" }],
+    "edges": [{ "from": "api", "to": "tests" }] }],
+  "tasks": [{ "id": "st_api", "description": "Build the API", "status": "running",
+    "percent": 72, "tokensIn": 12400, "tokensOut": 3100, "turns": 8, "toolCalls": 21,
+    "activity": { "phase": "text", "text": "editing routes", "since": 0, "lastAt": 0 } }]
+}
+```
+
+`mode` 为 `live`（连接的 controller 快照）、`saved`（断开连接的捕获）或 `demo`（内置演示）。`provenance` 记录快照来源（`controller`、`demo-engine`、`legacy-snapshot` 或 `viewer-placeholder`）、状态文件、任务存储根目录、采集时间和查看方式（`watch` 或 `once`）。`sources` 列出 controller 扫描的任务和 checkpoint 存储，以及各存储的计数、扫描时间和不可读时的错误。viewer 会根据每条记录推导每个字段的来源（`recorded`、`derived`、`simulated`、`unavailable` 或 `unknown`）。
 
 快照只保存任务字段白名单；prompt、完整输出、完整 final response、transcript
 不会写入快照；详情面板只显示有界、清理后的思考/回复摘录。
@@ -470,24 +525,26 @@ viewer 只保留接线：它组装 session、input、source 和 runtime 适配�
 
 ## 性能
 
-`bun run bench` 针对四组确定性 fixture 运行基准测试：
+`bun run bench` 针对五行确定性 fixture 运行基准测试：
 
 | fixture | 节点 / 边 | 预算 |
 | --- | --- | --- |
 | `demo` | 仓库内置演示快照 | warm 帧 <= 8 ms |
+| `demo/motion` | 750 ms 时刻的动态演示快照 | 无计时预算；像素一致与流单元分配是硬门槛 |
 | `100/185` | 100 / 185 | 布局 <= 200 ms，warm 帧 <= 8 ms |
 | `300/560` | 300 / 560 | warm 帧 <= 8 ms |
 | `500/990` | 500 / 990 | warm 帧 <= 3 ms |
 
-四组 fixture 的预算都是发布门槛：`scripts/bench.mjs` 比较中位数，任一行超限即
+四项计时预算都是发布门槛：`scripts/bench.mjs` 比较中位数，任一行超限即
 以非零状态退出。`300/560` 和 `500/990` 的 warm 上限是在原有 demo/100 预算之上新增的
-视口绘制门槛；warm 帧在几何匹配时复用缓存布局。带动画的 `demo/motion` 行仅作报告：
-它检查冷帧和 warm 帧像素一致，并报告连线路栅流量统计。
+视口绘制门槛；warm 帧在几何匹配时复用缓存布局。带动画的 `demo/motion` 行没有计时
+预算（耗时仅作报告），但冷帧和 warm 帧必须绘制完全相同的像素，且流单元分配数必须
+等于缓存的流单元数；两项都是硬门槛。
 
 计时来自少量样本的中位数，机器负载会改变结果。怀疑回归前先在空闲机器上重跑；
 内存探针是硬门槛，不受这条影响。
 
-四组 fixture 之后，harness 会连续渲染 10,000 帧，并为每一帧换一个新的快照标识，
+五行 fixture 先运行；之后内存探针会连续渲染 10,000 帧，并为每一帧换一个新的快照标识，
 迫使按快照缓存的路径不断失效。每 1,000 帧强制回收一次后再采样堆内存，保留增长
 必须不超过 4 MB。探针同时检查文本、主题、对象解析、连线路栅和任务存储缓存的
 容量上限。Agent 工作站场景和完整成员任务行按 run 身份在 WeakMap 中记忆化，viewer
@@ -500,13 +557,13 @@ viewer 只保留接线：它组装 session、input、source 和 runtime 适配�
 
 viewer 默认 60 fps（`--fps` 可设为 2 到 120），只在画面可能变化时请求满帧：
 有运行中的 run 或任务、正在滚动（含 AGENTS 与 AGENT TASKS），或处于 demo 模式。
-过期快照会空闲，安静的任务列表也一样。窄屏 duty/Agent 布局空闲时为 1 fps；宽屏
-investigation 布局（两层，112 列及以上）空闲时最多请求 24 fps，让环境动画保持
-顺滑；pager 打开或使用 `--no-motion` 时保持 1 fps 空闲 tick。输入和状态变化会
-立即重绘，不必等待空闲 tick。
+过期快照会空闲，安静的任务列表也一样。宽屏 investigation 布局（两层，112 列及以上）
+空闲时使用 24 fps 下限以保持环境动画顺滑。已保存、断开或过期快照，pager 打开，
+`--no-motion`，以及窄屏 duty/Agent 布局都会把空闲 tick 降到 1 fps；更低的 `--fps`
+和下方的帧耗上限会进一步限制速率。输入和状态变化会立即重绘，不必等待空闲 tick。
 
-上一帧的渲染耗时也会限制下一帧的请求频率：40 ms 及以上降到 10 fps，25 ms 降到
-15 fps，12 ms 降到 30 fps，否则使用偏好值。两帧间隔不会小于 8 ms。
+上一帧的渲染耗时也会限制下一帧的请求频率（包括宽屏空闲下限）：40 ms 及以上降到
+10 fps，25 ms 降到 15 fps，12 ms 降到 30 fps，否则使用偏好值。两帧间隔不会小于 8 ms。
 
 ### 图谱上限与标记
 
