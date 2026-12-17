@@ -1194,6 +1194,53 @@ test('provable reply and output truncation cannot be masked by explicit false', 
   assert.equal(complete.outputTruncated, false);
 });
 
+test('normalized snapshot forces provable output and reply truncation over explicit false', () => {
+  const snapshot = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true,
+    runs: [{
+      id: 'r', status: 'completed',
+      nodes: [
+        { id: 'long-line', state: 'completed', output: 'y'.repeat(2000), outputTruncated: false },
+        {
+          id: 'many-lines', state: 'completed', outputTruncated: false,
+          output: Array.from({ length: 10 }, (_, index) => `line ${index}`).join('\n'),
+        },
+        { id: 'node-reply', state: 'completed', reply: 'r'.repeat(2000), replyTruncated: false },
+        { id: 'task-reply', state: 'completed', taskId: 't', output: 'short', outputTruncated: false },
+      ],
+      edges: [],
+    }],
+    tasks: [{ id: 't', status: 'completed', reply: 'x'.repeat(2000), replyTruncated: false }],
+  });
+  const [longLine, manyLines, nodeReply, taskReply] = snapshot.runs[0].nodes;
+  assert.equal(longLine.outputTruncated, true);
+  assert.equal(longLine.recentEvents.length, 1);
+  assert.equal(longLine.recentEvents[0].length, 240);
+  assert.equal(manyLines.outputTruncated, true);
+  assert.deepEqual(manyLines.recentEvents, Array.from({ length: 8 }, (_, index) => `line ${index + 2}`));
+  assert.equal(nodeReply.reply.length, 1200);
+  assert.equal(nodeReply.replyTruncated, true);
+  assert.equal(nodeReply.provenance.reply.truncated, true);
+  assert.equal(taskReply.reply.length, 1200);
+  assert.equal(taskReply.replyTruncated, true);
+  assert.equal(taskReply.provenance.reply.truncated, true);
+  assert.equal(taskReply.outputTruncated, false);
+  assert.equal(snapshot.tasks[0].replyTruncated, true);
+  assert.equal(snapshot.tasks[0].provenance.reply.truncated, true);
+
+  const complete = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true,
+    runs: [{
+      id: 'complete', status: 'completed',
+      nodes: [{ id: 'n', state: 'completed', output: 'y'.repeat(240), outputTruncated: false }],
+      edges: [],
+    }],
+    tasks: [{ id: 'short', status: 'completed', reply: 'short excerpt', replyTruncated: false }],
+  });
+  assert.equal(complete.runs[0].nodes[0].outputTruncated, false);
+  assert.equal(complete.tasks[0].replyTruncated, false);
+});
+
 test('average token rate accepts numeric epoch timestamps', () => {
   const started = Date.parse('2026-11-10T00:00:00.000Z');
   const task = normalizeTask({

@@ -1,4 +1,4 @@
-import { clean, clock, compactDuration } from './text.mjs';
+import { clean, clock, compactDuration, graphemeSlice } from './text.mjs';
 import { t } from './i18n.mjs';
 import { byteLength, defined, integer, iso, number, text } from './normalize.mjs';
 import {
@@ -66,8 +66,8 @@ export function inheritedProvenance(entry, fallbackFrom, present = true) {
   if (entry.kind === 'unknown' || entry.kind === 'simulated' || entry.kind === 'unavailable') {
     return provenanceEntry(entry.kind);
   }
-  if (entry.kind === 'derived') return provenanceEntry('derived', entry.from ?? fallbackFrom);
-  return provenanceEntry('derived', fallbackFrom);
+  if (entry.kind === 'derived') return provenanceEntry('derived', entry.from ?? fallbackFrom, entry.truncated);
+  return provenanceEntry('derived', fallbackFrom, entry.truncated);
 }
 
 // Shared task-field inheritance for display projections such as virtual
@@ -209,23 +209,36 @@ function runProvenanceValues(raw, nodes) {
   };
 }
 
+// Output evidence keeps only the last eight non-empty lines at 240 graphemes
+// each. Losing data in that excerpt is provable truncation, even when the
+// producer explicitly reported outputTruncated: false.
+function excerptLines(values) {
+  const source = values
+    .filter(value => typeof value === 'string')
+    .map(value => clean(value).trim())
+    .filter(Boolean);
+  const bounded = source.map(line => graphemeSlice(line, 240));
+  return {
+    lines: bounded.slice(-8),
+    truncated: bounded.length > 8 || bounded.some((line, index) => line !== source[index]),
+  };
+}
+
 function outputEvidence(raw) {
   const rawOutput = typeof raw.output === 'string' ? raw.output : undefined;
   const explicitBytes = integer(raw.outputBytes ?? raw.output_bytes);
-  let lines;
-  if (rawOutput !== undefined) {
-    lines = rawOutput.split(/\r?\n/).map(line => text(line, 240)).filter(Boolean).slice(-8);
-  } else if (Array.isArray(raw.recentEvents)) {
-    lines = raw.recentEvents.map(line => text(line, 240)).filter(Boolean).slice(-8);
-  }
+  const excerpt = rawOutput !== undefined
+    ? excerptLines(rawOutput.split(/\r?\n/))
+    : Array.isArray(raw.recentEvents) ? excerptLines(raw.recentEvents) : undefined;
   const bytes = explicitBytes ?? (rawOutput !== undefined ? byteLength(rawOutput) : undefined);
-  const provablyTruncated = bytes !== undefined && rawOutput !== undefined && bytes > byteLength(rawOutput);
+  const provablyTruncated = excerpt?.truncated === true
+    || (bytes !== undefined && rawOutput !== undefined && bytes > byteLength(rawOutput));
   const truncated = provablyTruncated
     ? true
     : typeof raw.outputTruncated === 'boolean' ? raw.outputTruncated
       : bytes !== undefined && rawOutput !== undefined ? false : undefined;
   return defined({
-    recentEvents: lines?.length ? lines : undefined,
+    recentEvents: excerpt?.lines.length ? excerpt.lines : undefined,
     outputBytes: bytes,
     outputTruncated: truncated,
   });

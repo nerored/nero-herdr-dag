@@ -28,13 +28,14 @@ export function replyEvidence(raw, { live, fallback } = {}) {
     const bytes = integer(raw.replyBytes) ?? (source === 'reply' ? undefined : byteLength(full));
     // Truncation is knowable from the excerpt itself even when the legacy
     // reply field omitted replyBytes; never present a sliced tail as complete.
-    const provablyTruncated = full.length > 1200 || (bytes !== undefined && bytes > byteLength(full));
+    const excerpt = graphemeSlice(full, 1200);
+    const provablyTruncated = excerpt !== full || (bytes !== undefined && bytes > byteLength(full));
     const replyTruncated = provablyTruncated
       ? true
       : typeof raw.replyTruncated === 'boolean' ? raw.replyTruncated
         : bytes !== undefined ? false : undefined;
     return defined({
-      reply: graphemeSlice(full, 1200),
+      reply: excerpt,
       replyBytes: bytes,
       replyTruncated,
       replySource: text(raw.replySource, 64) ?? source,
