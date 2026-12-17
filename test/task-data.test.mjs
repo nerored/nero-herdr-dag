@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MAX_RECORD_BYTES } from '../src/limits.mjs';
+import { MAX_RECORD_BYTES, SNAPSHOT_LIMITS } from '../src/limits.mjs';
 import { normalizeOmOTask, resolveTaskStateDirs, TaskData } from '../src/task-data.mjs';
 import { normalizeSnapshot, normalizeTask } from '../src/model.mjs';
 import { graphemeSlice, segments } from '../src/text.mjs';
@@ -1305,4 +1305,338 @@ test('host and snapshot tasks share a live-only percent provenance', () => {
   assert.equal(snapshotCompleted.percent, 40);
   assert.deepEqual(hostCompleted.provenance.percent, { kind: 'recorded', from: 'percent' });
   assert.deepEqual(snapshotCompleted.provenance.percent, hostCompleted.provenance.percent);
+});
+
+test('a live same-version overlay keeps honest provenance for disk-only evidence', async t => {
+  const root = await tempStore(t, 'dag-live-provenance-');
+  const id = 'st_live_provenance';
+  await seed(root, {
+    [`${id}.json`]: record(id, {
+      status: 'running', updated_at: liveUpdatedAt, task_seq: 5,
+      final_response: 'disk final response',
+      error_message: 'disk error',
+      thinking: 'disk thinking',
+    }),
+  });
+  const data = new TaskData({
+    sessionId, stateDirs: [descriptor(root, 'in-project', 'repo store')], notify: () => {},
+  });
+  await data.refresh();
+  assert.equal(data.receive(liveTaskPayload(id, { progress: { last_assistant_line: undefined } })), true);
+  const assertMerged = (task) => {
+    assert.equal(task.status, 'running');
+    assert.equal(task.reply, 'disk final response');
+    assert.equal(task.error, 'disk error');
+    assert.equal(task.thinking, 'disk thinking');
+    assert.deepEqual(task.provenance.reply, { kind: 'recorded', from: 'final_response' });
+    assert.deepEqual(task.provenance.error, { kind: 'recorded', from: 'error_message' });
+    assert.deepEqual(task.provenance.thinking, { kind: 'recorded', from: 'thinking' });
+  };
+  assertMerged(data.snapshot().find(candidate => candidate.id === id));
+  assertMerged((await data.refresh()).find(candidate => candidate.id === id));
+});
+
+test('a terminal same-source merge drops stale activity beside progress', async t => {
+  const root = await tempStore(t, 'dag-terminal-activity-');
+  const id = 'st_terminal_activity';
+  await seed(root, {
+    [`${id}_a.json`]: record(id, {
+      status: 'running', updated_at: '2026-11-10T08:00:00.000Z', task_seq: 1,
+      activity: { phase: 'tool', tool: 'eval', text: 'still busy' },
+    }),
+    [`${id}_b.json`]: record(id, {
+      status: 'completed', updated_at: '2026-11-10T09:00:00.000Z', task_seq: 2,
+    }),
+  });
+  const data = new TaskData({
+    sessionId, stateDirs: [descriptor(root, 'in-project', 'repo store')], notify: () => {},
+  });
+  const [task] = await data.refresh();
+  assert.equal(task.status, 'completed');
+  assert.equal(task.progress, undefined);
+  assert.equal(task.activity, undefined);
+});
+
+test('terminal same-source merges keep newer explicit completion timestamps', async t => {
+  const mergedCompletedAt = async (name, first, second) => {
+    const root = await tempStore(t, `dag-completed-${name}-`);
+    const id = `st_completed_${name}`;
+    await seed(root, {
+      [`${id}_a.json`]: record(id, {
+        status: 'completed', updated_at: '2026-11-10T08:00:00.000Z', task_seq: 1, ...first,
+      }),
+      [`${id}_b.json`]: record(id, {
+        status: 'completed', updated_at: '2026-11-10T09:00:00.000Z', task_seq: 2, ...second,
+      }),
+    });
+    const data = new TaskData({
+      sessionId, stateDirs: [descriptor(root, 'in-project', 'repo store')], notify: () => {},
+    });
+    const [task] = await data.refresh();
+    return task.completedAt;
+  };
+  assert.equal(
+    await mergedCompletedAt('snake',
+      { completed_at: '2026-11-10T08:30:00.000Z' },
+      { completed_at: '2026-11-10T09:30:00.000Z' }),
+    '2026-11-10T09:30:00.000Z',
+  );
+  assert.equal(
+    await mergedCompletedAt('camel',
+      { completedAt: '2026-11-10T08:30:00.000Z' },
+      { completedAt: '2026-11-10T09:30:00.000Z' }),
+    '2026-11-10T09:30:00.000Z',
+  );
+  assert.equal(
+    await mergedCompletedAt('terminal',
+      { terminal_at: '2026-11-10T08:30:00.000Z' },
+      { terminal_at: '2026-11-10T09:30:00.000Z' }),
+    '2026-11-10T09:30:00.000Z',
+  );
+  assert.equal(
+    await mergedCompletedAt('implicit',
+      { completed_at: '2026-11-10T08:30:00.000Z' },
+      {}),
+    '2026-11-10T08:30:00.000Z',
+  );
+  assert.equal(
+    await mergedCompletedAt('newer-previous',
+      { completed_at: '2026-11-10T11:00:00.000Z' },
+      { completed_at: '2026-11-10T09:30:00.000Z' }),
+    '2026-11-10T11:00:00.000Z',
+  );
+});
+
+test('cross-store merges keep the newest variant per source without self-variants', async t => {
+  const missing = join(await tempStore(t, 'dag-variant-missing-'), 'not-created');
+  const data = new TaskData({
+    sessionId, stateDirs: [descriptor(missing, 'agent-project', 'host store')], notify: () => {},
+  });
+  const raw = (updatedAt, description) => ({
+    task_id: 'st_variant_steps', parent_session_id: sessionId, status: 'running',
+    updated_at: updatedAt, task_seq: 0, description,
+  });
+  const t1 = '2026-11-10T01:00:00.000Z';
+  const t2 = '2026-11-10T02:00:00.000Z';
+  const t3 = '2026-11-10T03:00:00.000Z';
+
+  assert.equal(data.merge(raw(t1, 'store a v1'), sessionId, 'store-a'), true);
+  assert.equal(data.merge(raw(t1, 'store b v1'), sessionId, 'store-b'), true);
+  let [task] = data.snapshot();
+  assert.equal(task.description, 'store a v1');
+  assert.deepEqual(task.variants.map(variant => variant.source), ['store-b']);
+
+  assert.equal(data.merge(raw(t2, 'store b v2'), sessionId, 'store-b'), true);
+  [task] = data.snapshot();
+  assert.equal(task.description, 'store b v2');
+  assert.equal(task.source, 'store-b');
+  assert.deepEqual(task.variants.map(variant => variant.source), ['store-a']);
+  assert.equal(task.variants.some(variant => variant.source === 'store-b'), false,
+    'the winning source cannot be its own variant');
+
+  assert.equal(data.merge(raw(t3, 'store c v3'), sessionId, 'store-c'), true);
+  [task] = data.snapshot();
+  assert.equal(task.description, 'store c v3');
+  assert.equal(task.source, 'store-c');
+  assert.deepEqual(
+    task.variants.map(variant => ({ source: variant.source, updatedAt: variant.updatedAt }))
+      .sort((left, right) => left.source.localeCompare(right.source)),
+    [
+      { source: 'store-a', updatedAt: t1 },
+      { source: 'store-b', updatedAt: t2 },
+    ],
+  );
+  assert.equal(task.variants.some(variant => variant.source === 'store-c'), false);
+});
+
+test('restore normalizes tasks through the persisted field whitelist', async t => {
+  const missing = join(await tempStore(t, 'dag-restore-missing-'), 'not-created');
+  const data = new TaskData({
+    sessionId, stateDirs: [descriptor(missing, 'agent-project', 'host store')], notify: () => {},
+  });
+  data.restore([
+    {
+      id: 'st_restore_clean', description: 'restored', status: 'completed',
+      secretPrompt: 'SECRET PROMPT', spawn_spec: { prompt: 'SECRET SPEC' },
+      transcript: [{ text: 'secret transcript' }], output: 'full output', fullOutput: 'full output',
+      extraField: 'drop me', parentTaskId: 'not-a-task-id',
+      updatedAt: 'not-a-timestamp', progress: 'stale', activity: { phase: 'tool' },
+      taskSeq: 3,
+      variants: [
+        { source: 'cache', status: 'completed' },
+        { source: 'store-other', status: 'running', updatedAt: '2026-11-10T00:00:00.000Z', extra: 'drop' },
+        { source: 'store-other', status: 'failed', updatedAt: '2026-11-10T01:00:00.000Z' },
+      ],
+    },
+    {
+      id: 'st_restore_child', description: 'child', status: 'running',
+      parentTaskId: 'st_restore_clean', childSessionId: 'child-1',
+      updatedAt: '2026-11-10T00:00:00.000Z',
+    },
+    { id: 'not-a-task', description: 'skipped' },
+  ]);
+  const tasks = await data.refresh();
+  const clean = tasks.find(task => task.id === 'st_restore_clean');
+  const child = tasks.find(task => task.id === 'st_restore_child');
+  assert.ok(clean);
+  assert.ok(child);
+  assert.equal(tasks.length, 2);
+  assert.equal(clean.description, 'restored');
+  assert.equal(clean.status, 'completed');
+  assert.equal(clean.source, 'cache');
+  assert.equal(clean.parentTaskId, undefined);
+  assert.equal(clean.updatedAt, undefined);
+  assert.equal(clean.progress, undefined);
+  assert.equal(clean.activity, undefined);
+  assert.deepEqual(clean.variants, [{
+    source: 'store-other', updatedAt: '2026-11-10T01:00:00.000Z', status: 'failed',
+  }]);
+  for (const field of ['secretPrompt', 'spawn_spec', 'transcript', 'output', 'fullOutput', 'extraField']) {
+    assert.equal(field in clean, false, `${field} is not persisted`);
+  }
+  assert.ok(!JSON.stringify(clean).includes('SECRET'));
+  assert.ok(!JSON.stringify(clean).includes('secret transcript'));
+  assert.equal(data.cache.peek('st_restore_clean').taskSeq, 3);
+  assert.equal(child.parentTaskId, 'st_restore_clean');
+  assert.equal(child.source, 'cache');
+  assert.equal(data.cache.peek('st_restore_child').updatedAt, '2026-11-10T00:00:00.000Z');
+});
+
+test('malformed task-store descriptors are reported without throwing', async t => {
+  const valid = await tempStore(t, 'dag-descriptor-valid-');
+  const problems = [];
+  const roots = resolveTaskStateDirs({
+    stateDirs: [
+      { origin: 'explicit' },
+      { root: 42, origin: 'session', label: 'bad root' },
+      null,
+      '',
+      descriptor(valid, 'explicit', 'valid store'),
+    ],
+    sessionId,
+    onProblem: problem => problems.push(problem),
+  });
+  assert.equal(roots.length, 1);
+  assert.equal(roots[0].label, 'valid store');
+  assert.equal(problems.length, 4);
+  for (const problem of problems) {
+    assert.equal(problem.phase, 'descriptor');
+    assert.match(problem.id, /^invalid-descriptor-/);
+    assert.match(problem.error.message, /root/);
+    assert.ok(problem.root.length <= 256);
+  }
+
+  const messages = [];
+  const data = new TaskData({
+    sessionId,
+    stateDirs: [{ origin: 'explicit' }, { root: 42 }, null],
+    notify: message => messages.push(message),
+  });
+  assert.equal(data.directories.length, 0);
+  assert.equal(messages.length, 3);
+  assert.ok(messages.every(message => message.length <= 512));
+  assert.deepEqual(await data.refresh(), []);
+  assert.equal(messages.length, 3, 'malformed descriptors warn once');
+});
+
+test('legacy and project store probes reject symlinked task records', async t => {
+  const agentDir = await tempStore(t, 'dag-probe-symlink-agent-');
+  const cwd = await tempStore(t, 'dag-probe-symlink-cwd-');
+  const outside = await tempStore(t, 'dag-probe-symlink-outside-');
+  const session = 'session-symlink-probe';
+  await mkdir(join(agentDir, 'senpi-task', 'tasks'), { recursive: true });
+  await writeJson(join(outside, 'target.json'), record('st_target', { parent_session_id: session }));
+  await symlink(join(outside, 'target.json'), join(agentDir, 'senpi-task', 'tasks', 'st_link.json'));
+
+  const legacyRoots = resolveTaskStateDirs({
+    cwd, sessionId: session, env: { OMO_CODING_AGENT_DIR: agentDir },
+  });
+  assert.equal(legacyRoots.some(root => root.origin === 'agent'), false,
+    'a symlinked legacy record must not satisfy the probe');
+
+  const project = join(cwd, '.omo', 'senpi-task');
+  await mkdir(join(project, 'tasks'), { recursive: true });
+  await writeFile(join(project, '.in-project'), '1');
+  await symlink(join(outside, 'target.json'), join(project, 'tasks', 'st_link.json'));
+  const projectRoots = resolveTaskStateDirs({
+    cwd, sessionId: session, env: { OMO_CODING_AGENT_DIR: agentDir },
+  });
+  assert.equal(projectRoots.some(root => root.root === project), false,
+    'a symlinked project record must not satisfy the session probe');
+
+  const realAgent = await tempStore(t, 'dag-probe-real-agent-');
+  await mkdir(join(realAgent, 'senpi-task', 'tasks'), { recursive: true });
+  await writeJson(join(realAgent, 'senpi-task', 'tasks', 'st_real.json'),
+    record('st_real', { parent_session_id: session }));
+  const realRoots = resolveTaskStateDirs({
+    cwd, sessionId: session, env: { OMO_CODING_AGENT_DIR: realAgent },
+  });
+  assert.ok(realRoots.some(root => root.origin === 'agent'),
+    'a regular matching record is still accepted');
+});
+
+test('batched store reads keep filename order and deterministic same-source wins', async t => {
+  const repo = await tempStore(t, 'dag-batch-order-');
+  await mkdir(join(repo, 'tasks'), { recursive: true });
+  for (let index = 0; index < 20; index++) {
+    const name = `file_${String(index).padStart(2, '0')}.json`;
+    const id = `st_batch_${String(19 - index).padStart(2, '0')}`;
+    const payload = record(id, {
+      description: `from-${name}`,
+      ...(index % 8 === 0 ? { padding: 'x'.repeat(256 * 1024) } : {}),
+    });
+    await writeFile(join(repo, 'tasks', name), JSON.stringify(payload));
+  }
+  await writeFile(join(repo, 'tasks', 'dup_a.json'), JSON.stringify(record('st_dup_batch', {
+    description: 'first duplicate', task_seq: 1, updated_at: '2026-11-10T00:00:00.000Z',
+    padding: 'y'.repeat(512 * 1024),
+  })));
+  await writeFile(join(repo, 'tasks', 'dup_b.json'), JSON.stringify(record('st_dup_batch', {
+    description: 'second duplicate', task_seq: 1, updated_at: '2026-11-10T00:00:00.000Z',
+  })));
+  const data = new TaskData({
+    sessionId, stateDirs: [descriptor(repo, 'in-project', 'repo store')], notify: () => {},
+  });
+  const tasks = await data.refresh();
+  assert.deepEqual(tasks.map(task => task.id), [
+    'st_dup_batch',
+    ...Array.from({ length: 20 }, (_, index) => `st_batch_${String(19 - index).padStart(2, '0')}`),
+  ]);
+  assert.equal(tasks[0].description, 'second duplicate');
+  assert.equal(tasks[1].description, 'from-file_00.json');
+});
+
+test('TaskData snapshot caps accepted tasks at SNAPSHOT_LIMITS.tasks with one warning', async t => {
+  const repo = await tempStore(t, 'dag-snapshot-cap-');
+  await mkdir(join(repo, 'tasks'), { recursive: true });
+  const total = SNAPSHOT_LIMITS.tasks + 1;
+  const batch = 256;
+  for (let start = 0; start < total; start += batch) {
+    await Promise.all(Array.from({ length: Math.min(batch, total - start) }, (_, offset) => {
+      const index = start + offset;
+      const id = `st_cap_${String(index).padStart(5, '0')}`;
+      return writeFile(join(repo, 'tasks', `${id}.json`), JSON.stringify(record(id)));
+    }));
+  }
+  const messages = [];
+  const data = new TaskData({
+    sessionId, stateDirs: [descriptor(repo, 'in-project', 'repo store')],
+    notify: message => messages.push(message),
+  });
+  const tasks = await data.refresh();
+  assert.equal(data.sources[0].tasks.accepted, total);
+  assert.equal(tasks.length, SNAPSHOT_LIMITS.tasks);
+  assert.equal(messages.length, 1);
+  assert.ok(messages[0].length <= 512);
+  assert.match(messages[0], /capped at 8192/);
+  assert.equal(tasks[0].id, 'st_cap_00000');
+  assert.equal(tasks.at(-1).id, 'st_cap_08191');
+  assert.equal(tasks.some(task => task.id === 'st_cap_08192'), false);
+  assert.doesNotThrow(() => normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, runs: [], tasks,
+  }));
+
+  const again = await data.refresh();
+  assert.equal(again.length, SNAPSHOT_LIMITS.tasks);
+  assert.equal(messages.length, 1, 'the cap warning is reported once');
 });

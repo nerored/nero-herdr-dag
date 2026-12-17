@@ -1,4 +1,4 @@
-import { constants, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { constants, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { BoundedCache, BoundedKeySet } from './bounded-cache.mjs';
 import { lstat, open, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -9,7 +9,7 @@ import { normalizeRateHistory } from './evidence.mjs';
 import { iso } from './normalize.mjs';
 import { projectKey } from './omo.mjs';
 import { pathValue, readEnv } from './env.mjs';
-import { MAX_RECORD_BYTES, SCAN_BATCH } from './limits.mjs';
+import { MAX_RECORD_BYTES, SCAN_BATCH, SNAPSHOT_LIMITS } from './limits.mjs';
 import { sessionStoreRoot as sessionRoot } from './session-path.mjs';
 import { DirectoryWatcher } from './dir-watch.mjs';
 
@@ -88,12 +88,37 @@ function dedupeRoots(descriptors) {
   return roots;
 }
 
+function reportInvalidDescriptor(entry, index, report) {
+  const origin = typeof entry?.origin === 'string' && entry.origin.trim() ? notifyText(entry.origin, 40) : 'explicit';
+  const label = typeof entry?.label === 'string' && entry.label.trim() ? notifyText(entry.label, 80) : 'explicit store';
+  const rawRoot = typeof entry === 'string' ? entry : entry?.root;
+  const root = typeof rawRoot === 'string' && rawRoot.trim()
+    ? notifyText(rawRoot, 256)
+    : rawRoot === undefined || rawRoot === null
+      ? `${label} (missing root)`
+      : `${label} (non-string root)`;
+  report?.({
+    id: `invalid-descriptor-${index}`,
+    root,
+    phase: 'descriptor',
+    error: new Error('task store root must be a non-empty string'),
+  });
+}
+
 function normalizeDescriptors(list, report) {
-  return dedupeRoots(list.map(entry => {
-    if (typeof entry === 'string') return rootDescriptor(entry, 'explicit', 'explicit store', report);
-    const descriptor = rootDescriptor(entry?.root ?? entry, entry?.origin ?? 'explicit', entry?.label ?? 'explicit store', report);
-    return typeof entry?.id === 'string' && entry.id ? { ...descriptor, id: entry.id } : descriptor;
-  }));
+  const descriptors = [];
+  for (const [index, entry] of (Array.isArray(list) ? list : []).entries()) {
+    const rawRoot = typeof entry === 'string' ? entry : entry?.root;
+    if (typeof rawRoot !== 'string' || !pathValue(rawRoot)) {
+      reportInvalidDescriptor(entry, index, report);
+      continue;
+    }
+    const origin = typeof entry?.origin === 'string' && entry.origin ? entry.origin : 'explicit';
+    const label = typeof entry?.label === 'string' && entry.label ? entry.label : 'explicit store';
+    const descriptor = rootDescriptor(rawRoot, origin, label, report);
+    descriptors.push(typeof entry?.id === 'string' && entry.id ? { ...descriptor, id: entry.id } : descriptor);
+  }
+  return dedupeRoots(descriptors);
 }
 
 function explicitRoots(env) {
@@ -139,9 +164,12 @@ function storeHasSessionTasks(root, sessionId, report) {
     if (examined >= LEGACY_PROBE_MAX_FILES) break;
     examined++;
     try {
-      const info = statSync(join(directory, file));
-      if (!info.isFile() || info.size > MAX_RECORD_BYTES) continue;
-      const raw = JSON.parse(readFileSync(join(directory, file), 'utf8'));
+      const path = join(directory, file);
+      // Match readTaskRecord: reject symlinks and non-regular files before
+      // touching their contents.
+      const info = lstatSync(path);
+      if (info.isSymbolicLink() || !info.isFile() || info.size > MAX_RECORD_BYTES) continue;
+      const raw = JSON.parse(readFileSync(path, 'utf8'));
       if (raw?.parent_session_id === sessionId) {
         probe.found = true;
         break;
@@ -278,10 +306,45 @@ function variantOfTask(entry) {
   }).filter(([, value]) => value !== undefined));
 }
 
+// Keep one variant per source with the newest version winning: the winning
+// source can never be its own variant, and a newer variant replaces an older one.
+function mergeVariants(targetSource, ...lists) {
+  let variants = [];
+  for (const list of lists) {
+    for (const variant of list ?? []) {
+      if (!variant?.source || variant.source === targetSource) continue;
+      const existing = variants.findIndex(entry => entry.source === variant.source);
+      if (existing === -1) {
+        variants.push(variant);
+      } else if (compareTaskVersions(variant, variants[existing]) >= 0) {
+        variants = [...variants.slice(0, existing), ...variants.slice(existing + 1), variant];
+      }
+    }
+  }
+  return variants;
+}
+
 function addVariant(target, variant) {
-  if (!variant.source || variant.source === target.source) return;
-  const variants = (target.variants ?? []).filter(entry => entry.source !== variant.source);
-  target.variants = [...variants, variant];
+  const variants = mergeVariants(target.source, target.variants, [variant]);
+  if (variants.length) target.variants = variants;
+}
+
+// A live overlay replaces the live-observable fields, but disk-only evidence
+// (reply/error/thinking) must keep the provenance of the record that supplied
+// it instead of inheriting the live payload's "unavailable" marker.
+const PROVENANCE_VALUE_FIELDS = Object.freeze({
+  state: 'status', percent: 'percent', agent: 'agent', model: 'model',
+  thinking: 'thinking', reply: 'reply', error: 'error', retries: 'retries',
+});
+
+function reconcileOverlayProvenance(previousTask, liveTask) {
+  const provenance = {};
+  for (const [field, key] of Object.entries(PROVENANCE_VALUE_FIELDS)) {
+    const source = Object.hasOwn(liveTask, key) ? liveTask : previousTask;
+    const entry = source?.provenance?.[field] ?? previousTask?.provenance?.[field] ?? liveTask?.provenance?.[field];
+    if (entry) provenance[field] = entry;
+  }
+  return provenance;
 }
 
 // Merge two entry lists that are already in map order, without duplicates.
@@ -457,19 +520,30 @@ export class TaskData {
   restore(tasks = []) {
     // The restored cache mirrors a saved snapshot, which the viewer bounds to
     // SNAPSHOT_LIMITS.tasks. The LRU cap is the backstop for a hand-built or
-    // corrupt state file; the oldest restored ids are dropped first.
+    // corrupt state file; the oldest restored ids are dropped first. Every
+    // restored record passes through normalizeTask so the persisted snapshot
+    // whitelist is enforced even when the state file is old or hand-edited.
     for (const raw of Array.isArray(tasks) ? tasks : []) {
       if (!raw || !taskId(raw.id)) continue;
-      const isChild = taskId(raw.parentTaskId);
+      const normalized = normalizeTask({ ...raw, id: raw.id });
+      if (!normalized) continue;
+      const parentTaskId = taskId(normalized.parentTaskId) ? normalized.parentTaskId : undefined;
+      if (parentTaskId) normalized.parentTaskId = parentTaskId;
+      else delete normalized.parentTaskId;
+      const variants = mergeVariants('cache', normalized.variants);
+      if (variants.length) normalized.variants = variants;
+      else delete normalized.variants;
+      normalized.source = 'cache';
+      const isChild = Boolean(parentTaskId);
+      const updatedAt = normalized.updatedAt ?? normalized.completedAt;
       this.cache.set(raw.id, {
-        task: { ...raw, id: raw.id },
+        task: normalized,
         parentSessionId: isChild ? undefined : this.sessionId,
-        ...(isChild ? { parentTaskId: raw.parentTaskId } : {}),
-        ...(typeof raw.childSessionId === 'string' ? { childSessionId: raw.childSessionId } : {}),
-        ...(iso(raw.updatedAt ?? raw.completedAt) ? { updatedAt: iso(raw.updatedAt ?? raw.completedAt) } : {}),
+        ...(isChild ? { parentTaskId } : {}),
+        ...(normalized.childSessionId ? { childSessionId: normalized.childSessionId } : {}),
+        ...(updatedAt ? { updatedAt } : {}),
         ...(Number.isSafeInteger(raw.taskSeq) ? { taskSeq: raw.taskSeq } : {}),
         source: 'cache',
-        ...(Array.isArray(raw.variants) ? { variants: raw.variants } : {}),
       });
     }
   }
@@ -555,10 +629,15 @@ export class TaskData {
         // resolves to its persisted store; only the metrics come from live.
         source: previous.source,
         ...(previous.source !== 'live' && previous.raw ? { raw: previous.raw } : {}),
-        task: { ...previous.task, ...task },
+        task: {
+          ...previous.task,
+          ...task,
+          provenance: reconcileOverlayProvenance(previous.task, task),
+        },
       };
+      const variants = mergeVariants(entry.source, previous.variants);
+      if (variants.length) entry.variants = variants;
       this.rememberRate(entry.task, raw, source);
-      if (previous.variants?.length) entry.variants = [...previous.variants];
       this.storeEntry(map, task.id, entry);
       return entry;
     }
@@ -573,7 +652,12 @@ export class TaskData {
       Object.assign(merged, { ...previous.task, ...task });
       if (TERMINAL.has(merged.status)) {
         delete merged.progress;
-        if (!iso(raw?.terminal_at) && previous.task.completedAt) merged.completedAt = previous.task.completedAt;
+        delete merged.activity;
+        const explicitCompletedAt = iso(raw?.completedAt ?? raw?.completed_at ?? raw?.terminal_at);
+        const previousCompletedAt = previous.task.completedAt;
+        if (previousCompletedAt && (!explicitCompletedAt || !merged.completedAt || previousCompletedAt > merged.completedAt)) {
+          merged.completedAt = previousCompletedAt;
+        }
       } else if (task.status) {
         delete merged.completedAt;
       }
@@ -583,13 +667,9 @@ export class TaskData {
       task: merged,
       ...(sameSource && previous.childSessionId && !candidate.childSessionId ? { childSessionId: previous.childSessionId } : {}),
     };
-    const variants = [...(previous.variants ?? [])];
-    if (!sameSource) {
-      const variant = variantOfTask(previous);
-      if (variant.source) variants.push(variant);
-    }
-    if (variants.length) entry.variants = variants.filter((variant, index) =>
-      variant?.source && variants.findIndex(candidateVariant => candidateVariant.source === variant.source) === index);
+    const variants = mergeVariants(entry.source, previous.variants,
+      sameSource ? [] : [variantOfTask(previous)]);
+    if (variants.length) entry.variants = variants;
     this.rememberRate(entry.task, raw, source);
     this.storeEntry(map, task.id, entry);
     return entry;
@@ -650,26 +730,35 @@ export class TaskData {
       status.tasks.files = names.length;
       status.status = names.length ? 'ok' : 'empty';
       for (let index = 0; index < names.length; index += SCAN_BATCH) {
-        await Promise.all(names.slice(index, index + SCAN_BATCH).map(async name => {
+        // Promise.all preserves the batch's filename order; counters, warnings
+        // and record pushes are applied only after the batch settles so output
+        // and same-source tie resolution are independent of read timing.
+        const batch = await Promise.all(names.slice(index, index + SCAN_BATCH).map(async name => {
           let raw;
           try {
             raw = await readTaskRecord(directory, name);
           } catch (error) {
-            status.tasks.invalid++;
-            this.warnOnce(`record:${descriptor.id}:${name.slice(0, 200)}`,
-              `DAG Studio: Cannot read task record ${notifyText(name)}: ${notifyText(error.message)}`);
-            return;
+            return { name, error };
           }
-          if (raw === null) return;
+          if (raw === null) return null;
           const task = normalizeOmOTask(raw);
-          if (!task) {
-            status.tasks.invalid++;
-            this.warnOnce(`record:${descriptor.id}:${name.slice(0, 200)}`,
-              `DAG Studio: Invalid task record ${notifyText(name)}`);
-            return;
-          }
-          records.push({ raw, task, source: descriptor.id, status });
+          if (!task) return { name, invalid: true };
+          return { record: { raw, task, source: descriptor.id, status } };
         }));
+        for (const outcome of batch) {
+          if (!outcome) continue;
+          if (outcome.error) {
+            status.tasks.invalid++;
+            this.warnOnce(`record:${descriptor.id}:${outcome.name.slice(0, 200)}`,
+              `DAG Studio: Cannot read task record ${notifyText(outcome.name)}: ${notifyText(outcome.error.message)}`);
+          } else if (outcome.invalid) {
+            status.tasks.invalid++;
+            this.warnOnce(`record:${descriptor.id}:${outcome.name.slice(0, 200)}`,
+              `DAG Studio: Invalid task record ${notifyText(outcome.name)}`);
+          } else {
+            records.push(outcome.record);
+          }
+        }
       }
     }
 
@@ -743,7 +832,8 @@ export class TaskData {
 
   snapshot() {
     // Index children once instead of rescanning every entry for every root;
-    // the queues preserve the previous depth-first attachment order.
+    // the queues preserve the FIFO (breadth-first, root-first) attachment
+    // order pinned by the interleaved-subtree ordering test.
     const trustedSources = new Set(this.directories
       .filter(directory => directory.origin === 'agent-project')
       .map(directory => directory.id));
@@ -789,7 +879,13 @@ export class TaskData {
         queue.push(id);
       }
     }
-    return order.map(id => selected.get(id));
+    const output = order.map(id => selected.get(id));
+    if (output.length > SNAPSHOT_LIMITS.tasks) {
+      this.warnOnce('snapshot:tasks-cap',
+        `DAG Studio: Task snapshot capped at ${SNAPSHOT_LIMITS.tasks} tasks (${output.length} accepted)`);
+      return output.slice(0, SNAPSHOT_LIMITS.tasks);
+    }
+    return output;
   }
 
   start() {
