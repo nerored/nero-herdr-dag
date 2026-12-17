@@ -25,7 +25,14 @@ const BLOCKED_STATES = new Set(['blocked', 'paused']);
 export const isFailedState = state => FAILED_STATES.has(state);
 export const isUnsuccessfulState = state => UNSUCCESSFUL_STATES.has(state);
 export const isBlockedState = state => BLOCKED_STATES.has(state);
-const nodeState = node => node?.state ?? node?.status;
+// Stations without an agent identity share this collision-free key across the
+// graph scene, station cards, and roster nameplates.
+export const UNASSIGNED_KEY = JSON.stringify(['unassigned']);
+// One state precedence for nodes (`state`) and tasks/summaries (`status`).
+// Callers that need a display placeholder pass their own fallback.
+export function entityState(entity, fallback) {
+  return entity?.state ?? entity?.status ?? fallback;
+}
 export const ACTIVITY_PHASES = new Set(['waiting', 'text', 'thinking', 'toolArgs', 'tool', 'retry']);
 export const STALL_TOKEN_MS = 30_000;
 export const STALL_WAIT_MS = 90_000;
@@ -562,13 +569,13 @@ export function normalizeRun(raw, taskMap = new Map(), { mode = 'live', legacy =
 
 export function deriveRunStatus(nodes) {
   if (!nodes.length) return 'pending';
-  if (nodes.some(node => isFailedState(nodeState(node)))) return 'failed';
-  if (nodes.some(node => nodeState(node) === 'running')) return 'running';
-  if (nodes.some(node => isBlockedState(nodeState(node)))) return 'blocked';
-  if (nodes.some(node => nodeState(node) === 'interrupted')) return 'interrupted';
-  if (nodes.every(node => TERMINAL.has(nodeState(node)))) {
+  if (nodes.some(node => isFailedState(entityState(node)))) return 'failed';
+  if (nodes.some(node => entityState(node) === 'running')) return 'running';
+  if (nodes.some(node => isBlockedState(entityState(node)))) return 'blocked';
+  if (nodes.some(node => entityState(node) === 'interrupted')) return 'interrupted';
+  if (nodes.every(node => TERMINAL.has(entityState(node)))) {
     return nodes.every(node => {
-      const state = nodeState(node);
+      const state = entityState(node);
       return state === 'completed' || state === 'skipped';
     }) ? 'completed' : 'cancelled';
   }
@@ -720,7 +727,7 @@ export function nodeStats(nodes = []) {
   let failed = 0;
   let blocked = 0;
   for (const node of list) {
-    const state = nodeState(node);
+    const state = entityState(node);
     counts[state] = (counts[state] ?? 0) + 1;
     if (TERMINAL.has(state)) finished += 1;
     if (isFailedState(state)) failed += 1;
@@ -853,7 +860,7 @@ export function elapsedMs(entity, { now = Date.now(), connected = true, updatedA
   if (!Number.isFinite(start)) return null;
   let end;
   if (entity.completedAt) end = Date.parse(entity.completedAt);
-  else if (entity.state === 'running' || entity.status === 'running') end = connected ? now : Date.parse(updatedAt);
+  else if (entityState(entity) === 'running') end = connected ? now : Date.parse(updatedAt);
   else end = Date.parse(updatedAt);
   if (!Number.isFinite(end) || end < start) return null;
   return end - start;
@@ -916,7 +923,7 @@ export function activitySummary(activity, { now = Date.now(), language = 'en' } 
 export function percentFor(entity) {
   if (!entity) return undefined;
   if (Number.isFinite(entity.percent)) return Math.max(0, Math.min(100, entity.percent));
-  const state = entity.state ?? entity.status;
+  const state = entityState(entity);
   return state === 'completed' ? 100 : undefined;
 }
 

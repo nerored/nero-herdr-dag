@@ -1,7 +1,6 @@
-import { isBlockedState, isFailedState, TERMINAL } from './model.mjs';
+import { entityState, isBlockedState, isFailedState, TERMINAL, UNASSIGNED_KEY } from './model.mjs';
 import { nodeMatchesFilter } from './cockpit.mjs';
 
-const UNASSIGNED_KEY = JSON.stringify(['unassigned']);
 const WAITING_ORDER = new Map([['paused', 0], ['blocked', 1], ['scheduled', 2], ['pending', 3], ['unknown', 4]]);
 const sceneCache = new WeakMap();
 const rosterCache = new WeakMap();
@@ -54,7 +53,7 @@ function dateFor(node, terminal) {
 
 function primaryRank(member) {
   const node = member.node ?? member.task;
-  const state = node?.state ?? node?.status ?? 'unknown';
+  const state = entityState(node, 'unknown');
   if (state === 'running') return [0, -(dateFor(node, false) ?? -Infinity), member.index];
   if (TERMINAL.has(state)) return [1, -(dateFor(node, true) ?? -Infinity), member.index];
   return [2, WAITING_ORDER.get(state) ?? WAITING_ORDER.get('unknown'), member.index];
@@ -69,7 +68,7 @@ function comparePrimary(a, b) {
 }
 
 function aggregateState(nodes) {
-  const states = nodes.map(node => node.state ?? node.status ?? 'unknown');
+  const states = nodes.map(node => entityState(node, 'unknown'));
   if (states.some(isFailedState)) return 'failed';
   if (states.some(state => state === 'running')) return 'running';
   if (states.some(isBlockedState)) return 'blocked';
@@ -130,9 +129,9 @@ function virtualStations(run) {
     station.primaryKey = station.primaryNode?.nodeId ?? station.primaryNode?.taskId;
     station.label = station.agent;
     station.triage = {
-      failed: entities.filter(entity => isFailedState(entity?.state ?? entity?.status)).length,
-      blocked: entities.filter(entity => isBlockedState(entity?.state ?? entity?.status)).length,
-      running: entities.filter(entity => (entity?.state ?? entity?.status) === 'running').length,
+      failed: entities.filter(entity => isFailedState(entityState(entity))).length,
+      blocked: entities.filter(entity => isBlockedState(entityState(entity))).length,
+      running: entities.filter(entity => entityState(entity) === 'running').length,
     };
     station.inCount = 0; station.outCount = 0; station.internalEdgeCount = 0;
   }
@@ -145,13 +144,17 @@ export function fullStationRoster(run) {
   }
   const cached = rosterCache.get(run);
   if (cached) return cached;
-  const roster = run.virtual?.kind === 'orphans'
-    ? { perspective: 'agent', runId: run.id, stations: virtualStations(run), handoffs: [] }
-    : (() => {
-      const scene = graphScene(run, 'agent');
-      const tasksById = new Map((run.tasks ?? []).map(task => [task.id, task]));
-      return { perspective: 'agent', runId: run.id, stations: scene.stations.map(station => ({ ...cloneStation(station), members: station.members.map(member => ({ ...member, task: member.task ?? tasksById.get(member.taskId) })) })), handoffs: scene.handoffs.map(h => ({ ...h, edges: h.edges.map(e => ({ ...e })) })) };
-    })();
+  const scene = graphScene(run, 'agent');
+  const tasksById = new Map((run.tasks ?? []).map(task => [task.id, task]));
+  const roster = {
+    perspective: 'agent',
+    runId: run.id,
+    stations: scene.stations.map(station => ({
+      ...cloneStation(station),
+      members: station.members.map(member => ({ ...member, task: member.task ?? tasksById.get(member.taskId) })),
+    })),
+    handoffs: scene.handoffs.map(h => ({ ...h, edges: h.edges.map(e => ({ ...e })) })),
+  };
   rosterCache.set(run, roster);
   return roster;
 }
@@ -171,13 +174,15 @@ function compareLabels(a, b) {
 // the same predicates so roster badges and task rows cannot disagree.
 export function stationMemberMatchesFilter(member, graphFilter = 'all', criticalIds = new Set(), task = member?.task ?? member?.node?.task) {
   if (!member || graphFilter === 'all') return true;
-  if (member.node !== undefined) return nodeMatchesFilter(member.node, graphFilter, criticalIds);
-  const status = task?.status ?? task?.state;
-  if (graphFilter === 'failed') return isFailedState(status);
-  if (graphFilter === 'blocked') return isBlockedState(status);
-  if (graphFilter === 'running') return status === 'running';
-  if (graphFilter === 'critical') return criticalIds.has(task?.id ?? member.taskId);
-  return false;
+  if (member.node != null) return nodeMatchesFilter(member.node, graphFilter, criticalIds);
+  const status = entityState(task);
+  switch (graphFilter) {
+    case 'failed': return isFailedState(status);
+    case 'blocked': return isBlockedState(status);
+    case 'running': return status === 'running';
+    case 'critical': return Boolean(criticalIds?.has?.(task?.id ?? member.taskId));
+    default: return true;
+  }
 }
 
 function buildStationTaskRows(run, stationKey, station) {
@@ -196,8 +201,8 @@ function buildStationTaskRows(run, stationKey, station) {
     };
   });
   entries.sort((a, b) => {
-    const ar = a.entity?.state ?? a.entity?.status;
-    const br = b.entity?.state ?? b.entity?.status;
+    const ar = entityState(a.entity);
+    const br = entityState(b.entity);
     if ((br === 'running') !== (ar === 'running')) return Number(br === 'running') - Number(ar === 'running');
     const al = a.task?.description ?? a.row.node?.label ?? a.row.node?.id ?? a.row.taskId;
     const bl = b.task?.description ?? b.row.node?.label ?? b.row.node?.id ?? b.row.taskId;
@@ -261,6 +266,9 @@ export function stationTaskRows(run, stationKey, {
 }
 
 export function buildAgentScene(run) {
+  if (run?.virtual?.kind === 'orphans') {
+    return { perspective: 'agent', runId: run.id, stations: virtualStations(run), handoffs: [] };
+  }
   const stationsByKey = new Map();
   const nodes = Array.isArray(run?.nodes) ? run.nodes : [];
   nodes.forEach((node, index) => {
@@ -283,9 +291,9 @@ export function buildAgentScene(run) {
     station.aggregateState = aggregateState(states);
     station.primaryNode = station.members.slice().sort(comparePrimary)[0];
     station.triage = {
-      failed: states.filter(node => isFailedState(node.state ?? node.status)).length,
-      blocked: states.filter(node => isBlockedState(node.state ?? node.status)).length,
-      running: states.filter(node => (node.state ?? node.status) === 'running').length,
+      failed: states.filter(node => isFailedState(entityState(node))).length,
+      blocked: states.filter(node => isBlockedState(entityState(node))).length,
+      running: states.filter(node => entityState(node) === 'running').length,
     };
     station.inCount = 0;
     station.outCount = 0;
@@ -345,22 +353,39 @@ export function buildGraphOverlay(scene, {
   const matchCounts = new Map();
   const nodeMatches = new Map();
   const stations = scene?.stations ?? [];
-  const selectedNode = selectedNodeId === undefined ? undefined
-    : stations.flatMap(station => station.members).find(member => member.nodeId === selectedNodeId);
+  const criticalSet = criticalIds instanceof Set ? criticalIds : new Set(criticalIds ?? []);
+  const allMatch = graphFilter === 'all';
+  const members = stations.flatMap(station => station.members);
+  const selectedNode = selectedNodeId == null ? undefined
+    : members.find(member => member.nodeId != null && member.nodeId === selectedNodeId);
   const selectedTask = selectedNode ? undefined
-    : selectedTaskId === undefined ? undefined
-      : stations.flatMap(station => station.members).find(member => member.taskId === selectedTaskId);
+    : selectedTaskId == null ? undefined
+      : members.find(member => member.taskId != null && member.taskId === selectedTaskId);
   const selectedMember = selectedNode ?? selectedTask;
   let selectedStationKey;
   for (const station of stations) {
-    const matches = station.members.filter(member => nodeMatchesFilter(member.node, graphFilter, criticalIds));
-    for (const member of station.members) nodeMatches.set(member.nodeId, matches.includes(member));
-    matchCounts.set(station.key, { matched: matches.length, total: station.members.length });
-    const selected = selectedMember?.nodeId === undefined ? undefined
-      : station.members.find(member => member.nodeId === selectedMember.nodeId);
-    if (selected) { selectedStationKey = station.key; displayByStation.set(station.key, selected.node); continue; }
-    const filtered = graphFilter !== 'all' ? matches.slice().sort(comparePrimary)[0] : undefined;
-    displayByStation.set(station.key, (filtered ?? station.primaryNode)?.node);
+    const matches = allMatch ? station.members : station.members.filter(member =>
+      stationMemberMatchesFilter(member, graphFilter, criticalSet, member.task ?? member.node?.task));
+    const matchedSet = allMatch ? null : new Set(matches);
+    for (const member of station.members) {
+      if (member.nodeId == null) continue;
+      nodeMatches.set(member.nodeId, allMatch || matchedSet.has(member));
+    }
+    matchCounts.set(station.key, { matched: allMatch ? station.members.length : matchedSet.size, total: station.members.length });
+    const selected = selectedMember == null ? undefined
+      : selectedMember.nodeId != null
+        ? station.members.find(member => member.nodeId === selectedMember.nodeId)
+        : selectedMember.taskId != null
+          ? station.members.find(member => member.taskId === selectedMember.taskId)
+          : undefined;
+    if (selected) {
+      selectedStationKey = station.key;
+      displayByStation.set(station.key, selected.node ?? selected.task ?? station.primaryNode?.node ?? station.primaryNode?.task);
+      continue;
+    }
+    const filtered = allMatch ? undefined : matches.slice().sort(comparePrimary)[0];
+    const shown = filtered ?? station.primaryNode;
+    displayByStation.set(station.key, shown?.node ?? shown?.task);
   }
   return { foldedStations, nodeMatches, matchCounts, selectedStationKey, displayByStation };
 }

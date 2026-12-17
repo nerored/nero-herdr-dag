@@ -208,6 +208,20 @@ test('non-running selected task and station borders stay steady while running on
   assert.equal(station.cell(0, 0).fg, palette.borderHot);
 });
 
+test('task-only station members drive the running pulse and displayed task label', () => {
+  const task = { id: 't1', description: 'Alpha task', status: 'running', percent: 40 };
+  const station = {
+    key: JSON.stringify(['agent', 'worker']), agent: 'worker', aggregateState: 'pending',
+    members: [{ node: undefined, nodeId: null, taskId: 't1', task }],
+    primaryNode: { node: undefined, nodeId: null, taskId: 't1', task },
+  };
+  const first = paintStation(station, task, { selected: true, motion: true, connected: true, fresh: true, time: 0 }, 34, 8);
+  const later = paintStation(station, task, { selected: true, motion: true, connected: true, fresh: true, time: 360 }, 34, 8);
+  assert.notEqual(first.cell(0, 0).fg, later.cell(0, 0).fg, 'a running task-only member animates the border');
+  assert.match(rowText(first, 3), /Alpha task/);
+  assert.match(rowText(first, 3), /40%/);
+});
+
 test('running task and station pulse and spinner only under live motion gates', () => {
   const taskFrames = [
     paintTask({ label: 'run', state: 'running' }, { motion: true, connected: true, fresh: true, time: 0 }),

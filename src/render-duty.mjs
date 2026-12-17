@@ -13,8 +13,8 @@ import {
 import { agentLabel, modelLabel } from './render-subject.mjs';
 import { statusLabel, t } from './i18n.mjs';
 import {
-  activitySummary, elapsedLabel, incoming, isUnsuccessfulState, nodeActivity, nodeMap, outgoing, runStats,
-  isVirtualRun,
+  activitySummary, elapsedLabel, entityState, incoming, isUnsuccessfulState, nodeActivity, nodeMap, outgoing,
+  runStats, isVirtualRun,
 } from './model.mjs';
 import {
   progressBlock, renderEmptyState, sourceHealthSection,
@@ -68,7 +68,7 @@ function dutyBody(canvas, full, snapshot, ui, {
     });
     return y;
   }
-  const status = showTask ? task.status : node ? node.state : run?.status;
+  const status = showTask ? entityState(task) : node ? entityState(node) : entityState(run);
   const color = status ? statusColor(palette, status) : palette.dim;
   const stats = run ? runStats(run) : null;
   const compact = viewportH <= 6;
@@ -252,7 +252,7 @@ function renderNarrowRunList(canvas, rect, snapshot, ui, { palette, language, fo
     const selected = run.id === snapshot.runs[ui.runIndex]?.id;
     if (selected) canvas.fill(rect.x + 1, row, rect.w - 2, 1, { bg: palette.selection, fg: palette.text });
     const stats = runStats(run);
-    const status = run.status ?? 'pending';
+    const status = entityState(run, 'pending');
   const virtual = isVirtualRun(run);
   const color = virtual ? palette.accent2 : statusColor(palette, status);
     const suffix = stats?.percentKnown
@@ -295,7 +295,7 @@ function renderNarrowCellList(canvas, rect, snapshot, ui, { palette, language, f
     if (row >= rect.y + rect.h - 1) break;
     const selected = node.id === ui.selectedNodeId;
     if (selected) canvas.fill(rect.x + 1, row, rect.w - 2, 1, { bg: palette.selection, fg: palette.text });
-  const status = node.state ?? 'unknown';
+    const status = entityState(node, 'unknown');
     const suffix = percentInfo(node, language).known ? percentInfo(node, language).label : statusLabel(language, status);
     rich(canvas, rect.x + 2, row, Math.max(1, rect.w - 4), [
       [`${selected ? '▸' : ' '} `, { fg: selected ? palette.accent : palette.faint, bold: selected }],
@@ -329,7 +329,7 @@ function renderNarrowTaskList(canvas, rect, snapshot, ui, { palette, language, f
     if (row >= rect.y + rect.h - 1) break;
     const selected = task.id === ui.selectedTaskId;
     if (selected) canvas.fill(rect.x + 1, row, rect.w - 2, 1, { bg: palette.selection, fg: palette.text });
-    const status = task.status ?? 'pending';
+    const status = entityState(task, 'pending');
     const progress = percentInfo(task, language);
     const suffix = progress.known ? progress.label : statusLabel(language, status);
     rich(canvas, rect.x + 2, row, Math.max(1, rect.w - 4), [
@@ -393,8 +393,8 @@ export function renderNarrowDuty(canvas, rect, snapshot, ui, opts, hitboxes) {
 
 export function renderDuty(canvas, rect, snapshot, ui, { now, time, motion = true, palette, language, freshness, buffers }) {
   const selection = resolveSelection(snapshot, ui, { allowRunFallback: true });
-  const status = selection.showTask ? selection.task.status
-    : selection.node ? selection.node.state : selection.run?.status;
+  const status = selection.showTask ? entityState(selection.task)
+    : selection.node ? entityState(selection.node) : entityState(selection.run);
   const label = selection.showTask ? selection.task.description
     : selection.node ? selection.node.label
       : selection.run ? displayRunName(selection.run, language) : t(language, 'noWorkflow');

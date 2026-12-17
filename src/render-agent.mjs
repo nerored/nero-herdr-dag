@@ -15,7 +15,8 @@ import { kaomojiFrame, nodeIcon, paintStationCell } from './graph-cells.mjs';
 import { statusColor, statusIcon } from './theme.mjs';
 import { statusLabel, t } from './i18n.mjs';
 import {
-  TERMINAL, activitySummary, incoming, isFailedState, isVirtualRun, nodeActivity, outgoing, runStats,
+  TERMINAL, UNASSIGNED_KEY, activitySummary, entityState, incoming, isFailedState, isVirtualRun, nodeActivity,
+  outgoing, runStats,
 } from './model.mjs';
 import { fit, percentBar, sparkline, width as textWidth } from './text.mjs';
 
@@ -25,7 +26,7 @@ const TASK_BAR_MAX_WIDTH = 12;
 
 function stationName(station, language) {
   const unassigned = t(language, 'graphUnassignedAgent');
-  return station?.key === JSON.stringify(['unassigned'])
+  return station?.key === UNASSIGNED_KEY
     ? `? ${unassigned}`
     : `@${station?.agent ?? unassigned}`;
 }
@@ -80,7 +81,7 @@ function warningCountOf(run) {
 
 function activityText(row, opts) {
   const entity = row.node ?? row.task ?? {};
-  const state = entity.state ?? entity.status ?? 'unknown';
+  const state = entityState(entity, 'unknown');
   if (state === 'running' && opts.connected !== false && opts.fresh !== false) {
     const live = activitySummary(nodeActivity(entity), { now: opts.now, language: opts.language });
     if (live) return `${live.stalled ? '! ' : ''}${live.mark} ${live.label}`;
@@ -211,9 +212,14 @@ export function renderAgentsWorkspace(canvas, rect, snapshot, run, ui, opts, hit
     const bottom = Math.min(rect.y + 2 + viewportH, top + box.h);
     const visibleTop = Math.max(rect.y + 2, top);
     if (bottom > visibleTop) {
+      const station = box.station ?? scene.stations.find(item => item.key === box.stationKey);
+      const displayed = overlay.displayByStation.get(box.stationKey);
+      const nodeMember = displayed
+        ? station?.members?.find(member => member.nodeId != null && (member.node === displayed || member.node?.id === displayed.id))
+        : undefined;
       stationRects.set(box.stationKey, {
         x: rect.x + 2 + box.x, y: visibleTop, w: box.w, h: bottom - visibleTop,
-        nodeId: overlay.displayByStation.get(box.stationKey)?.id,
+        nodeId: nodeMember?.nodeId,
       });
     }
   }
@@ -280,7 +286,7 @@ export function renderAgentTasksPanel(canvas, rect, snapshot, run, ui, opts) {
     const row = layout.visible[index];
     const y = layout.contentTop + index * layout.rowHeight;
     const entity = row.node ?? row.task ?? {};
-    const state = entity.state ?? entity.status ?? 'unknown';
+    const state = entityState(entity, 'unknown');
     const selected = row.selected;
     const bg = selected ? palette.selection : palette.panel;
     if (selected) canvas.fill(layout.contentX, y, layout.contentW, layout.rowHeight, { bg, fg: palette.text });
@@ -435,7 +441,7 @@ export function renderNarrowAgentTasks(canvas, rect, run, snapshot, ui, opts) {
   for (let index = 0; index < geometry.visible.length; index += 1) {
     const row = geometry.visible[index];
     const entity = row.node ?? row.task ?? {};
-    const state = entity.state ?? entity.status ?? 'unknown';
+    const state = entityState(entity, 'unknown');
     const y = geometry.contentTop + index * 2;
     const progress = percentInfo(entity, language, progressCounts(snapshot, row.task, run));
     const percent = progress.known ? progress.label : '—';

@@ -554,6 +554,55 @@ function pathLength(points) {
   return length;
 }
 
+// Task nodes and agent stations share one grid calculation: the column count is
+// capped by the item count, and the resulting boxes are centered in the pane.
+function gridMetrics(width, count) {
+  const gap = width < 60 ? 2 : 4;
+  const readable = 22;
+  const columns = Math.max(1, Math.min(count, Math.floor((width + gap) / (readable + gap))));
+  const boxWidth = Math.max(10, Math.min(34, Math.floor((width - gap * (columns - 1)) / columns)));
+  const rowWidth = columns * boxWidth + (columns - 1) * gap;
+  const baseX = Math.max(0, Math.floor((width - rowWidth) / 2));
+  return { gap, columns, boxWidth, rowWidth, baseX };
+}
+
+// One routing pass for task edges and agent handoffs. Both layouts account for
+// fallback and unrouted edges the same way, and item metadata (such as agent
+// handoff counts) is carried through untouched.
+function routeEdges(items, boxes, { width, height, mask }) {
+  const routeStates = Math.max(MAX_ROUTE_STATES, Math.floor(ROUTE_STATE_BUDGET / Math.max(1, items.length)));
+  const used = new Set();
+  const edges = [];
+  let fallbackEdges = 0;
+  let unroutedEdges = 0;
+  const invalid = points => !points || pathHitsBox(points, mask, width, height) || !hasDownwardExit(points);
+  for (const item of items) {
+    const source = boxes.get(item.from);
+    const target = boxes.get(item.to);
+    if (!source || !target) continue;
+    let points = wirePoints(source, target);
+    let fallback = false;
+    if (invalid(points)) {
+      const routed = routeWirePoints(source, target, { width, height, mask, used, maxStates: routeStates });
+      if (!invalid(routed)) {
+        points = routed;
+      } else {
+        points = fallbackWirePoints(source, target, { width, height, mask });
+        if (!points) {
+          unroutedEdges += 1;
+          edges.push({ ...item, points: [], length: 0, fallback: false, unrouted: true });
+          continue;
+        }
+        fallback = true;
+        fallbackEdges += 1;
+      }
+    }
+    edges.push({ ...item, points, length: pathLength(points), fallback });
+    for (const cell of cellsAlong(points)) used.add(cell.y * width + cell.x);
+  }
+  return { edges, fallbackEdges, unroutedEdges };
+}
+
 // Assign `count` distinct slots (0..columns-1) to ordered desired positions,
 // minimizing total distance. Convex costs make an optimal assignment
 // order-preserving, so this slot DP (O(count * columns)) replaces the
@@ -616,7 +665,7 @@ export function graphLayoutKey(run, width, { folded = new Set(), perspective = '
     width,
     perspective,
     [...folded].sort(),
-    perspective === 'agent' ? sceneSignature(agentScene, { foldedStations }) : [...foldedStations].sort(),
+    perspective === 'agent' ? sceneSignature(agentScene, { foldedStations }) : null,
     (run?.nodes ?? []).map(node => node.id),
     (run?.edges ?? []).map(edge => [edge.from, edge.to]),
   ]);
@@ -625,14 +674,8 @@ export function graphLayoutKey(run, width, { folded = new Set(), perspective = '
 export function computeLayout(run, width, { folded = new Set(), perspective = 'task', foldedStations = new Set(), scene } = {}) {
   if (perspective === 'agent') return computeAgentLayout(run, width, { foldedStations, scene });
   const logicalRows = layers(run);
-  const gap = width < 60 ? 2 : 4;
-  const readable = 22;
-  const maxBox = 34;
   const maxLayer = Math.max(1, ...logicalRows.map(layer => layer.length));
-  const columns = Math.max(1, Math.min(maxLayer, Math.floor((width + gap) / (readable + gap))));
-  const boxWidth = Math.max(10, Math.min(maxBox, Math.floor((width - gap * (columns - 1)) / columns)));
-  const rowWidth = columns * boxWidth + (columns - 1) * gap;
-  const baseX = Math.max(0, Math.floor((width - rowWidth) / 2));
+  const { gap, columns, boxWidth, baseX } = gridMetrics(width, maxLayer);
   const slotX = slot => baseX + slot * (boxWidth + gap);
   const slotCenter = slot => slotX(slot) + Math.floor(boxWidth / 2);
   const centerSlot = (columns - 1) / 2;
@@ -720,57 +763,25 @@ export function computeLayout(run, width, { folded = new Set(), perspective = 't
     if (right <= left || bottom <= top) continue;
     for (let row = top; row < bottom; row++) mask.fill(1, row * width + left, row * width + right);
   }
-  const used = new Set();
-  const edges = [];
-  const routeStates = Math.max(MAX_ROUTE_STATES, Math.floor(ROUTE_STATE_BUDGET / Math.max(1, run.edges.length)));
-  const markPath = points => {
-    for (const cell of cellsAlong(points)) used.add(cell.y * width + cell.x);
-  };
-  for (const edge of run.edges) {
-    const source = boxes.get(edge.from);
-    const target = boxes.get(edge.to);
-    if (!source || !target) continue;
-    const invalid = points => !points || pathHitsBox(points, mask, width, height) || !hasDownwardExit(points);
-    let points = wirePoints(source, target);
-    let fallback = false;
-    if (invalid(points)) {
-      const routed = routeWirePoints(source, target, {
-        width, height, mask, used, maxStates: routeStates,
-      });
-      if (!invalid(routed)) {
-        points = routed;
-      } else {
-        points = fallbackWirePoints(source, target, { width, height, mask });
-        if (!points) continue;
-        fallback = true;
-      }
-    }
-    edges.push({ from: edge.from, to: edge.to, points, length: pathLength(points), fallback });
-    markPath(points);
-  }
-  const fallbackEdges = edges.reduce((total, edge) => total + (edge.fallback ? 1 : 0), 0);
+  const { edges, fallbackEdges, unroutedEdges } = routeEdges(run.edges, boxes, { width, height, mask });
   return {
     width,
     height,
     perspective,
-    key: graphLayoutKey(run, width, { folded, perspective }),
+    key: graphLayoutKey(run, width, { folded, perspective, foldedStations }),
     boxes,
     edges,
     capped,
     hiddenNodes,
     fallbackEdges,
+    unroutedEdges,
   };
 }
 
 function computeAgentLayout(run, width, { foldedStations = new Set(), scene } = {}) {
   const agentScene = scene ?? graphScene(run, 'agent');
-  const gap = width < 60 ? 2 : 4;
-  const readable = 22;
   const stationCount = agentScene.stations.length;
-  const columns = Math.max(1, Math.min(stationCount, Math.floor((width + gap) / (readable + gap))));
-  const boxWidth = Math.max(10, Math.min(34, Math.floor((width - gap * (columns - 1)) / columns)));
-  const rowWidth = columns * boxWidth + (columns - 1) * gap;
-  const baseX = Math.max(0, Math.floor((width - rowWidth) / 2));
+  const { gap, columns, boxWidth, baseX } = gridMetrics(width, stationCount);
   const boxes = new Map();
   const laidStations = [];
   let y = 2;
@@ -805,33 +816,8 @@ function computeAgentLayout(run, width, { foldedStations = new Set(), scene } = 
   for (const box of boxes.values()) {
     for (let row = box.y; row < Math.min(height, box.y + box.h); row++) mask.fill(1, row * width + box.x, row * width + Math.min(width, box.x + box.w));
   }
-  const used = new Set();
-  const edges = [];
-  let fallbackEdges = 0;
-  let unroutedEdges = 0;
-  const routeStates = Math.max(MAX_ROUTE_STATES, Math.floor(ROUTE_STATE_BUDGET / Math.max(1, agentScene.handoffs.length)));
-  for (const handoff of agentScene.handoffs) {
-    const source = boxes.get(handoff.from); const target = boxes.get(handoff.to);
-    if (!source || !target) continue;
-    const invalid = points => !points || pathHitsBox(points, mask, width, height) || !hasDownwardExit(points);
-    let points = wirePoints(source, target);
-    let fallback = false;
-    if (invalid(points)) {
-      points = routeWirePoints(source, target, { width, height, mask, used, maxStates: routeStates });
-      if (invalid(points)) {
-        points = fallbackWirePoints(source, target, { width, height, mask });
-        if (!points) { unroutedEdges += 1; edges.push({ from: handoff.from, to: handoff.to, count: handoff.count, edges: handoff.edges, points: [], length: 0, fallback: false, unrouted: true }); continue; }
-        fallback = true; fallbackEdges += 1;
-      }
-    }
-    edges.push({ from: handoff.from, to: handoff.to, count: handoff.count, edges: handoff.edges, points, length: pathLength(points), fallback });
-    markCells(used, points, width);
-  }
+  const { edges, fallbackEdges, unroutedEdges } = routeEdges(agentScene.handoffs, boxes, { width, height, mask });
   return { width, height, perspective: 'agent', key: graphLayoutKey(run, width, { perspective: 'agent', foldedStations, scene: agentScene }), boxes, edges, capped, hiddenStations, hiddenNodes: hiddenNodes.size, coveredNodes: coveredNodes.size, nodeToStation, fallbackEdges, unroutedEdges, stationOrder: agentScene.stations.map(station => station.key) };
-}
-
-function markCells(used, points, width) {
-  for (const cell of cellsAlong(points)) used.add(cell.y * width + cell.x);
 }
 
 // Reuse a supplied layout only when it describes exactly this frame's graph.
@@ -853,7 +839,7 @@ export function graphLayoutMatches(layout, run, width, folded = new Set(), { per
   } else if (layout.boxes.size !== nodes.length) {
     return false;
   }
-  return layout.key === graphLayoutKey(run, width, { folded, perspective });
+  return layout.key === graphLayoutKey(run, width, { folded, perspective, foldedStations });
 }
 
 function drawWire(canvas, layout, { time, motion, palette, top = 0, bottom = layout.height }) {
@@ -923,7 +909,7 @@ function drawWire(canvas, layout, { time, motion, palette, top = 0, bottom = lay
 }
 
 export function drawGraph(canvas, layout, options) {
-  const { time = 0, motion = true, palette, selectedId, folded = new Set(), now = Date.now(), connected = true, language = 'en', clip, filteredIds = new Set() } = options;
+  const { time = 0, motion = true, palette, selectedId, folded = new Set(), now = Date.now(), connected = true, language = 'en', clip, filteredIds } = options;
   const top = Math.max(0, Math.floor(clip?.top ?? 0));
   const bottom = Math.min(layout.height, Math.ceil(clip?.bottom ?? layout.height));
   drawWire(canvas, layout, { time, motion, palette, top, bottom });
@@ -934,7 +920,7 @@ export function drawGraph(canvas, layout, options) {
     const selected = node.id === selectedId;
     paintTaskCell(canvas, box, node, {
       time, motion, palette, selected, folded: folded.has(node.id), now, connected, language,
-      filtered: !filteredIds.has(node.id), fresh: connected,
+      filtered: Boolean(filteredIds) && !filteredIds.has(node.id), fresh: connected,
     });
   }
 }

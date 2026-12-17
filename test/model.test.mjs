@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  activitySummary, compareNavigationTasks, deriveRunStatus, elapsedLabel, elapsedMs, findRunningTarget, layers,
-  modeFor, nodeActivity, nodeForTask, normalizeChild, normalizeRun, normalizeSnapshot, normalizeTask, orderRuns, runStats,
-  navTasks, orphanNavTasks, standaloneTasks, FAILED_STATES, UNSUCCESSFUL_STATES,
+  activitySummary, compareNavigationTasks, deriveRunStatus, elapsedLabel, elapsedMs, entityState, findRunningTarget,
+  layers, modeFor, nodeActivity, nodeForTask, normalizeChild, normalizeRun, normalizeSnapshot, normalizeTask, orderRuns,
+  runStats, navTasks, orphanNavTasks, standaloneTasks, FAILED_STATES, UNASSIGNED_KEY, UNSUCCESSFUL_STATES,
   isFailedState, isUnsuccessfulState, isVirtualRun, linkedTaskIdsForRun, STATUSES,
 } from '../src/model.mjs';
 import { withOrphanRun } from '../src/orphan-run.mjs';
@@ -14,6 +14,15 @@ import { DemoEngine } from '../src/demo.mjs';
 import { normalizeOmOTask } from '../src/task-data.mjs';
 
 const at = time => new DemoEngine({ now: 1_000_000, startOffset: 0 }).snapshot(1_000_000 + time);
+
+test('shared entity state resolver and unassigned station key have one definition', () => {
+  assert.equal(entityState({ state: 'running', status: 'failed' }), 'running');
+  assert.equal(entityState({ status: 'failed' }), 'failed');
+  assert.equal(entityState({}, 'fallback'), 'fallback');
+  assert.equal(entityState(undefined, 'unknown'), 'unknown');
+  assert.equal(entityState({ state: 'pending' }, 'fallback'), 'pending');
+  assert.equal(UNASSIGNED_KEY, JSON.stringify(['unassigned']));
+});
 
 test('canonical selectors exclude linked children and preserve navigation order', () => {
   const snapshot = {

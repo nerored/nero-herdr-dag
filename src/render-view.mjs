@@ -8,14 +8,16 @@ import { memoNavTasks, memoProgressCounts } from './derived-cache.mjs';
 import { diagnosisFor } from './diagnosis.mjs';
 import { t } from './i18n.mjs';
 import {
-  isVirtualRun, linkedTaskIdsForRun, modeFor, navTasks as pureNavTasks, nodeForTask, orphanNavTasks,
-  percentFor, isUnsuccessfulState, PROVENANCE_KINDS, runStats, TERMINAL,
+  entityState, isVirtualRun, linkedTaskIdsForRun, modeFor, navTasks as pureNavTasks, nodeForTask,
+  orphanNavTasks, percentFor, isUnsuccessfulState, PROVENANCE_KINDS, runStats, TERMINAL,
 } from './model.mjs';
 import { recordTargetFor } from './records.mjs';
 import { scrollbarGeometry } from './scroll.mjs';
 import { pulse } from './theme.mjs';
 import { clamp, clean, width as textWidth } from './text.mjs';
 import { structuralFor } from './view-state.mjs';
+export { entityState };
+
 export const HEADER_H = 3;
 export const FOOTER_H = 2;
 
@@ -497,10 +499,6 @@ export function capturedDisplay(value) {
   const at = Date.parse(value);
   if (!Number.isFinite(at)) return undefined;
   return `${new Date(at).toISOString().slice(0, 19)}Z`;
-}
-
-export function entityState(entity) {
-  return entity?.state ?? entity?.status;
 }
 
 export function provenanceValue(entry, language) {

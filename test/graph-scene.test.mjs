@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildAgentScene, buildGraphOverlay, graphScene, sceneSignature } from '../src/graph-scene.mjs';
+import {
+  buildAgentScene, buildGraphOverlay, fullStationRoster, graphScene, sceneSignature, stationMemberMatchesFilter,
+} from '../src/graph-scene.mjs';
+import { buildOrphanRun } from '../src/orphan-run.mjs';
 
 const node = (id, state, agent, extra = {}) => ({ id, state, agent, ...extra });
 
@@ -193,6 +196,54 @@ test('overlay filter precedence selects highest-priority matching member and rep
   assert.deepEqual(overlay.matchCounts.get(scene.stations[0].key), { matched: 2, total: 4 });
   assert.equal(overlay.nodeMatches.get('blocked'), true);
   assert.equal(overlay.nodeMatches.get('primary'), false);
+});
+
+test('post-4096 virtual stations share full projection and task-aware overlay semantics', () => {
+  const tasks = Array.from({ length: 4096 }, (_, index) => ({
+    id: `a${index}`, description: `A${String(index).padStart(4, '0')}`, status: 'running', agent: 'A',
+  }));
+  tasks.push(
+    { id: 'b4096', description: 'Zeta', status: 'pending', agent: 'B' },
+    { id: 'b4097', description: 'Beta', status: 'running', agent: 'B' },
+    { id: 'b4098', description: 'Alpha', status: 'running', agent: 'B' },
+    { id: 'b4099', description: 'Delta', status: 'completed', agent: 'B' },
+    { id: 'b4100', description: 'Failed', status: 'failed', agent: 'B' },
+  );
+  const run = buildOrphanRun({ runs: [], tasks });
+  const scene = graphScene(run, 'agent');
+  const roster = fullStationRoster(run);
+  const shape = stations => stations.map(station => ({
+    key: station.key,
+    members: station.members.map(member => [member.nodeId, member.taskId]),
+  }));
+  assert.deepEqual(shape(scene.stations), shape(roster.stations), 'scene and roster project identical full stations');
+  const stationB = scene.stations.find(station => station.agent === 'B');
+  assert.ok(stationB, 'the post-4096 station is present in the Agent scene');
+  assert.equal(stationB.members.length, 5);
+  assert.ok(stationB.members.every(member => member.nodeId == null));
+  for (const [filter, criticalIds] of [
+    ['failed', new Set()], ['blocked', new Set()], ['running', new Set()],
+    ['critical', new Set(['b4100'])], ['critical', new Set()], ['unknown-filter', new Set()],
+  ]) {
+    const overlay = buildGraphOverlay(scene, { graphFilter: filter, criticalIds });
+    const matched = stationB.members.filter(member => stationMemberMatchesFilter(member, filter, criticalIds)).length;
+    assert.equal(overlay.matchCounts.get(stationB.key).matched, matched, `${filter} matched count agrees`);
+    assert.equal(overlay.matchCounts.get(stationB.key).total, stationB.members.length);
+    assert.ok(overlay.displayByStation.get(stationB.key), `${filter} still displays a task-only member`);
+  }
+  assert.doesNotThrow(() => buildGraphOverlay(scene, { graphFilter: 'critical', criticalIds: null }));
+  const failed = buildGraphOverlay(scene, { graphFilter: 'failed' });
+  assert.equal(failed.displayByStation.get(stationB.key).id, 'b4100');
+  assert.equal(failed.displayByStation.get(stationB.key).description, 'Failed');
+  const selected = buildGraphOverlay(scene, { selectedTaskId: 'b4098' });
+  assert.equal(selected.selectedStationKey, stationB.key);
+  assert.equal(selected.displayByStation.get(stationB.key).id, 'b4098');
+  assert.equal(selected.displayByStation.get(stationB.key).description, 'Alpha');
+  assert.equal(selected.nodeMatches.has(null), false);
+  assert.equal(selected.nodeMatches.has(undefined), false);
+  const nodeBacked = buildGraphOverlay(scene, { selectedNodeId: 'a0' });
+  assert.equal(nodeBacked.selectedStationKey, JSON.stringify(['agent', 'A']));
+  assert.equal(nodeBacked.displayByStation.get(nodeBacked.selectedStationKey).id, 'a0');
 });
 
 test('terminal primary selection falls back through completed updated and started dates', () => {

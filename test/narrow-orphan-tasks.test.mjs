@@ -6,7 +6,7 @@ import { withOrphanRun } from '../src/orphan-run.mjs';
 import { paletteAt, createTheme } from '../src/theme.mjs';
 import { filterSwitcher, switcherItems } from '../src/view-state.mjs';
 import { attachFrame, hitTargetAt } from '../src/view-model.mjs';
-import { fullStationRoster, stationTaskRows } from '../src/graph-scene.mjs';
+import { fullStationRoster, graphScene, stationTaskRows } from '../src/graph-scene.mjs';
 import { agentRosterLayout, agentTaskListLayout } from '../src/render-view.mjs';
 import { advanceRunSelection, reconcileRunSelection } from '../src/view-state.mjs';
 import { dutyFocusForKey } from '../src/viewer-keymap.mjs';
@@ -880,6 +880,9 @@ test('narrow Agent roster and AGENT TASKS keep post-4096 virtual stations select
   assert.equal(virtual.nodes.length, 4096);
   const stationB = fullStationRoster(virtual).stations.find(station => station.agent === 'B');
   assert.equal(stationB.members.length, 4);
+  const sceneB = graphScene(virtual, 'agent').stations.find(station => station.key === stationB.key);
+  assert.ok(sceneB, 'the post-4096 station is projected in graphScene(agent)');
+  assert.deepEqual(sceneB.members.map(member => member.taskId), stationB.members.map(member => member.taskId));
   const rosterGeometry = agentRosterLayout(frame.layout.agents, fullStationRoster(virtual).stations, {
     scroll: session.ui.agentScroll ?? session.ui.agentScrollTarget,
   });
@@ -921,6 +924,21 @@ test('narrow Agent roster and AGENT TASKS keep post-4096 virtual stations select
   frame = render();
   assert.equal(frame.detailsKey, 'task:b4097');
   assert.equal(frame.scroll.agentTasks.contentH, 4, 'post-4096 station list stays visible');
+
+  const wideWidth = 140; const wideHeight = 40;
+  const wideSession = createViewerSession({ terminalWidth: () => wideWidth, terminalHeight: () => wideHeight });
+  wideSession.ui.follow = false;
+  wideSession.acceptSnapshot(snapshot, { silent: true });
+  wideSession.setViewLayer('agent', { persist: false });
+  const wideFrame = renderApp(wideSession.vm, {
+    width: wideWidth, height: wideHeight, time: 0, now: 1_000_000, palette, theme,
+  });
+  attachFrame(wideSession.vm, wideFrame);
+  assert.match(wideFrame.text, /@B/, 'wide Agent workspace paints the post-4096 station');
+  const wideVirtual = wideSession.snapshot.runs.find(isVirtualRun);
+  const wideStationB = graphScene(wideVirtual, 'agent').stations.find(station => station.key === stationB.key);
+  assert.ok(wideStationB, 'wide graphScene(agent) keeps post-4096 station membership');
+  assert.equal(wideStationB.members.length, 4);
 });
 
 test('a virtual fold attempt never writes a view-side fold key', async () => {

@@ -120,10 +120,15 @@ test('agent layout key and matching cover grouping, order, handoffs, folds, widt
   assert.notEqual(base, graphLayoutKey({ ...run, edges: [{ from: 'b', to: 'a' }] }, 46, { perspective: 'agent' }));
   assert.notEqual(base, graphLayoutKey(run, 52, { perspective: 'agent' }));
   assert.notEqual(base, graphLayoutKey(run, 46, { perspective: 'task' }));
-  assert.notEqual(base, graphLayoutKey(run, 46, { perspective: 'agent', foldedStations: new Set([JSON.stringify(['agent', 'a'])]) }));
+  const foldedStations = new Set([JSON.stringify(['agent', 'a'])]);
+  assert.notEqual(base, graphLayoutKey(run, 46, { perspective: 'agent', foldedStations }));
   assert.equal(base, graphLayoutKey(run, 46, { perspective: 'agent' }));
   const layout = computeLayout(run, 46, { perspective: 'agent' });
   assert.ok(graphLayoutMatches(layout, run, 46, new Set(), { perspective: 'agent' }));
+  const foldedLayout = computeLayout(run, 46, { perspective: 'agent', foldedStations });
+  assert.equal(foldedLayout.key, graphLayoutKey(run, 46, { perspective: 'agent', foldedStations }));
+  assert.ok(graphLayoutMatches(foldedLayout, run, 46, new Set(), { perspective: 'agent', foldedStations }));
+  assert.equal(graphLayoutMatches(foldedLayout, run, 46, new Set(), { perspective: 'agent' }), false);
   assert.equal(graphLayoutMatches({ ...layout, perspective: 'task' }, run, 46, new Set(), { perspective: 'agent' }), false);
   assert.equal(graphLayoutMatches(layout, run, 52, new Set(), { perspective: 'agent' }), false);
   const scrolled = { ...layout, height: 40, boxes: new Map([...layout.boxes].map(([key, box]) => [key, { ...box, y: 30 }])) };
@@ -149,11 +154,16 @@ test('agent layout key and layout reuse the memoized structural scene when omitt
   assert.equal(graphScene(run, 'agent'), scene);
 });
 
-test('task layout retains base semantics without agent unrouted metadata', () => {
+test('task layout reports shared unrouted and fallback accounting', () => {
   const run = { id: 'task-base', nodes: [{ id: 'a', state: 'pending' }, { id: 'b', state: 'pending' }], edges: [{ from: 'a', to: 'b' }] };
   const layout = computeLayout(run, 46);
-  assert.equal(Object.hasOwn(layout, 'unroutedEdges'), false);
+  assert.equal(layout.unroutedEdges, 0);
+  assert.equal(layout.fallbackEdges, layout.edges.filter(edge => edge.fallback).length);
   assert.ok(layout.edges.every(edge => edge.points.length >= 2));
+  const tight = computeLayout(tightRun(), 34);
+  assert.ok(tight.fallbackEdges > 0);
+  assert.equal(tight.unroutedEdges, 0);
+  assert.equal(tight.fallbackEdges, tight.edges.filter(edge => edge.fallback).length);
 });
 
 test('unrouted handoffs remain represented and counted', () => {
@@ -606,6 +616,21 @@ test('every routed edge carries a downward arm on its source-adjacent cell', () 
   }
 });
 
+test('drawGraph filters nodes only when a filter set is supplied', () => {
+  const layout = computeLayout(tightRun(), 35);
+  const box = layout.boxes.get('a');
+  const unfiltered = renderLayout(layout);
+  for (const value of layout.boxes.values()) {
+    assert.notEqual(unfiltered.cell(value.x + 2, value.y + 1).ch, '~', 'default draw marks no node filtered');
+  }
+  const canvas = new Canvas(layout.width, layout.height, { fg: palette.text, bg: palette.panel });
+  drawGraph(canvas, layout, {
+    time: 0, motion: false, palette, selectedId: undefined, folded: new Set(),
+    now: 1_000_000, connected: true, language: 'en', filteredIds: new Set(),
+  });
+  assert.equal(canvas.cell(box.x + 2, box.y + 1).ch, '~', 'an active empty filter still marks nodes filtered');
+});
+
 test('pending cells use the legend yellow border and text without dim', () => {
   assert.equal(palette.pending, palette.blocked);
   const layout = computeLayout(tightRun(), 35);
@@ -717,6 +742,15 @@ test('the layout key covers run, width, fold, node order, and edge order', () =>
   assert.notEqual(base, graphLayoutKey(run, 40, { perspective: 'agent' }), 'perspective is keyed');
   assert.equal(base, graphLayoutKey(run, 40, { perspective: 'task' }), 'task perspective remains the default');
   assert.equal(base, graphLayoutKey(run, 40, { perspective: 'task', selectedId: 'a', filter: 'failed' }), 'selection/filter are not key inputs');
+  assert.equal(
+    base,
+    graphLayoutKey(run, 40, { perspective: 'task', foldedStations: new Set([JSON.stringify(['agent', 'a'])]) }),
+    'folded stations are agent-only key inputs',
+  );
+  const taskFoldedStations = new Set([JSON.stringify(['agent', 'a'])]);
+  const taskLayout = computeLayout(run, 40, { foldedStations: taskFoldedStations });
+  assert.equal(taskLayout.key, graphLayoutKey(run, 40, { perspective: 'task', foldedStations: taskFoldedStations }));
+  assert.equal(graphLayoutMatches(taskLayout, run, 40, new Set(), { foldedStations: taskFoldedStations }), true);
   assert.equal(
     graphLayoutKey(run, 40, { folded: new Set(['c', 'a']) }),
     graphLayoutKey(run, 40, { folded: new Set(['a', 'c']) }),
