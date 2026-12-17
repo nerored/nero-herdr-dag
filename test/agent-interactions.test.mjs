@@ -74,23 +74,46 @@ test('active modal ownership follows the declared precedence table', async () =>
 
 test('production AGENTS wheel and scrollbar paths update rendered offset and thumb', async () => {
   for (const [width, height] of [[140, 42], [90, 30]]) {
-    const viewer = await makeViewer({ width, height, viewLayer: 'agent' });
+    const snapshot = multiRunSnapshot();
+    snapshot.runs[0].nodes.push(...Array.from({ length: 48 }, (_, index) =>
+      node(`extra-${index}`, 'pending', `extra-task-${index}`, `agent-${index % 8}`, { percent: 0 })));
+    snapshot.tasks.push(...Array.from({ length: 48 }, (_, index) =>
+      task(`extra-task-${index}`, `Extra task ${index}`, 'pending', `agent-${index % 8}`)));
+    const viewer = await makeViewer({ width, height, viewLayer: 'agent', snapshot });
     viewer.ui.follow = false;
     viewer.draw();
     const initial = viewer.lastRender.scroll.agents;
     assert.ok(initial.bar, `${width}x${height} renders an AGENTS scrollbar`);
+    assert.equal(initial.offset, 0);
+    assert.equal(initial.bar.offset, 0);
+    const initialThumb = initial.bar.thumbTop;
     const body = viewer.lastRender.hitboxes.regions.get('agents');
     viewer.onMouseEvent({ button: 65, x: body.x + 1, y: body.y + 1, release: false });
     viewer.draw();
-    assert.ok(viewer.ui.agentScrollTarget >= 0);
-    assert.equal(viewer.lastRender.scroll.agents.offset, viewer.ui.agentScroll);
+    assert.ok(viewer.ui.agentScrollTarget > 0, `${width}x${height} body wheel increases target`);
+    assert.ok(viewer.lastRender.scroll.agents.offset > 0, `${width}x${height} body wheel renders offset`);
+    assert.ok(viewer.lastRender.scroll.agents.bar.thumbTop > initialThumb, `${width}x${height} body wheel moves thumb`);
+    const trackBar = viewer.lastRender.scroll.agents.bar;
+    const beforeTrack = viewer.ui.agentScrollTarget;
+    viewer.onMouseEvent({ button: 0, x: trackBar.x, y: trackBar.y + trackBar.thumbH + 2, release: false });
+    viewer.draw();
+    assert.ok(viewer.ui.agentScrollTarget > beforeTrack, `${width}x${height} track click increases target`);
+    assert.ok(viewer.lastRender.scroll.agents.offset > 0);
     const bar = viewer.lastRender.scroll.agents.bar;
-    viewer.onMouseEvent({ button: 0, x: bar.x, y: bar.y, release: false });
-    viewer.onMouseEvent({ button: 32, x: bar.x, y: bar.thumbTop + bar.thumbH + 2, release: false });
-    viewer.onMouseEvent({ button: 0, x: bar.x, y: bar.thumbTop + bar.thumbH + 2, release: true });
+    const beforeDrag = viewer.ui.agentScrollTarget;
+    viewer.onMouseEvent({ button: 0, x: bar.x, y: bar.thumbTop + 1, release: false });
+    viewer.onMouseEvent({ button: 32, x: bar.x, y: bar.thumbTop + 1, release: false });
+    assert.equal(viewer.ui.agentScrollTarget, beforeDrag, `${width}x${height} drag zero-delta stable`);
+    viewer.onMouseEvent({ button: 32, x: bar.x, y: bar.thumbTop + bar.thumbH + 4, release: false });
+    assert.ok(viewer.ui.agentScrollTarget > beforeDrag, `${width}x${height} drag increases target`);
+    viewer.onMouseEvent({ button: 0, x: bar.x, y: bar.thumbTop + bar.thumbH + 4, release: true });
+    const released = viewer.ui.agentScrollTarget;
+    viewer.onMouseEvent({ button: 32, x: bar.x, y: bar.thumbTop + 20, release: false });
+    assert.equal(viewer.ui.agentScrollTarget, released, `${width}x${height} release freezes drag`);
     viewer.draw();
     assert.equal(viewer.lastRender.scroll.agents.offset, viewer.ui.agentScroll);
     assert.equal(viewer.lastRender.scroll.agents.bar.offset, viewer.ui.agentScroll);
+    assert.ok(viewer.lastRender.scroll.agents.bar.thumbTop > initialThumb);
   }
 });
 

@@ -14,6 +14,7 @@ import {
 import { t } from '../src/i18n.mjs';
 import { GLOBAL_KEYMAP, resolveKey } from '../src/viewer-keymap.mjs';
 import { selectionScrollTarget } from '../src/viewer-selection.mjs';
+import { keyboardScrollTarget } from '../src/scroll.mjs';
 import { buildAgentScene, buildGraphOverlay } from '../src/graph-scene.mjs';
 import { focusSubgraph } from '../src/cockpit.mjs';
 import { createViewerSession } from '../src/viewer-session.mjs';
@@ -375,19 +376,35 @@ test('production scrollbar track and thumb interactions preserve selection and f
   const beforeSelection = { runIndex: viewer.ui.runIndex, focus: viewer.ui.focus };
   const bar = viewer.lastRender.scroll.runs.bar;
   assert.ok(bar, 'RUNS scrollbar is rendered');
+  const initialTarget = viewer.ui.runsScrollTarget;
+  const initialRendered = viewer.lastRender.scroll.runs.offset;
   viewer.onMouseEvent({ button: 0, x: bar.x, y: bar.y + bar.thumbH + 1, release: false });
-  assert.ok(viewer.ui.runsScrollTarget > 0, 'track click changes target offset');
+  assert.ok(viewer.ui.runsScrollTarget > initialTarget, 'track click increases target offset');
   viewer.draw();
+  assert.ok(viewer.lastRender.scroll.runs.offset > initialRendered, 'track click changes rendered offset');
   const dragged = viewer.lastRender.scroll.runs.bar;
   viewer.onMouseEvent({ button: 0, x: dragged.x, y: dragged.thumbTop + 1, release: false });
   const start = viewer.ui.runsScrollTarget;
+  viewer.onMouseEvent({ button: 32, x: dragged.x, y: dragged.thumbTop + 1, release: false });
+  assert.equal(viewer.ui.runsScrollTarget, start, 'thumb zero-delta preserves target');
   viewer.onMouseEvent({ button: 32, x: dragged.x, y: dragged.thumbTop + dragged.thumbH + 4, release: false });
-  assert.ok(viewer.ui.runsScrollTarget >= start, 'thumb motion changes target proportionally');
+  const moved = viewer.ui.runsScrollTarget;
+  assert.ok(moved > start, 'thumb motion down increases target proportionally');
   viewer.onMouseEvent({ button: 0, x: dragged.x, y: dragged.thumbTop + dragged.thumbH + 4, release: true });
   const released = viewer.ui.runsScrollTarget;
   viewer.onMouseEvent({ button: 32, x: dragged.x, y: dragged.thumbTop + 20, release: false });
   assert.equal(viewer.ui.runsScrollTarget, released, 'motion after release does not drag');
   assert.deepEqual({ runIndex: viewer.ui.runIndex, focus: viewer.ui.focus }, beforeSelection);
+
+  viewer.ui.focus = 'details';
+  viewer.draw();
+  const detailsBar = viewer.lastRender.scroll.details.bar;
+  if (detailsBar && detailsBar.thumbH > 1) {
+    const detailsStart = viewer.ui.detailsScrollTarget;
+    viewer.onMouseEvent({ button: 0, x: detailsBar.x, y: detailsBar.thumbTop + 1, release: false });
+    viewer.onMouseEvent({ button: 32, x: detailsBar.x, y: detailsBar.thumbTop + 1, release: false });
+    assert.equal(viewer.ui.detailsScrollTarget, detailsStart, 'tall details thumb zero-delta does not jump');
+  }
 });
 
 test('production modal wheel ownership isolates the background and tour clicks', async () => {
@@ -402,53 +419,102 @@ test('production modal wheel ownership isolates the background and tour clicks',
   })), tasks: [] }), { silent: true });
   viewer.draw();
   const background = { x: viewer.lastRender.layout.details.x + 1, y: viewer.lastRender.layout.details.y + 2 };
-  const initial = viewer.ui.runsScrollTarget;
+  const selected = { node: viewer.ui.selectedNodeId, task: viewer.ui.selectedTaskId, focus: viewer.ui.focus };
+  const initial = { target: viewer.ui.runsScrollTarget, offset: viewer.lastRender.scroll.runs.offset,
+    thumb: viewer.lastRender.scroll.runs.bar?.thumbTop };
   for (const open of [
     () => { viewer.ui.palette = true; },
     () => { viewer.ui.tour = 1; },
     () => { viewer.ui.help = true; },
     () => { viewer.ui.settingsMenu = true; },
+    () => { viewer.openSwitcher(); },
   ]) {
-    viewer.ui.palette = false; viewer.ui.tour = 0; viewer.ui.help = false; viewer.ui.settingsMenu = false;
+    viewer.ui.palette = false; viewer.ui.tour = 0; viewer.ui.help = false; viewer.ui.settingsMenu = false; viewer.ui.switcher = null;
     open(); viewer.draw();
+    const modalFrame = viewer.lastRender;
     viewer.onMouseEvent({ button: 65, ...background, release: false });
-    assert.equal(viewer.ui.runsScrollTarget, initial);
-    assert.ok(viewer.ui.palette || viewer.ui.tour || viewer.ui.help || viewer.ui.settingsMenu);
+    assert.equal(viewer.ui.runsScrollTarget, initial.target);
+    assert.equal(viewer.lastRender.scroll.runs.offset, initial.offset);
+    assert.equal(viewer.lastRender.scroll.runs.bar?.thumbTop, initial.thumb);
+    assert.deepEqual({ node: viewer.ui.selectedNodeId, task: viewer.ui.selectedTaskId, focus: viewer.ui.focus }, selected);
+    if (viewer.ui.switcher) assert.ok(viewer.ui.switcher.activeKey, 'switcher wheel keeps a real selection');
+    if (viewer.ui.help) assert.ok(viewer.ui.helpScroll > 0, 'Help wheel scrolls Help only');
+    assert.ok(viewer.ui.palette || viewer.ui.tour || viewer.ui.help || viewer.ui.settingsMenu || viewer.ui.switcher);
   }
   viewer.ui.palette = false; viewer.ui.help = false; viewer.ui.settingsMenu = false; viewer.ui.tour = 1; viewer.draw();
   const panel = viewer.lastRender.hitboxes.tourPanel;
   viewer.onMouseEvent({ button: 0, x: panel.x, y: panel.y, release: false });
   assert.equal(viewer.ui.tour, 1, 'tour panel consumes background click');
+  assert.deepEqual({ node: viewer.ui.selectedNodeId, task: viewer.ui.selectedTaskId, focus: viewer.ui.focus }, selected);
   viewer.onMouseEvent({ button: 0, x: 1, y: viewer.lastRender.layout.details.y, release: false });
   assert.equal(viewer.ui.tour, 0, 'tour backdrop closes without selecting background');
+  assert.deepEqual({ node: viewer.ui.selectedNodeId, task: viewer.ui.selectedTaskId, focus: viewer.ui.focus }, selected);
 });
 
 test('production DECCKM sequences and close helper reach viewer paths', async () => {
+  let writes = 0;
   const viewer = await createViewer(
     { noColor: true, noMotion: true, fps: 10 },
     { loadConfig: async () => ({ language: 'en' }), loadOmoTheme: async () => 'system',
-      loadOmoAppearance: async () => ({}), columns: 140, rows: 42, write: () => {} },
+      loadOmoAppearance: async () => ({}), columns: 140, rows: 42, write: () => { writes += 1; } },
   );
   viewer.ui.follow = false;
-  viewer.acceptSnapshot(normalizeSnapshot({ version: 3, mode: 'live', connected: true, sessionId: 'decckm-prod', runs: [{
-    id: 'run', name: 'Run', status: 'running', createdAt: at(0), nodes: [], edges: [],
-  }], tasks: [] }), { silent: true });
+  viewer.acceptSnapshot(normalizeSnapshot({ version: 3, mode: 'live', connected: true, sessionId: 'decckm-prod', runs: [
+    { id: 'run', name: 'Run', status: 'running', createdAt: at(0), nodes: [], edges: [] },
+    { id: 'run-2', name: 'Run 2', status: 'completed', createdAt: at(1), nodes: [], edges: [] },
+  ], tasks: [] }), { silent: true });
   viewer.draw();
   viewer.ui.focus = 'details';
-  const before = viewer.ui.detailsScrollTarget;
+  viewer.ui.detailsScrollTarget = 0;
   viewer.handleKey('\x1bOB', { sequence: '\x1bOB', name: 'down' });
-  assert.ok(viewer.ui.detailsScrollTarget >= before);
+  assert.ok(viewer.ui.detailsScrollTarget > 0, 'DECCKM down changes details target');
+  viewer.handleKey('\x1b[A', { sequence: '\x1b[A', name: 'up' });
+  assert.equal(viewer.ui.detailsScrollTarget, 0, 'CSI up reverses details target');
+  viewer.handleKey('\x1b[B', { sequence: '\x1b[B', name: 'down' });
+  assert.ok(viewer.ui.detailsScrollTarget > 0, 'CSI down changes details target');
   viewer.ui.settingsMenu = true;
   const index = viewer.ui.settingsIndex;
   viewer.handleKey('\x1bOC', { sequence: '\x1bOC', name: 'right' });
-  assert.notEqual(viewer.ui.settingsIndex, index);
+  assert.equal(viewer.ui.settingsIndex, (index + 1) % 3);
+  viewer.handleKey('\x1bOD', { sequence: '\x1bOD', name: 'left' });
+  assert.equal(viewer.ui.settingsIndex, index);
+  viewer.handleKey('right', { name: 'right' });
+  assert.equal(viewer.ui.settingsIndex, (index + 1) % 3, 'pressed.name fallback cycles settings');
   viewer.ui.settingsMenu = false;
+  viewer.ui.runIndex = 0;
+  viewer.ui.selectedRunId = 'run';
+  viewer.handleKey('\x1bOC', { sequence: '\x1bOC', name: 'right' });
+  assert.equal(viewer.ui.runIndex, 1);
+  assert.equal(viewer.ui.selectedRunId, 'run-2');
+  viewer.handleKey('\x1bOD', { sequence: '\x1bOD', name: 'left' });
+  assert.equal(viewer.ui.runIndex, 0);
+  viewer.handleKey('right', { name: 'right' });
+  assert.equal(viewer.ui.runIndex, 1, 'pressed.name fallback switches runs');
+  assert.equal(keyboardScrollTarget('\x1bOB', 'details', { maxScroll: 10 }).delta, 1);
+  assert.equal(keyboardScrollTarget('\x1bOA', 'details', { maxScroll: 10 }).delta, -1);
+  assert.equal(keyboardScrollTarget('\x1b[6~', 'details', { pageSize: 4 }).delta, 4);
   viewer.ui.help = true;
   viewer.ui.helpScroll = 3;
+  const beforeCloseWrites = writes;
   viewer.handleKey('s', { sequence: 's', name: 's' });
   assert.equal(viewer.ui.help, true, 's is not a Help close key');
   viewer.handleKey('\x1b', { sequence: '\x1b', name: 'escape' });
   assert.equal(viewer.ui.help, false, 'early Esc closes Help through helper');
+  assert.ok(writes > beforeCloseWrites, 'early Esc redraws through close helper');
+  viewer.ui.settingsMenu = true;
+  const settingsWrites = writes;
+  viewer.handleKey('s', { sequence: 's', name: 's' });
+  assert.equal(viewer.ui.settingsMenu, false, 'direct s closes Settings through helper');
+  assert.ok(writes > settingsWrites, 'settings close redraws');
+  viewer.ui.help = true;
+  viewer.draw();
+  const helpBackdrop = viewer.lastRender.hitboxes.helpPanel;
+  viewer.onMouseEvent({ button: 0, x: helpBackdrop.x - 1, y: helpBackdrop.y - 1, release: false });
+  assert.equal(viewer.ui.help, false, 'Help backdrop closes through helper');
+  viewer.ui.settingsMenu = true;
+  viewer.draw();
+  viewer.onMouseEvent({ button: 0, x: 1, y: viewer.lastRender.layout.details.y, release: false });
+  assert.equal(viewer.ui.settingsMenu, false, 'Settings backdrop closes through helper');
 });
 
 test('help scroll is immediate and has no write-only target', () => {
