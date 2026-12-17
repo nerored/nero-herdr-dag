@@ -8,9 +8,17 @@ import {
 } from './install-lib.mjs';
 
 const source = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const HELP = `Usage: dag-studio uninstall [--dry-run] [--agent-dir PATH|--agent-dir=PATH]
+
+Options:
+  --dry-run          report what would be removed without writing
+  --agent-dir PATH   OmO agent directory (default: configured agent dir)
+  --help             show this help
+`;
 
 async function main(argv) {
-  const { agentDir, dryRun, keepGenerations } = parseArgs(argv, { command: 'uninstall' });
+  const { agentDir, dryRun, help } = parseArgs(argv, { command: 'uninstall' });
+  if (help) { console.log(HELP); return; }
   const layout = await inspectLayout(agentDir);
   const { container, wrapper } = layout;
   const containerInode = layout.inodes.get(container);
@@ -33,7 +41,6 @@ async function main(argv) {
     agentDir,
     container: entries !== undefined ? container : undefined,
     extension: wrapperText !== undefined ? wrapper : undefined,
-    policy: `install keeps up to ${Math.max(1, keepGenerations)} generation(s)`,
     preserved: 'user config and state are left untouched',
   };
 

@@ -2,7 +2,7 @@
 // and the filesystem gates in one module means the destructive path and the
 // write path cannot drift apart: every guard that protects a write also
 // protects a removal.
-import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, open, readFile, readdir, realpath, rename, rmdir, rm } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
@@ -18,6 +18,7 @@ export function parseArgs(argv, { command = 'install', env = process.env, home =
   if (tokens[0] === command) tokens.shift();
   let rawAgentDir;
   let dryRun = false;
+  let help = false;
   let keepGenerations = DEFAULT_KEEP_GENERATIONS;
   const readKeep = value => {
     if (value === undefined || !/^\d+$/.test(value)) {
@@ -33,12 +34,15 @@ export function parseArgs(argv, { command = 'install', env = process.env, home =
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index];
     if (token === '--dry-run') { dryRun = true; continue; }
+    if (token === '--help' || token === '-h') { help = true; continue; }
     if (token === '--keep-generations') {
+      if (command !== 'install') throw new Error('--keep-generations is only valid for install');
       keepGenerations = readKeep(tokens[index + 1]);
       index++;
       continue;
     }
     if (token.startsWith('--keep-generations=')) {
+      if (command !== 'install') throw new Error('--keep-generations is only valid for install');
       keepGenerations = readKeep(token.slice('--keep-generations='.length));
       continue;
     }
@@ -60,7 +64,7 @@ export function parseArgs(argv, { command = 'install', env = process.env, home =
   const expanded = home !== homedir() && (cleaned === homedir() || cleaned.startsWith(`${homedir()}${sep}`))
     ? join(home, cleaned === homedir() ? '' : cleaned.slice(homedir().length + 1))
     : cleaned;
-  return { agentDir: resolve(expanded), dryRun, keepGenerations };
+  return { agentDir: resolve(expanded), dryRun, help, keepGenerations };
 }
 
 export function isWithin(root, target) {
@@ -167,6 +171,40 @@ export async function mkdirExclusive(path, label, mode = 0o700) {
     if (error.code === 'EEXIST') throw new Error(`Refusing to reuse existing ${label}: ${path}`);
     throw error;
   }
+}
+
+// Capture the inode of a directory reserved by mkdirExclusive so activation can
+// prove the placeholder it removes is still the one it created.
+export async function directoryInode(path, label = 'directory') {
+  const info = await lstat(path);
+  if (info.isSymbolicLink() || !info.isDirectory()) {
+    throw new Error(`Refusing to use ${label}: not a real directory at ${path}`);
+  }
+  return { dev: info.dev, ino: info.ino };
+}
+
+// Publish a staged generation into the empty placeholder reserved by
+// mkdirExclusive. Windows refuses rename onto an existing directory, so the
+// verified-empty placeholder is removed first and the rename then targets a
+// fresh path. A failed rename leaves no half-activated generation behind.
+export async function activateGeneration(staged, destination, expected, { renameFn = rename, onRelease } = {}) {
+  const info = await lstatOptional(destination);
+  if (info === undefined) {
+    throw new Error(`Refusing to activate: generation placeholder is missing: ${destination}`);
+  }
+  if (info.isSymbolicLink() || !info.isDirectory()) {
+    throw new Error(`Refusing to activate: generation placeholder is not a real directory: ${destination}`);
+  }
+  if (expected !== undefined && !sameInode(expected, info)) {
+    throw new Error(`Refusing to activate: generation placeholder changed: ${destination}`);
+  }
+  const entries = await readdir(destination);
+  if (entries.length !== 0) {
+    throw new Error(`Refusing to activate: generation placeholder is not empty: ${destination}`);
+  }
+  await rmdir(destination);
+  onRelease?.();
+  await renameFn(staged, destination);
 }
 
 export const generationNumbers = names => names

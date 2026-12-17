@@ -174,7 +174,7 @@ Usage:
 
 Options:
   --demo              run the built-in fake workflow
-  --scenario early|late  choose the demo start point
+  --scenario early|late|integration  choose the demo start point (default integration)
   --state PATH        watch a workflow snapshot file
   --once              render one frame and exit (default 120x40)
   --width N           frame width for --once (20..4096, default 120)

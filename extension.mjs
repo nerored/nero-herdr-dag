@@ -82,6 +82,8 @@ export default function extension(pi, { moduleUrl = import.meta.url } = {}) {
       streams?.retry();
       try {
         const promise = event.name === 'omo.dag.updated' ? controller?.receive(event.data) : controller?.receiveTasks(event.data);
+        // H08: controller.enqueue already routes job failures to notify; this
+        // catch only suppresses the caller-side unhandled rejection.
         void promise?.catch(() => {});
       } catch (error) {
         ctx.ui.notify(`DAG Studio: ${error.message}`, 'warning');

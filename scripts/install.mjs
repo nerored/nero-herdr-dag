@@ -6,12 +6,20 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { generationName, parseGeneration } from '../src/layout.mjs';
 import {
-  entry, generationNumbers, inspectLayout, lstatOptional, marker,
+  activateGeneration, directoryInode, entry, generationNumbers, inspectLayout, lstatOptional, marker,
   mkdirExclusive, optionalText, parseArgs, pruneGenerations, pruneStaleStages,
   writeFileNoFollow,
 } from './install-lib.mjs';
 
 const source = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const HELP = `Usage: dag-studio install [--dry-run] [--agent-dir PATH|--agent-dir=PATH] [--keep-generations N]
+
+Options:
+  --dry-run             report the install plan without writing
+  --agent-dir PATH      OmO agent directory (default: configured agent dir)
+  --keep-generations N  generations to keep (default 2)
+  --help                show this help
+`;
 
 // Every path this run created and has not finished with. A signal or a thrown
 // error must never leave a staged copy or a temp pointer behind.
@@ -43,7 +51,8 @@ async function ensureDirectory(path, label) {
 }
 
 async function main(argv) {
-  const { agentDir, dryRun, keepGenerations } = parseArgs(argv);
+  const { agentDir, dryRun, help, keepGenerations } = parseArgs(argv);
+  if (help) { console.log(HELP); return; }
   const layout = await inspectLayout(agentDir);
   const { container, pointer, wrapper } = layout;
 
@@ -114,6 +123,7 @@ async function main(argv) {
   const staged = `${container}.stage-${stamp}`;
   await mkdirExclusive(integration, 'integration generation');
   active.add(integration);
+  const reserved = await directoryInode(integration, 'integration generation');
   await mkdirExclusive(staged, 'staging directory');
   active.add(staged);
   const pointerTmp = `${pointer}.tmp-${stamp}`;
@@ -124,7 +134,9 @@ async function main(argv) {
     await cp(join(source, 'LICENSE'), join(staged, 'LICENSE'));
     await writeFileNoFollow(join(staged, '.installed-by'), marker, { agentDir, kind: 'staged marker' });
     await writeFileNoFollow(join(container, '.installed-by'), marker, { agentDir, kind: 'container marker' });
-    await rename(staged, integration);
+    await activateGeneration(staged, integration, reserved, {
+      onRelease: () => active.delete(integration),
+    });
     active.delete(staged);
     active.delete(integration);
 

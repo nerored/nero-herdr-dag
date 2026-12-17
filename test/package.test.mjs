@@ -116,9 +116,9 @@ function probeArgs(record) {
 test('dag-studio help lists the real demo scenarios and the default start', async () => {
   const result = runCli(['--help']);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /--scenario early\|late/);
+  assert.match(result.stdout, /--scenario early\|late\|integration/);
   assert.match(result.stdout, /32 seconds/);
-  assert.doesNotMatch(result.stdout, /--scenario integration/);
+  assert.match(result.stdout, /integration/);
 });
 
 test('dag-studio view rejects a missing or option-like --state value', async t => {

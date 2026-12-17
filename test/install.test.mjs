@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import {
-  cp, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile,
+  cp, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile,
 } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -12,7 +12,7 @@ import {
   generationName, generationPattern, installedGeneration, parseGeneration,
 } from '../src/layout.mjs';
 import {
-  mkdirExclusive, pruneGenerations, verifyManagedContainer, writeFileNoFollow,
+  activateGeneration, directoryInode, mkdirExclusive, pruneGenerations, verifyManagedContainer, writeFileNoFollow,
 } from '../scripts/install-lib.mjs';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
@@ -521,10 +521,12 @@ test('SIGINT during an install removes the staged copy it created', { timeout: 6
 
 // F-80: the user-facing CLI branches that the scripts alone never exercise.
 test('the CLI serves help, version, unknown commands, and view errors', { timeout: 30000 }, async t => {
-  const help = await runNode([cli]);
-  assert.equal(help.code, 0, help.stderr);
-  for (const usage of ['demo', 'view --state', 'install', 'uninstall', '--version']) {
-    assert.ok(help.stdout.includes(usage), `--help should document ${usage}`);
+  for (const args of [[], ['--help'], ['-h']]) {
+    const help = await runNode([cli, ...args]);
+    assert.equal(help.code, 0, help.stderr);
+    for (const usage of ['demo', 'view --state', 'install', 'uninstall', '--version', '--scenario early|late|integration', 'DAG_STUDIO_VIEWER', 'DAG_STUDIO_SCRIPTS']) {
+      assert.ok(help.stdout.includes(usage), `${args.join(' ') || 'no args'} help should document ${usage}`);
+    }
   }
 
   const version = await runNode([cli, '--version']);
@@ -539,6 +541,117 @@ test('the CLI serves help, version, unknown commands, and view errors', { timeou
   const missingState = await runNode([cli, 'view']);
   assert.notEqual(missingState.code, 0);
   assert.match(missingState.stderr, /view requires --state PATH/);
+});
+
+test('the CLI forwards --help to subcommands instead of intercepting it at the top level', { timeout: 30000 }, async t => {
+  for (const args of [['demo', '--help'], ['demo', '-h'], ['view', '--help'], ['view', '-h']]) {
+    const result = await runNode([cli, ...args]);
+    assert.equal(result.code, 0, `${args.join(' ')}: ${result.stderr}`);
+    assert.match(result.stdout, /herdr-dag-studio viewer/, args.join(' '));
+    assert.match(result.stdout, /--scenario early\|late\|integration/, args.join(' '));
+    assert.doesNotMatch(result.stdout, /Usage:\n  dag-studio demo/, args.join(' '));
+  }
+
+  const viewerHelp = await runNode([join(repo, 'src', 'viewer.mjs'), '--help']);
+  assert.equal(viewerHelp.code, 0, viewerHelp.stderr);
+  assert.match(viewerHelp.stdout, /--scenario early\|late\|integration/);
+
+  for (const command of ['install', 'uninstall']) {
+    for (const flag of ['--help', '-h']) {
+      const result = await runNode([cli, command, flag]);
+      assert.equal(result.code, 0, `${command} ${flag}: ${result.stderr}`);
+      assert.match(result.stdout, new RegExp(`Usage: dag-studio ${command}`));
+      assert.match(result.stdout, /--dry-run/);
+      assert.match(result.stdout, /--agent-dir/);
+      if (command === 'uninstall') assert.doesNotMatch(result.stdout, /--keep-generations/);
+    }
+  }
+});
+
+test('uninstall rejects --keep-generations and never reports an install retention policy', { timeout: 30000 }, async t => {
+  const base = await temporaryDir(t);
+  const agent = join(base, 'agent');
+  for (const args of [
+    ['--dry-run', '--agent-dir', agent, '--keep-generations', '2'],
+    ['--dry-run', `--agent-dir=${agent}`, '--keep-generations=2'],
+    ['--keep-generations', '2', '--agent-dir', agent],
+  ]) {
+    const result = await runScript('uninstall.mjs', args);
+    assert.notEqual(result.code, 0, args.join(' '));
+    assert.match(result.stderr, /--keep-generations is only valid for install/, args.join(' '));
+  }
+  const plan = await runScript('uninstall.mjs', ['--dry-run', '--agent-dir', agent]);
+  assert.equal(plan.code, 0, plan.stderr);
+  assert.equal(Object.hasOwn(JSON.parse(plan.stdout), 'policy'), false);
+});
+
+test('DAG_STUDIO_SCRIPTS loads scripts through a file URL even when the path needs encoding', { timeout: 30000 }, async t => {
+  const base = await temporaryDir(t);
+  const scriptsDir = join(base, 'seams #1');
+  await mkdir(scriptsDir, { recursive: true });
+  for (const command of ['install', 'uninstall']) {
+    const record = join(base, `${command}.json`);
+    await writeFile(join(scriptsDir, `${command}.mjs`), `import { writeFileSync } from 'node:fs';
+writeFileSync(process.env.DAG_STUDIO_SCRIPTS_PROBE, JSON.stringify(process.argv.slice(2)));
+`);
+    const result = await runNode([cli, command, '--dry-run', '--agent-dir', '/tmp/x'], {
+      env: { DAG_STUDIO_SCRIPTS: scriptsDir, DAG_STUDIO_SCRIPTS_PROBE: record },
+    });
+    assert.equal(result.code, 0, `${command}: ${result.stderr}`);
+    assert.deepEqual(JSON.parse(await readFile(record, 'utf8')), [command, '--dry-run', '--agent-dir', '/tmp/x']);
+  }
+});
+
+test('generation activation renames onto a fresh path and a failed rename leaves no half-activated generation', async t => {
+  const base = await temporaryDir(t);
+  const container = join(base, 'integration');
+  await mkdir(container, { recursive: true });
+
+  const destination = join(container, generationName(1));
+  await mkdirExclusive(destination, 'integration generation');
+  const reserved = await directoryInode(destination, 'integration generation');
+  const staged = join(base, 'integration.stage-ok');
+  await mkdir(staged, { recursive: true });
+  await writeFile(join(staged, 'extension.mjs'), 'export default 1;\n');
+  let renameTargetExisted;
+  await activateGeneration(staged, destination, reserved, {
+    renameFn: async (from, to) => {
+      renameTargetExisted = await exists(to);
+      await rename(from, to);
+    },
+  });
+  assert.equal(renameTargetExisted, false, 'rename must target a path that does not exist for Windows compatibility');
+  assert.equal(await readFile(join(destination, 'extension.mjs'), 'utf8'), 'export default 1;\n');
+  assert.equal(await exists(staged), false);
+
+  const destination2 = join(container, generationName(2));
+  await mkdirExclusive(destination2, 'integration generation');
+  const reserved2 = await directoryInode(destination2, 'integration generation');
+  const staged2 = join(base, 'integration.stage-fail');
+  await mkdir(staged2, { recursive: true });
+  await writeFile(join(staged2, 'extension.mjs'), 'partial');
+  let released = false;
+  await assert.rejects(
+    activateGeneration(staged2, destination2, reserved2, {
+      renameFn: async () => { const error = new Error('injected rename failure'); error.code = 'EACCES'; throw error; },
+      onRelease: () => { released = true; },
+    }),
+    /injected rename failure/,
+  );
+  assert.equal(released, true);
+  assert.equal(await exists(destination2), false, 'a failed activation must not leave a half-activated generation');
+  assert.equal(await readFile(join(staged2, 'extension.mjs'), 'utf8'), 'partial');
+  await rm(staged2, { recursive: true, force: true });
+
+  const destination3 = join(container, generationName(3));
+  await mkdirExclusive(destination3, 'integration generation');
+  const reserved3 = await directoryInode(destination3, 'integration generation');
+  await writeFile(join(destination3, 'foreign.txt'), 'keep');
+  await assert.rejects(
+    activateGeneration(staged, destination3, reserved3),
+    /placeholder is not empty/,
+  );
+  assert.equal(await readFile(join(destination3, 'foreign.txt'), 'utf8'), 'keep');
 });
 
 test('the CLI dispatches install and uninstall through the shared scripts', { timeout: 30000 }, async t => {
