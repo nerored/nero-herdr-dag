@@ -4,9 +4,10 @@ import { mkdtempSync, mkdirSync, rmSync, unlinkSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Canvas } from '../src/canvas.mjs';
+import { diagnosisCopyText, diagnosisFor, diagnosisPathsText } from '../src/diagnosis.mjs';
 import { t } from '../src/i18n.mjs';
 import { normalizeSnapshot } from '../src/model.mjs';
-import { MAX_RECORD_BYTES } from '../src/records.mjs';
+import { MAX_RECORD_BYTES, recordTargetFor } from '../src/records.mjs';
 import { meaningfulReply, recordForKey, recordForSelection, renderApp } from '../src/render.mjs';
 import {
   center, fitTail, padEnd, padStart, truncateMiddle, width as textWidth, wrap,
@@ -501,8 +502,8 @@ function recordSnapshot(root, {
 test('the diagnosis action hint follows the same record gates as the open action', () => {
   const primary = recordStore();
   try {
-    // An oversized task record passes safeFileWithin (diagnosis.openPath) but
-    // not the 4 MiB cap that recordForKey enforces.
+    // The 4 MiB gate belongs to records.mjs, so diagnosis and the open action
+    // both treat an oversized task record as unsafe.
     const oversized = recordSnapshot(primary, { oversizedTask: true });
     const oversizedUi = { ...baseUi, focus: 'tasks', selectedTaskId: 'st_n' };
     const oversizedFrame = render(oversized, oversizedUi);
@@ -511,6 +512,13 @@ test('the diagnosis action hint follows the same record gates as the open action
     const oversizedRecord = recordForSelection(oversized, oversizedUi);
     assert.equal(oversizedRecord.openPath, undefined);
     assert.deepEqual(recordForKey('o', oversizedRecord), { kind: 'unavailable', reason: 'no-safe-record' });
+    const oversizedDiagnosis = diagnosisFor({
+      snapshot: oversized,
+      run: oversized.runs[0],
+      task: oversized.tasks[0],
+      subject: 'task',
+    });
+    assert.equal(oversizedDiagnosis.openPath, undefined);
   } finally {
     rmSync(primary, { recursive: true, force: true });
   }
@@ -538,6 +546,21 @@ test('the diagnosis action hint follows the same record gates as the open action
     assert.deepEqual(recordForKey('o', secondaryRecord), {
       kind: 'open', path: join(secondaryRoot, 'tasks', 'st_n.json'),
     });
+    // Diagnosis copy, path, and open outputs share that per-source resolver,
+    // so they never fall back to the primary provenance root.
+    const task = secondary.tasks.find(candidate => candidate.id === 'st_n');
+    const secondaryDiagnosis = diagnosisFor({
+      snapshot: secondary, run: secondary.runs[0], task, subject: 'task',
+    });
+    const secondaryTaskPath = join(secondaryRoot, 'tasks', 'st_n.json');
+    assert.equal(
+      secondaryDiagnosis.records.find(entry => entry.key === 'task').root,
+      secondaryRoot,
+    );
+    assert.equal(secondaryDiagnosis.openPath, secondaryTaskPath);
+    assert.ok(diagnosisCopyText(secondaryDiagnosis).includes(`record: ${secondaryTaskPath}`));
+    assert.ok(diagnosisPathsText(secondaryDiagnosis).includes(`record: ${secondaryTaskPath}`));
+    assert.ok(!diagnosisPathsText(secondaryDiagnosis).includes(join(provenanceRoot, 'tasks', 'st_n.json')));
   } finally {
     rmSync(provenanceRoot, { recursive: true, force: true });
     rmSync(secondaryRoot, { recursive: true, force: true });
@@ -565,6 +588,26 @@ test('the diagnosis action hint follows the same record gates as the open action
     rmSync(anchor, { recursive: true, force: true });
     rmSync(hostRoot, { recursive: true, force: true });
   }
+});
+
+test('malformed or foreign record ids are rejected without throwing', () => {
+  const snapshot = { mode: 'live', provenance: { taskStateDir: '/tmp/dag-store' } };
+  for (const id of ['../../etc/passwd', 'a/b', '..', '.hidden', 'path\\x', '', 42, {}, Symbol('bad')]) {
+    const target = recordTargetFor(snapshot, {
+      task: { id, status: 'failed' },
+      run: { id, status: 'failed' },
+      subject: 'task',
+    });
+    assert.deepEqual(target.records, [], `rejects ${String(id)}`);
+    assert.equal(target.openPath, undefined, `no open path for ${String(id)}`);
+  }
+  const diagnosis = diagnosisFor({
+    snapshot,
+    task: { id: '../../etc/passwd', status: 'failed', error: 'boom' },
+    subject: 'task',
+  });
+  assert.equal(diagnosis.openPath, undefined);
+  assert.deepEqual(diagnosis.records, []);
 });
 
 test('a checkpoint fallback never claims to hold the full reply record', () => {

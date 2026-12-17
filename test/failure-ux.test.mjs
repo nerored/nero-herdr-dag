@@ -12,7 +12,7 @@ import {
   safeOpenRecordPath,
 } from '../src/clipboard.mjs';
 import { normalizeSnapshot } from '../src/model.mjs';
-import { diagnosisForSelection, renderApp } from '../src/render.mjs';
+import { diagnosisForSelection, recordForKey, renderApp } from '../src/render.mjs';
 import { width as textWidth } from '../src/text.mjs';
 import { baseUi as makeBaseUi, makeTaskStore, renderWith, themeFor } from './helpers.mjs';
 
@@ -259,7 +259,10 @@ test('copy payloads and key gating stay read-only and exclude retry actions', t 
   assert.match(paths, /artifact: .*ship\.txt/);
   assert.equal(diagnosisForKey('c', diagnosis).kind, 'copy-diagnosis');
   assert.equal(diagnosisForKey('p', diagnosis).kind, 'copy-paths');
-  assert.equal(diagnosisForKey('o', diagnosis).kind, 'open');
+  // The `o` action is resolved by records.mjs in production; diagnosis copy
+  // and path text stay on the same per-source record target.
+  assert.equal(diagnosisForKey('o', diagnosis), null);
+  assert.deepEqual(recordForKey('o', diagnosis), { kind: 'open', path: diagnosis.openPath });
   for (const key of ['r', 'R', 'Enter', 'enter', ' ', 'retry', 'x']) {
     assert.equal(diagnosisForKey(key, diagnosis), null, `${key} is not a diagnosis action`);
   }
@@ -291,7 +294,8 @@ test('safe open requires an existing JSON file inside the record store', t => {
   unlinkSync(join(root, 'dag', 'runs', 'dag_release_audit.json'));
   const stale = diagnosisFor({ snapshot, run: snapshot.runs[0], node, task, subject: 'node' });
   assert.equal(safeOpenRecordPath(stale), undefined);
-  assert.equal(diagnosisForKey('o', stale).kind, 'unavailable');
+  assert.deepEqual(recordForKey('o', stale), { kind: 'unavailable', reason: 'no-safe-record' });
+  assert.equal(diagnosisForKey('o', stale), null);
   assert.equal(diagnosisForKey('p', stale).kind, 'copy-paths');
 });
 
@@ -303,7 +307,8 @@ test('demo diagnoses are simulated and advertise no fake path action', () => {
   assert.equal(diagnosis.simulated, true);
   assert.equal(diagnosisPathsText(diagnosis), undefined);
   assert.equal(diagnosisForKey('p', diagnosis).kind, 'unavailable');
-  assert.equal(diagnosisForKey('o', diagnosis).kind, 'unavailable');
+  assert.equal(diagnosisForKey('o', diagnosis), null);
+  assert.deepEqual(recordForKey('o', diagnosis), { kind: 'unavailable', reason: 'no-safe-record' });
   const text = detailsText(render(snapshot, {}, { width: 54, height: 40 }));
   assert.match(text, /simulated FAILED/);
   assert.match(text, /p\/o unavailable/);
@@ -454,7 +459,7 @@ test('a rejected artifact keeps its reason and never becomes openable', t => {
   assert.match(text, /unsafe-path/);
 
   // The open action still resolves a raw task record, never the artifact.
-  const action = diagnosisForKey('o', diagnosis);
+  const action = recordForKey('o', diagnosis);
   assert.equal(action.kind, 'open');
   assert.match(action.path, /tasks\/st_fail\.json$/);
   // The safe-open gate is unchanged: non-JSON and escaping targets stay closed.

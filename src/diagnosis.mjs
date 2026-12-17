@@ -1,8 +1,8 @@
-import { basename, dirname, join, resolve, sep } from 'node:path';
-import { normalizeLanguage, statusLabel, t } from './i18n.mjs';
+import { basename, dirname, resolve, sep } from 'node:path';
+import { statusLabel, t } from './i18n.mjs';
 import { isBlockedState, modeFor, nodeActivity, UNSUCCESSFUL_STATES } from './model.mjs';
-import { recordEntry, relativeDisplay } from './records.mjs';
-import { absolutePath, safeFileWithin, safeOpenRecordPath } from './safe-path.mjs';
+import { recordEntry, recordTargetFor, relativeDisplay } from './records.mjs';
+import { absolutePath } from './safe-path.mjs';
 import { clean } from './text.mjs';
 import { defined } from './normalize.mjs';
 
@@ -12,7 +12,6 @@ export const DIAGNOSIS_STATES = new Set([...UNSUCCESSFUL_STATES, 'paused']);
 
 export const DIAGNOSIS_ACTIONS = Object.freeze(['c', 'p', 'o']);
 
-const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const SAFE_RELATIVE = /^(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/;
 
 function blockedUpstream(run, node) {
@@ -89,37 +88,24 @@ export function diagnosisFor({ snapshot, run, node, task, subject } = {}) {
   const state = kind === 'task' ? task?.status : node?.state;
   if (!entity || !DIAGNOSIS_STATES.has(state)) return null;
 
-  const mode = modeFor(snapshot);
-  const simulated = mode === 'demo';
+  // records.mjs owns record roots, containment, the size cap, and openability.
+  // Diagnosis only adds the snapshot document beside the resolved task and
+  // checkpoint records so copy/path/open outputs cannot drift.
+  const target = recordTargetFor(snapshot, { run, node, task, subject: kind, kind });
+  const mode = target?.mode ?? modeFor(snapshot);
+  const simulated = target?.simulated ?? (mode === 'demo');
   const taskEntity = kind === 'task' ? task : (node?.task ?? task);
   const taskStatus = taskEntity?.status;
   const nodeState = node?.state;
-  const taskId = taskEntity?.id ?? node?.taskId;
+  const taskId = target?.taskId ?? taskEntity?.id ?? node?.taskId;
   const root = simulated ? undefined : absolutePath(snapshot?.provenance?.taskStateDir);
   const reason = entity.error;
   const blockedBy = isBlockedState(state) ? blockedUpstream(run, node) : [];
 
-  const records = [];
-  if (root && taskId && SAFE_ID.test(taskId)) {
-    const absolute = join(root, 'tasks', `${taskId}.json`);
-    records.push(recordEntry('task', root, absolute));
-  }
-  if (root && run?.id && SAFE_ID.test(run.id)) {
-    const absolute = join(root, 'dag', 'runs', `${run.id}.json`);
-    records.push(recordEntry('checkpoint', root, absolute));
-  }
+  const records = [...(target?.records ?? [])];
   const statePath = simulated ? undefined : absolutePath(snapshot?.provenance?.statePath);
-  if (statePath) {
-    records.push(recordEntry('snapshot', dirname(statePath), statePath));
-  }
+  if (statePath) records.push(recordEntry('snapshot', dirname(statePath), statePath));
   const knownRecords = records.filter(Boolean);
-  // `o` is advertised only when a raw task/checkpoint record is readable. The
-  // derived path is still shown and copyable, but a stale path never becomes a
-  // fake open action.
-  const openRecord = knownRecords
-    .filter(record => record.key === 'task' || record.key === 'checkpoint')
-    .map(record => safeFileWithin(record.root, record.absolute))
-    .find(Boolean);
 
   const terminalAt = kind === 'task' ? taskEntity?.completedAt : node?.completedAt;
   const activity = lastActivity(node ?? taskEntity, taskEntity);
@@ -156,7 +142,7 @@ export function diagnosisFor({ snapshot, run, node, task, subject } = {}) {
     beforeStopMs,
     artifact: artifactEntry(root, node?.artifact),
     records: knownRecords,
-    openPath: openRecord,
+    openPath: target?.openPath,
     owner: 'OmO',
   });
 }
@@ -165,83 +151,6 @@ function recordRows(diagnosis) {
   return diagnosis.records.flatMap(record => [[record.key, record.absolute]]);
 }
 
-// Field labels for the copied evidence bundle. The panel and the bundle share
-// one vocabulary, so a non-English session cannot copy an English-only card.
-const COPY_MESSAGES = Object.freeze({
-  en: Object.freeze({
-    title: 'dag-studio diagnosis',
-    subject: 'subject',
-    task: 'task',
-    mode: 'mode',
-    status: 'status',
-    statusSource: 'status source',
-    mismatch: 'status mismatch: true (task record and checkpoint disagree)',
-    terminalTime: 'terminal time',
-    completedAt: 'completedAt',
-    lastActivity: 'last activity',
-    attempt: 'attempt',
-    checkpoint: 'checkpoint',
-    failedTurns: 'failed turns',
-    retries: 'retries',
-    reason: 'reason',
-    reasonSource: 'reason source',
-    reasonKind: 'reason kind',
-    artifact: 'artifact',
-    artifactStats: 'artifact stats',
-    record: 'record',
-    snapshot: 'snapshot',
-    owner: 'owner',
-    notRecorded: 'not recorded',
-    sizeNotRecorded: 'size not recorded',
-    tool: 'tool',
-    log: 'log',
-    activity: 'activity',
-    stream: 'stream',
-    derivedIncomingEdges: 'derived (incoming edges)',
-    unavailableActions: 'retry/resume/cancel unavailable in DAG Studio',
-    retriesSourceFallback: 'retries',
-    demo: 'demo',
-    bytes: 'bytes',
-  }),
-  zh: Object.freeze({
-    title: 'dag-studio 诊断',
-    subject: '对象',
-    task: '任务',
-    mode: '模式',
-    status: '状态',
-    statusSource: '状态来源',
-    mismatch: '状态不一致：true（任务记录与检查点不一致）',
-    terminalTime: '终止时间',
-    completedAt: 'completedAt',
-    lastActivity: '最后活动',
-    attempt: '尝试',
-    checkpoint: '检查点',
-    failedTurns: '失败轮次',
-    retries: '重试',
-    reason: '原因',
-    reasonSource: '原因来源',
-    reasonKind: '原因类型',
-    artifact: '产物',
-    artifactStats: '产物统计',
-    record: '记录',
-    snapshot: '快照',
-    owner: '归属',
-    notRecorded: '未记录',
-    sizeNotRecorded: '未记录大小',
-    tool: '工具',
-    log: '日志',
-    activity: '活动',
-    stream: '流式',
-    derivedIncomingEdges: '推导（入边）',
-    unavailableActions: 'DAG Studio 中不可重试/恢复/取消',
-    retriesSourceFallback: '重试来源',
-    demo: '演示',
-    bytes: '字节',
-  }),
-});
-
-const copyMessages = language => COPY_MESSAGES[normalizeLanguage(language)];
-
 function statusSourceToken(token, language) {
   if (token === 'task#status') return t(language, 'diagnosisTaskStatus');
   if (token === 'node#state') return t(language, 'diagnosisNodeState');
@@ -249,81 +158,82 @@ function statusSourceToken(token, language) {
   return token;
 }
 
-function recordLabel(key, messages) {
-  if (key === 'task') return messages.record;
-  if (key === 'checkpoint') return messages.checkpoint;
-  if (key === 'snapshot') return messages.snapshot;
+function recordLabel(key, language) {
+  if (key === 'task') return t(language, 'diagnosisCopyRecord');
+  if (key === 'checkpoint') return t(language, 'diagnosisCopyCheckpoint');
+  if (key === 'snapshot') return t(language, 'diagnosisCopySnapshot');
   return key;
 }
 
-function pathLine(messages, label, value) {
-  return `${label}: ${value ?? messages.notRecorded}`;
+function pathLine(language, label, value) {
+  return `${label}: ${value ?? t(language, 'diagnosisCopyNotRecorded')}`;
 }
 
-function statusText(diagnosis, language, messages) {
+function statusText(diagnosis, language) {
   const state = statusLabel(language, diagnosis.state).toUpperCase();
   if (diagnosis.simulated) {
-    return `${t(language, 'diagnosisSimulated')} ${state} (${messages.demo})`;
+    return `${t(language, 'diagnosisSimulated')} ${state} (${t(language, 'diagnosisCopyDemo')})`;
   }
   return diagnosis.statusSources
     .map(source => `${statusSourceToken(source.token, language)} ${statusLabel(language, source.state).toUpperCase()}`)
     .join('; ');
 }
 
-function reasonText(diagnosis, language, messages) {
+function reasonText(diagnosis, language) {
   if (diagnosis.reason) return diagnosis.reason;
   if (diagnosis.blockedBy.length) {
     return t(language, 'diagnosisBlockedBy', {
       nodes: diagnosis.blockedBy.map(upstream => `${upstream.label} (${upstream.state})`).join(', '),
     });
   }
-  return messages.notRecorded;
+  return t(language, 'diagnosisCopyNotRecorded');
 }
 
-function reasonSourceText(diagnosis, language, messages) {
+function reasonSourceText(diagnosis, language) {
   if (diagnosis.reason) return diagnosis.reasonSource ?? 'error';
-  if (diagnosis.blockedBy.length) return messages.derivedIncomingEdges;
-  return messages.notRecorded;
+  if (diagnosis.blockedBy.length) return t(language, 'diagnosisCopyDerivedIncomingEdges');
+  return t(language, 'diagnosisCopyNotRecorded');
 }
 
-function lastActivityText(diagnosis, messages) {
+function lastActivityText(diagnosis, language) {
   const activity = diagnosis.lastActivity;
-  if (!activity) return messages.notRecorded;
+  if (!activity) return t(language, 'diagnosisCopyNotRecorded');
   if (activity.kind === 'tool') {
     return Number.isFinite(activity.at)
-      ? `${messages.tool} ${activity.tool} @ ${new Date(activity.at).toISOString()} (${messages.stream})`
-      : `${messages.tool} ${activity.tool} (${messages.stream})`;
+      ? `${t(language, 'diagnosisCopyTool')} ${activity.tool} @ ${new Date(activity.at).toISOString()} (${t(language, 'diagnosisCopyStream')})`
+      : `${t(language, 'diagnosisCopyTool')} ${activity.tool} (${t(language, 'diagnosisCopyStream')})`;
   }
-  return `${activity.kind === 'log' ? messages.log : messages.activity} ${activity.text}`;
+  const prefix = t(language, activity.kind === 'log' ? 'diagnosisCopyLog' : 'diagnosisCopyActivity');
+  return `${prefix} ${activity.text}`;
 }
 
 // Plain-text bundle for `c`. LF-separated with no ANSI or control characters.
 // The optional language selects the same en/zh vocabulary as the panel.
 export function diagnosisCopyText(diagnosis, language = 'en') {
   if (!diagnosis) return undefined;
-  const messages = copyMessages(language);
   const artifact = diagnosis.artifact;
+  const notRecorded = t(language, 'diagnosisCopyNotRecorded');
   const lines = [
-    messages.title,
-    `${messages.subject}: ${diagnosis.kind} ${diagnosis.id ?? 'unknown'}${diagnosis.taskId && diagnosis.taskId !== diagnosis.id ? ` / ${messages.task} ${diagnosis.taskId}` : ''}`,
-    `${messages.mode}: ${diagnosis.mode}`,
-    `${messages.status}: ${statusLabel(language, diagnosis.state).toUpperCase()} (${statusText(diagnosis, language, messages)})`,
-    `${messages.statusSource}: ${diagnosis.statusSources.map(source => statusSourceToken(source.token, language)).join('; ') || messages.notRecorded}`,
-    ...(diagnosis.mismatch ? [messages.mismatch] : []),
-    `${messages.terminalTime}: ${diagnosis.terminalAt ?? messages.notRecorded}${diagnosis.terminalAt ? ` (${messages.completedAt})` : ''}`,
-    `${messages.lastActivity}: ${lastActivityText(diagnosis, messages)}`,
-    `${messages.attempt}: ${diagnosis.attempt ?? messages.notRecorded}`,
-    `${messages.failedTurns}: ${diagnosis.failedTurns ?? messages.notRecorded}`,
-    `${messages.retries}: ${diagnosis.retries ?? messages.notRecorded}${diagnosis.retries !== undefined ? ` (${diagnosis.retriesSource ?? messages.retriesSourceFallback})` : ''}`,
-    `${messages.reason}: ${reasonText(diagnosis, language, messages)}`,
-    `${messages.reasonSource}: ${reasonSourceText(diagnosis, language, messages)}`,
-    ...(diagnosis.reasonKind ? [`${messages.reasonKind}: ${diagnosis.reasonKind}`] : []),
+    t(language, 'diagnosisCopyTitle'),
+    `${t(language, 'diagnosisCopySubject')}: ${diagnosis.kind} ${diagnosis.id ?? 'unknown'}${diagnosis.taskId && diagnosis.taskId !== diagnosis.id ? ` / ${t(language, 'diagnosisCopyTask')} ${diagnosis.taskId}` : ''}`,
+    `${t(language, 'diagnosisCopyMode')}: ${diagnosis.mode}`,
+    `${t(language, 'diagnosisCopyStatus')}: ${statusLabel(language, diagnosis.state).toUpperCase()} (${statusText(diagnosis, language)})`,
+    `${t(language, 'diagnosisCopyStatusSource')}: ${diagnosis.statusSources.map(source => statusSourceToken(source.token, language)).join('; ') || notRecorded}`,
+    ...(diagnosis.mismatch ? [t(language, 'diagnosisCopyMismatch')] : []),
+    `${t(language, 'diagnosisCopyTerminalTime')}: ${diagnosis.terminalAt ?? notRecorded}${diagnosis.terminalAt ? ` (${t(language, 'diagnosisTimeSource')})` : ''}`,
+    `${t(language, 'diagnosisCopyLastActivity')}: ${lastActivityText(diagnosis, language)}`,
+    `${t(language, 'diagnosisCopyAttempt')}: ${diagnosis.attempt ?? notRecorded}`,
+    `${t(language, 'diagnosisCopyFailedTurns')}: ${diagnosis.failedTurns ?? notRecorded}`,
+    `${t(language, 'diagnosisCopyRetries')}: ${diagnosis.retries ?? notRecorded}${diagnosis.retries !== undefined ? ` (${diagnosis.retriesSource ?? t(language, 'diagnosisCopyRetriesSourceFallback')})` : ''}`,
+    `${t(language, 'diagnosisCopyReason')}: ${reasonText(diagnosis, language)}`,
+    `${t(language, 'diagnosisCopyReasonSource')}: ${reasonSourceText(diagnosis, language)}`,
+    ...(diagnosis.reasonKind ? [`${t(language, 'diagnosisCopyReasonKind')}: ${diagnosis.reasonKind}`] : []),
     ...(artifact?.absolute
-      ? [`${messages.artifact}: ${artifact.absolute} (${artifact.bytes ?? messages.sizeNotRecorded} ${messages.bytes}${artifact.sha256 ? `, sha256 ${artifact.sha256}` : ''})`]
-      : [`${messages.artifact}: ${messages.notRecorded}${artifact?.rejected ? ` (${artifact.rejected})` : ''}`]),
-    ...(artifact?.statsAbsolute ? [`${messages.artifactStats}: ${artifact.statsAbsolute}`] : []),
-    ...recordRows(diagnosis).map(([key, absolute]) => pathLine(messages, recordLabel(key, messages), absolute)),
-    `${messages.owner}: ${diagnosis.owner} (${messages.unavailableActions})`,
+      ? [`${t(language, 'diagnosisCopyArtifact')}: ${artifact.absolute} (${artifact.bytes ?? t(language, 'diagnosisCopySizeNotRecorded')} ${t(language, 'diagnosisCopyBytes')}${artifact.sha256 ? `, sha256 ${artifact.sha256}` : ''})`]
+      : [`${t(language, 'diagnosisCopyArtifact')}: ${notRecorded}${artifact?.rejected ? ` (${artifact.rejected})` : ''}`]),
+    ...(artifact?.statsAbsolute ? [`${t(language, 'diagnosisCopyArtifactStats')}: ${artifact.statsAbsolute}`] : []),
+    ...recordRows(diagnosis).map(([key, absolute]) => pathLine(language, recordLabel(key, language), absolute)),
+    `${t(language, 'diagnosisCopyOwner')}: ${diagnosis.owner} (${t(language, 'diagnosisCopyUnavailableActions')})`,
   ];
   return lines.map(line => clean(line).replace(/\s+$/, '')).join('\n');
 }
@@ -332,27 +242,24 @@ export function diagnosisCopyText(diagnosis, language = 'en') {
 // store or snapshot root; a cached or demo subject therefore copies nothing.
 export function diagnosisPathsText(diagnosis, language = 'en') {
   if (!diagnosis) return undefined;
-  const messages = copyMessages(language);
-  const rows = recordRows(diagnosis).map(([key, absolute]) => [recordLabel(key, messages), absolute]);
-  if (diagnosis.artifact?.absolute) rows.push([messages.artifact, diagnosis.artifact.absolute]);
-  if (diagnosis.artifact?.statsAbsolute) rows.push([messages.artifactStats, diagnosis.artifact.statsAbsolute]);
+  const rows = recordRows(diagnosis).map(([key, absolute]) => [recordLabel(key, language), absolute]);
+  if (diagnosis.artifact?.absolute) rows.push([t(language, 'diagnosisCopyArtifact'), diagnosis.artifact.absolute]);
+  if (diagnosis.artifact?.statsAbsolute) {
+    rows.push([t(language, 'diagnosisCopyArtifactStats'), diagnosis.artifact.statsAbsolute]);
+  }
   if (!rows.length) return undefined;
-  return rows.map(([label, absolute]) => pathLine(messages, label, absolute)).join('\n');
+  return rows.map(([label, absolute]) => pathLine(language, label, absolute)).join('\n');
 }
 
 // The key map is deliberately action-only. There is no retry, resume, unblock,
 // or cancel entry, and r/R/Enter are left to their existing non-diagnosis roles.
-export function diagnosisForKey(key, diagnosis, fs, language = 'en') {
-  if (!diagnosis || !DIAGNOSIS_ACTIONS.includes(key)) return null;
+// The `o` action is resolved in production by recordForKey in records.mjs; this
+// compatibility entry stays c/p only so the two modules cannot drift.
+export function diagnosisForKey(key, diagnosis, _fs, language = 'en') {
+  if (!diagnosis || (key !== 'c' && key !== 'p')) return null;
   if (key === 'c') {
     return { kind: 'copy-diagnosis', text: diagnosisCopyText(diagnosis, language) };
   }
-  if (key === 'p') {
-    const text = diagnosisPathsText(diagnosis, language);
-    return text ? { kind: 'copy-paths', text } : { kind: 'unavailable', reason: 'no-paths' };
-  }
-  const path = safeOpenRecordPath(diagnosis, fs);
-  return path
-    ? { kind: 'open', path }
-    : { kind: 'unavailable', reason: 'no-safe-record' };
+  const text = diagnosisPathsText(diagnosis, language);
+  return text ? { kind: 'copy-paths', text } : { kind: 'unavailable', reason: 'no-paths' };
 }

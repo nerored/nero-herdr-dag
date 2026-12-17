@@ -9,7 +9,8 @@ export {
   DIAGNOSIS_ACTIONS, DIAGNOSIS_STATES, diagnosisCopyText, diagnosisFor, diagnosisForKey,
   diagnosisPathsText,
 } from './diagnosis.mjs';
-export { safeFileWithin, safeOpenRecordPath } from './safe-path.mjs';
+export { safeFileWithin } from './safe-path.mjs';
+export { safeOpenRecordPath } from './records.mjs';
 
 const SAFE_PAGER_TOKEN = /^[A-Za-z0-9_@%+=:,./-]+$/;
 const SAFE_PAGER_FLAG = /^--?[A-Za-z0-9][A-Za-z0-9-]*$/;

@@ -118,9 +118,9 @@ function diagnosisSourceParts(diagnosis, language, palette) {
   return parts;
 }
 
-// The record rows come from the same per-source resolver as the `o` action, so
-// a task in a secondary store names its real root instead of the provenance
-// root that diagnosisFor would have assumed.
+// Diagnosis and selection both build their records through records.mjs
+// (recordTargetFor), so the painted rows, copy/path bundles, and `o` action
+// name the same per-source root.
 function diagnosisRecordText(diagnosis, language, record) {
   const entries = record?.records ?? diagnosis.records;
   const paths = entries

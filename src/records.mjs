@@ -36,8 +36,9 @@ export function recordEntry(key, root, absolute) {
 
 // Apply the containment gate first, then the 4 MiB cap on the resolved target.
 // Both the open action and the diagnosis card use this one policy.
-export function safeRecordPath(root, candidate, { stat = statSync } = {}) {
-  const safe = safeFileWithin(root, candidate);
+export function safeRecordPath(root, candidate, options = {}) {
+  const stat = options.stat ?? statSync;
+  const safe = safeFileWithin(root, candidate, options);
   if (!safe) return undefined;
   try {
     return stat(safe).size > MAX_RECORD_BYTES ? undefined : safe;
@@ -72,13 +73,19 @@ function sourceStoreRoot(sourceId, roots, fallback) {
 // `o` action uses: per-source root, 4 MiB cap, regular JSON file. Keeping the
 // winning key lets a caller tell the task record (which carries the full
 // final_response) from the checkpoint fallback.
-export function resolveRecordPath(records) {
+export function resolveRecordPath(records, options) {
   for (const entry of records ?? []) {
     if (entry.key !== 'task' && entry.key !== 'checkpoint') continue;
-    const path = safeRecordPath(entry.root, entry.absolute);
+    const path = safeRecordPath(entry.root, entry.absolute, options);
     if (path) return { key: entry.key, path };
   }
   return undefined;
+}
+
+// Compatibility helper for embedders that still hand a diagnosis object to the
+// open-path gate. The policy itself lives only in this module.
+export function safeOpenRecordPath(record, options) {
+  return resolveRecordPath(record?.records, options)?.path;
 }
 
 export function recordTargetFor(snapshot, { run, node, task, subject, kind } = {}) {
@@ -94,7 +101,7 @@ export function recordTargetFor(snapshot, { run, node, task, subject, kind } = {
   const taskRoot = sourceStoreRoot(taskEntity?.source, roots, fallbackRoot);
   const runRoot = sourceStoreRoot(run?.source, roots, fallbackRoot);
   const records = [];
-  if (taskRoot && taskId && SAFE_RECORD_ID.test(taskId)) {
+  if (taskRoot && typeof taskId === 'string' && SAFE_RECORD_ID.test(taskId)) {
     records.push({
       key: 'task',
       root: taskRoot,
@@ -102,7 +109,7 @@ export function recordTargetFor(snapshot, { run, node, task, subject, kind } = {
       display: `tasks/${taskId}.json`,
     });
   }
-  if (runRoot && run?.id && SAFE_RECORD_ID.test(run.id)) {
+  if (runRoot && typeof run?.id === 'string' && SAFE_RECORD_ID.test(run.id)) {
     records.push({
       key: 'checkpoint',
       root: runRoot,
@@ -127,9 +134,9 @@ export function recordTargetFor(snapshot, { run, node, task, subject, kind } = {
 
 // Revalidate on every call so a record removed after the frame was drawn cannot
 // become a stale open.
-export function recordForKey(key, record) {
+export function recordForKey(key, record, options) {
   if (key !== 'o' || !record) return null;
-  const open = resolveRecordPath(record.records);
+  const open = resolveRecordPath(record.records, options);
   return open
     ? { kind: 'open', path: open.path }
     : { kind: 'unavailable', reason: 'no-safe-record' };

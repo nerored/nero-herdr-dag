@@ -36,15 +36,3 @@ export function safeFileWithin(root, candidate, { exists = existsSync, realpath 
   if (!inside || head === '..' || isAbsolute(inside)) return undefined;
   return real;
 }
-
-// Revalidate a diagnosis record on the action, not just when the frame was
-// painted: a record removed or replaced after the card was drawn must not open.
-export function safeOpenRecordPath(diagnosis, fs) {
-  if (!diagnosis) return undefined;
-  for (const record of diagnosis.records) {
-    if (record.key !== 'task' && record.key !== 'checkpoint') continue;
-    const safe = safeFileWithin(record.root, record.absolute, fs);
-    if (safe) return safe;
-  }
-  return undefined;
-}
