@@ -387,6 +387,22 @@ test('render panels and graph cells depend on neutral formatting leaves', () => 
   assert.match(chrome, /Only the\n\/\/ run\/node\/task path segments own hitboxes/);
 });
 
+test('graph viewport, hitbox owner, and section metadata have one owner each', () => {
+  const render = sources.get('src/render.mjs');
+  assert.doesNotMatch(render, /graphScene|paintStationCell|buildGraphOverlay|badgeShown|taskScroll|fixedSectionRows/);
+  const agent = sources.get('src/render-agent.mjs');
+  assert.doesNotMatch(agent, /function scrollGeometry|hitboxes\./);
+  assert.match(agent, /scrollbarGeometry/);
+  const duty = sources.get('src/render-duty.mjs');
+  assert.doesNotMatch(duty, /hitboxMap|hitboxes\?\./);
+  const view = sources.get('src/render-view.mjs');
+  assert.doesNotMatch(view, /fixedSectionRows|subjectResolutionCache|AGENT_INVESTIGATION_MIN_WIDTH/);
+  assert.match(view, /export function renderGraphViewport/);
+  assert.match(sources.get('src/derived-cache.mjs'), /const subjectResolutionCache/);
+  assert.match(sources.get('src/view-state.mjs'), /export const INVESTIGATION_MIN_WIDTH = 112/);
+  assert.match(sources.get('src/render.mjs'), /function graphPanel[\s\S]*renderGraphViewport/);
+});
+
 test('failure and diagnosis state vocabulary has one owner', () => {
   const model = sources.get('src/model.mjs');
   const diagnosis = sources.get('src/diagnosis.mjs');

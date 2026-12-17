@@ -406,7 +406,7 @@ src/graph.mjs             任务卡与循环安全工作站网格布局、定向
 src/i18n.mjs              英文/中文文案表（图层、Agent 座舱、任务列表、帮助、footer）与插值
 src/render.mjs            组装当前图层（Agent 座舱或 DAG 侧栏/图谱/详情）、共享 chrome 与详情，导出 renderApp
 src/render-agent.mjs      宽屏 RUNS 轨道/AGENTS 工作站画布/AGENT TASKS 检查器与窄屏 RUNS/AGENTS/任务列表堆叠
-src/render-view.mjs       纯视图辅助：图层与响应式布局几何（含 Agent 座舱/名册/历史/任务行）、列表/指针命中、新鲜度标签、选择与记录解析、导航再导出
+src/render-view.mjs       纯视图辅助：图层与响应式布局几何（含 Agent 座舱/名册/历史/任务行）、共享图谱视口编排、列表/指针命中、新鲜度标签、选择与记录解析、导航再导出（主体解析缓存/计数归 derived-cache）
 src/render-panels.mjs     共享进度块与空状态/来源健康/来源面板
 src/render-chrome.mjs     header 品牌/面包屑/状态与随图层/焦点变化的 footer 图例/提示/设置入口
 src/render-duty.mjs       窄屏 DAG RUNS/CELLS/DUTY 界面（含可选孤立 TASKS）与窄屏 Agent/tiny Agent/DAG 窄屏 duty 共用的紧凑 duty 正文（展开布局改用共享详情绘制）
@@ -425,7 +425,7 @@ src/view-state.mjs        .view.json sidecar 加载/保存（折叠、可选 vie
 src/commands.mjs          18 个本地化命令面板条目（含 view-task/view-agent 图层切换）、标签与查询过滤
 src/cockpit.mjs           图谱过滤、过滤计数、聚焦子图与节点步进、失败/阻塞分类
 src/bounded-cache.mjs     有界 LRU 缓存与去重集合，达到上限时淘汰最久未用项
-src/derived-cache.mjs     按快照/run/task 身份记忆化逐帧派生（navTasks、linked ids、runStats、progress counts、runSummary）
+src/derived-cache.mjs     按快照/run/task 身份记忆化逐帧派生（navTasks、linked ids、runStats、progress counts、runSummary、主体解析缓存与计数）
 src/viewer.mjs            选项/依赖接线、draw/main（含图层焦点与滚动）、公共 API 与 CLI
 src/viewer-source.mjs     状态文件有界读取、监听安装与退避重试
 src/viewer-runtime.mjs    终端初始化/恢复、帧节奏与定时器、pager、关闭顺序

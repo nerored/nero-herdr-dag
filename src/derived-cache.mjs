@@ -12,6 +12,7 @@
 // - runStats per run
 // - progressCounts per (snapshot, task, run)
 // - runSummary per (run, clock)
+// - selection resolution (record + diagnosis) per (snapshot, subject key)
 //
 // runSummary is clock-sensitive (a running node's window ends at the supplied
 // instant), so its cache is keyed by the clock as well and keeps a small ring
@@ -30,6 +31,8 @@
 // runs <= SNAPSHOT_LIMITS.runs). No frame path looks up a freshly synthesized
 // key object, so the inner maps are bounded by snapshot cardinality and die
 // with the WeakMap key. runSummary keeps its own four-clock ring.
+
+import { BoundedCache } from './bounded-cache.mjs';
 
 const EMPTY_LIST = Object.freeze([]);
 const RUN_SUMMARY_CLOCKS = 4;
@@ -199,4 +202,56 @@ export function memoRunSummary(run, clock, compute) {
   entries.push({ clock, summary });
   if (entries.length > RUN_SUMMARY_CLOCKS) entries.shift();
   return summary;
+}
+
+// Diagnosis and record resolution stat/realpath the store. The 60 fps loop
+// repaints the same snapshot many times between accepted reads, so cache one
+// resolution per snapshot object and details subject. An accepted read replaces
+// the snapshot; mutating it in place is not supported.
+//
+// Cap: SUBJECT_RESOLUTION_LIMIT resolved subjects per snapshot. A frame paints
+// one details subject, so more than a handful only happens when the operator
+// cycles selection quickly; the LRU then drops the least recently painted
+// subject rather than retaining every key a snapshot ever saw. The WeakMap key
+// is the snapshot itself, so an accepted read releases the whole inner cache
+// with the old snapshot.
+export const SUBJECT_RESOLUTION_LIMIT = 8;
+const subjectResolutionCache = new WeakMap();
+const subjectResolutionCounters = {
+  snapshots: 0,
+  hits: 0,
+  misses: 0,
+  evictions: 0,
+  maxEntries: 0,
+};
+
+export function subjectResolutionStats() {
+  return { limit: SUBJECT_RESOLUTION_LIMIT, ...subjectResolutionCounters };
+}
+
+export function memoSubjectResolution(snapshot, key, resolve) {
+  if (!cacheable(snapshot)) return resolve();
+  let entry = subjectResolutionCache.get(snapshot);
+  if (!entry) {
+    entry = {
+      cache: new BoundedCache(SUBJECT_RESOLUTION_LIMIT, { name: 'subject-resolution' }),
+      evictionsSeen: 0,
+    };
+    subjectResolutionCache.set(snapshot, entry);
+    subjectResolutionCounters.snapshots++;
+  }
+  const cached = entry.cache.get(key);
+  if (cached !== undefined) {
+    subjectResolutionCounters.hits++;
+    return cached;
+  }
+  subjectResolutionCounters.misses++;
+  const resolved = resolve();
+  entry.cache.set(key, resolved);
+  subjectResolutionCounters.evictions += entry.cache.evictions - entry.evictionsSeen;
+  entry.evictionsSeen = entry.cache.evictions;
+  if (entry.cache.size > subjectResolutionCounters.maxEntries) {
+    subjectResolutionCounters.maxEntries = entry.cache.size;
+  }
+  return resolved;
 }

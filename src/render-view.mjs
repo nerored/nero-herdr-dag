@@ -1,28 +1,36 @@
-// Pure view helpers shared by the renderer and its painters. This module is a
-// leaf: it owns layout/view geometry, freshness and display labels, selection
-// and record resolution, and the navigation re-exports. It must never import
-// render.mjs or any render-* painter, and it owns no state, input, or terminal.
-import { BoundedCache } from './bounded-cache.mjs';
+// Pure view helpers shared by the renderer and its painters. This module owns
+// layout/view geometry, freshness and display labels, selection and record
+// resolution, and the navigation re-exports. It must never import render.mjs or
+// any render-* painter, and it holds no mutable module state, input, or
+// terminal: subject-resolution memoization and counters live in derived-cache.
+import { criticalNodeIds, filterCounts, focusSubgraph, nodeMatchesFilter } from './cockpit.mjs';
 import { DEFAULT_STALE_AFTER_MS } from './config.mjs';
-import { memoNavTasks, memoProgressCounts } from './derived-cache.mjs';
+import { memoNavTasks, memoProgressCounts, memoSubjectResolution } from './derived-cache.mjs';
+export { SUBJECT_RESOLUTION_LIMIT, subjectResolutionStats } from './derived-cache.mjs';
 import { diagnosisFor } from './diagnosis.mjs';
-import { t } from './i18n.mjs';
+import { drawScrollbar, graphCanvasFor, rich } from './frame-primitives.mjs';
+import { computeLayout, drawGraph, graphLayoutMatches } from './graph.mjs';
 import {
-  entityState, isVirtualRun, linkedTaskIdsForRun, modeFor, navTasks as pureNavTasks, nodeForTask,
-  orphanNavTasks, percentFor, isUnsuccessfulState, PROVENANCE_KINDS, runStats, TERMINAL,
+  buildGraphOverlay, fullStationRoster, graphScene, stationMemberMatchesFilter, stationTaskRows,
+} from './graph-scene.mjs';
+import { statusLabel, t } from './i18n.mjs';
+import {
+  entityState, incoming, isVirtualRun, linkedTaskIdsForRun, modeFor, navTasks as pureNavTasks, nodeForTask,
+  nodeMap, orphanNavTasks, outgoing, percentFor, isUnsuccessfulState, PROVENANCE_KINDS, runStats,
+  TERMINAL, UNASSIGNED_KEY,
 } from './model.mjs';
 import { recordTargetFor } from './records.mjs';
+import { runWarningCount } from './render-summary.mjs';
+import { runSummary } from './run-summary.mjs';
 import { scrollbarGeometry } from './scroll.mjs';
 import { pulse } from './theme.mjs';
-import { clamp, clean, compactAge, width as textWidth } from './text.mjs';
+import { clamp, clean, compactAge } from './text.mjs';
 export { compactAge } from './text.mjs';
-import { structuralFor } from './view-state.mjs';
+import { INVESTIGATION_MIN_WIDTH, structuralFor } from './view-state.mjs';
 export { entityState };
 
 export const HEADER_H = 3;
 export const FOOTER_H = 2;
-
-const AGENT_INVESTIGATION_MIN_WIDTH = 112;
 
 const agentRect = (x, y, w, h) => ({ x, y, w: Math.max(0, w), h: Math.max(0, h) });
 
@@ -33,8 +41,8 @@ export function agentDashboardLayout(width, height, { sidebar = true, expanded =
   const footer = agentRect(0, H - 2, W, 2);
   const body = agentRect(0, 3, W, H - 5);
   const base = { header, footer, body, sidebar: null, graph: null, runs: null, agents: null, taskList: null, details: body, layer: 'agent', tiny: false };
-  if (expanded) return { ...base, details: body, layout: 'expanded', mode: W >= AGENT_INVESTIGATION_MIN_WIDTH ? 'columns' : 'single' };
-  if (W >= AGENT_INVESTIGATION_MIN_WIDTH) {
+  if (expanded) return { ...base, details: body, layout: 'expanded', mode: W >= INVESTIGATION_MIN_WIDTH ? 'columns' : 'single' };
+  if (W >= INVESTIGATION_MIN_WIDTH) {
     const leftW = Math.min(28, Math.max(20, Math.round(W * 0.18)));
     const inspectorW = Math.min(50, Math.max(38, Math.round(W * 0.34)));
     const ix = W - inspectorW;
@@ -67,6 +75,116 @@ export function agentDashboardLayout(width, height, { sidebar = true, expanded =
   const taskList = agentRect(0, agents.y + agents.h, body.w, tasksH);
   const details = agentRect(0, taskList.y + taskList.h, body.w, detailsH);
   return { ...base, runs, agents, taskList, details, layout: 'duty', mode: 'single' };
+}
+
+// Wide and narrow Agent views share these pure identity/selection/row helpers.
+// Each painter keeps its layout-specific rows and intentional field choices.
+export function agentStationName(station, language) {
+  const unassigned = t(language, 'graphUnassignedAgent');
+  return station?.key === UNASSIGNED_KEY
+    ? `? ${unassigned}`
+    : `@${station?.agent ?? unassigned}`;
+}
+
+export function selectedAgentStationKey(stations, ui = {}) {
+  if (ui.runOverview) return undefined;
+  const matches = ui.selectedNodeId != null
+    ? station => station.members.some(member => member.nodeId === ui.selectedNodeId)
+    : station => station.members.some(member => member.taskId === ui.selectedTaskId);
+  return stations.find(matches)?.key;
+}
+
+export function agentStationPrimary(station) {
+  const primary = station.primaryNode?.node ?? station.primaryNode?.task
+    ?? station.members[0]?.node ?? station.members[0]?.task;
+  const subject = (primary?.task ?? primary?.description)
+    ? primary
+    : station.members.find(member => member.task)?.task;
+  const percentEntity = primary?.node ? primary.node : (subject ?? primary);
+  return { primary, subject, percentEntity };
+}
+
+export function agentRosterState(run, ui = {}) {
+  const roster = fullStationRoster(run);
+  const stations = roster.stations;
+  const selectedKey = selectedAgentStationKey(stations, ui);
+  return { roster, stations, selectedKey };
+}
+
+export function agentTaskPanelState(run, ui = {}, { criticalIds = new Set(), language = 'en' } = {}) {
+  const roster = fullStationRoster(run);
+  const selectedKey = selectedAgentStationKey(roster.stations, ui);
+  const selectedStation = selectedKey
+    ? roster.stations.find(station => station.key === selectedKey)
+    : undefined;
+  const filter = ui.graphFilter ?? 'all';
+  const rows = selectedKey
+    ? stationTaskRows(run, selectedKey, {
+      selectedNodeId: ui.selectedNodeId, selectedTaskId: ui.selectedTaskId,
+      graphFilter: filter, criticalIds,
+    })
+    : [];
+  const title = selectedStation
+    ? `${t(language, 'agentTasksTitle')} · ${agentStationName(selectedStation, language)}`
+    : t(language, 'agentTasksTitle');
+  return { roster, selectedKey, selectedStation, filter, rows, title };
+}
+
+export function agentTaskRowView(row, { snapshot, run, language = 'en' } = {}) {
+  const entity = row.node ?? row.task ?? {};
+  const info = row.node ?? row.task;
+  const state = entityState(entity, 'unknown');
+  const counts = progressCounts(snapshot, row.task, run);
+  const progress = percentInfo(info, language, counts);
+  const percent = progress.known ? progress.label : '—';
+  const label = row.task?.description ?? row.node?.label ?? row.node?.id ?? row.taskId ?? '—';
+  return {
+    entity, info, state, counts, progress, percent, label,
+    selected: Boolean(row.selected),
+  };
+}
+
+export function agentRunRowView(run, { language = 'en' } = {}) {
+  const stats = runStats(run);
+  const virtual = isVirtualRun(run);
+  const state = run?.status ?? 'unknown';
+  const percent = stats.percentKnown
+    ? `${stats.percent}%`
+    : t(language, 'runningCount', { count: stats.counts?.running ?? 0 });
+  return {
+    id: run?.id,
+    state,
+    virtual,
+    stats,
+    name: displayRunName(run, language),
+    percent,
+    percentKnown: stats.percentKnown,
+    percentValue: stats.percent,
+    done: stats.done,
+    total: stats.total,
+    badge: virtual ? t(language, 'virtualRunBadge') : '',
+  };
+}
+
+export function agentRosterRowView(station, {
+  snapshot, run, language = 'en', filter = 'all', criticalIds = new Set(),
+} = {}) {
+  const { primary, subject, percentEntity } = agentStationPrimary(station);
+  const percent = percentInfo(percentEntity, language, progressCounts(snapshot, subject, run));
+  const state = station?.aggregateState ?? 'unknown';
+  const matched = filter === 'all'
+    || station.members.some(member => stationMemberMatchesFilter(member, filter, criticalIds));
+  const countLabel = t(language, station.members.length === 1 ? 'graphStationTaskCount' : 'graphStationTasksCount', {
+    count: station.members.length,
+  });
+  const taskLabel = primary?.label ?? primary?.description ?? subject?.description ?? t(language, 'notLinked');
+  return {
+    state, primary, subject, percentEntity, percent,
+    percentText: percent.known ? percent.label : '—',
+    matched, countLabel, taskLabel,
+    name: agentStationName(station, language),
+    statusText: statusLabel(language, state),
+  };
 }
 
 export function agentHistoryLayout(rect, snapshot, ui = {}) {
@@ -379,27 +497,261 @@ export function bindGraphLayout(layout, run, { perspective = 'task', scene, over
   return rebound ? { ...layout, boxes } : layout;
 }
 
-// THINKING and ACTIVITY are atomic fixed blocks: a heading plus exactly five
-// body rows, or nothing. Their headings are located in the measured body so a
-// scroll window never exposes a heading with a clipped body.
-export function fixedSectionRows(body, language) {
-  const labels = [t(language, 'thinking'), t(language, 'activity')]
-    .map(label => label.toUpperCase());
-  const rows = [];
-  for (let row = 2; row < body.height; row++) {
-    for (const label of labels) {
-      const span = textWidth(label);
-      let text = '';
-      for (let column = 2; column < 2 + span; column++) {
-        text += body.cells[row][column]?.ch ?? '';
-      }
-      if (text === label) {
-        rows.push(row);
-        break;
-      }
+// Shared graph filter/scene/overlay context for the DAG and Agent viewports.
+// One owner computes the summary, critical ids, filtered nodes, folded station
+// set, scene, overlay, and filter counts so both perspectives cannot drift.
+export function graphFilterContext(run, ui = {}, {
+  now = Date.now(), viewNow = now, perspective = 'task', graphRun,
+} = {}) {
+  const filter = ui.graphFilter ?? 'all';
+  const summary = filter === 'all' ? undefined : runSummary(run, { now: viewNow });
+  const criticalIds = filter === 'all' ? undefined : criticalNodeIds(summary);
+  const focused = graphRun === undefined ? focusSubgraph(run, ui.graphFocus) : graphRun;
+  const foldedStations = perspective === 'agent'
+    ? (ui.foldedStationsByRun?.get(run?.id) ?? new Set())
+    : new Set();
+  const scene = focused ? graphScene(focused, perspective) : null;
+  const overlay = perspective === 'agent' && scene
+    ? buildGraphOverlay(scene, {
+      selectedNodeId: ui.selectedNodeId,
+      selectedTaskId: ui.selectedTaskId,
+      graphFilter: filter,
+      criticalIds,
+      foldedStations,
+    })
+    : null;
+  const filteredIds = perspective === 'task' && focused
+    ? new Set((focused.nodes ?? [])
+      .filter(node => nodeMatchesFilter(node, filter, criticalIds))
+      .map(node => node.id))
+    : undefined;
+  return {
+    filter, graphSummary: summary, criticalIds, graphRun: focused, scene, overlay,
+    foldedStations, filteredIds,
+    filterCounts: filter === 'all' ? undefined : filterCounts(run?.nodes ?? [], summary),
+  };
+}
+
+function graphBadgeText(run, layout, { language = 'en', baseText } = {}) {
+  const warningCount = runWarningCount(run);
+  const parts = [];
+  if (warningCount) parts.push(t(language, 'warningsBadge', { count: warningCount }));
+  if (layout?.capped && !isVirtualRun(run)) parts.push(t(language, 'graphCapped', { count: layout.hiddenNodes }));
+  if (layout?.fallbackEdges) parts.push(t(language, 'graphFallbackWires', { count: layout.fallbackEdges }));
+  if (layout?.unroutedEdges) parts.push(t(language, 'graphUnroutedWires', { count: layout.unroutedEdges }));
+  if (layout?.hiddenStations) parts.push(t(language, 'graphCappedStations', { count: layout.hiddenStations }));
+  if (isVirtualRun(run)) {
+    parts.push(t(language, 'virtualGraphNodes', {
+      nodes: run.nodes.length,
+      members: run.virtual?.memberTaskIds?.length ?? run.virtual?.count ?? run.nodes.length,
+    }));
+    if (run.virtual?.omittedNodes) parts.push(t(language, 'virtualGraphOmitted', { count: run.virtual.omittedNodes }));
+    if (layout?.hiddenNodes) parts.push(t(language, 'virtualGraphHidden', { count: layout.hiddenNodes }));
+  }
+  if (baseText) parts.push(baseText);
+  return parts.join(' · ');
+}
+
+function graphContextLine({
+  run, ui, language, perspective, filter, graphSummary, filterCountsMap, stats, layout,
+  scene, overlay, selected,
+}) {
+  let line;
+  if (isVirtualRun(run)) {
+    line = [
+      t(language, 'virtualGraphNodes', {
+        nodes: run.nodes.length,
+        members: run.virtual?.memberTaskIds?.length ?? run.virtual?.count ?? run.nodes.length,
+      }),
+      run.virtual?.omittedNodes ? t(language, 'virtualGraphOmitted', { count: run.virtual.omittedNodes }) : null,
+      layout?.hiddenNodes ? t(language, 'virtualGraphHidden', { count: layout.hiddenNodes }) : null,
+    ].filter(Boolean).join(' · ');
+  } else {
+    line = t(language, 'edgesNodes', {
+      edges: (run?.edges ?? []).length,
+      nodes: stats?.total ?? 0,
+    });
+  }
+  if (ui.graphFocus && ui.selectedNodeId) {
+    const focusNode = (run?.nodes ?? []).find(node => node.id === ui.graphFocus);
+    line = t(language, 'graphFocusHint', { name: focusNode?.label ?? ui.graphFocus });
+  } else if (filter === 'critical' && graphSummary?.critical?.labels?.length) {
+    line = `${t(language, 'pathShort')}: ${graphSummary.critical.labels.join(' → ')}`;
+  } else if (filter !== 'all') {
+    const count = filterCountsMap?.[filter] ?? 0;
+    const label = filter === 'failed' ? statusLabel(language, 'failed')
+      : filter === 'blocked' ? statusLabel(language, 'blocked')
+        : statusLabel(language, 'running');
+    line = `${t(language, 'switcherFilter')}: ${label} ${count}`;
+  } else if (perspective === 'agent' && overlay?.selectedStationKey) {
+    const station = scene?.stations?.find(item => item.key === overlay.selectedStationKey);
+    const taskCount = new Set((station?.members ?? []).map(member => member.taskId).filter(Boolean)).size;
+    line = t(language, 'graphStationTasksLine', {
+      tasksLabel: `${taskCount} ${taskCount === 1 ? t(language, 'graphTaskUnit') : t(language, 'graphTaskUnits')}`,
+      handoffs: (station?.inCount ?? 0) + (station?.outCount ?? 0),
+    });
+  } else if (perspective !== 'agent' && selected) {
+    const names = id => nodeMap(run).get(id)?.label ?? id;
+    const from = incoming(run, selected.id).map(names);
+    const to = outgoing(run, selected.id).map(names);
+    line = t(language, 'depsLine', {
+      from: from.length ? from.join(', ') : t(language, 'start'),
+      to: to.length ? to.join(', ') : t(language, 'end'),
+    });
+  }
+  return line;
+}
+
+// One graph viewport orchestrator for DAG task cards and Agent stations: layout
+// resolve/bind, scene/overlay/filter/criticalIds, badge assembly, canvas
+// draw/fade/blit, visible rects, context line, and scrollbar. Perspective and
+// card/station painter callbacks supply only the intentional differences.
+export function renderGraphViewport(canvas, rect, {
+  snapshot, run, ui = {}, now = Date.now(), viewNow = now, time = 0, motion = true,
+  palette, language = 'en', graphLayout, buffers, perspective = 'task', freshness,
+  scroll: scrollValue, baseBadge,
+  paintPanel, onLayoutError, paintCards, fadeBox, collectRect,
+} = {}) {
+  const context = graphFilterContext(run, ui, { now, viewNow, perspective });
+  const stats = run ? runStats(run) : null;
+  const contentW = Math.max(8, rect.w - 4);
+  const contentTop = perspective === 'agent' ? rect.y + 2 : rect.y + 1;
+  const viewportH = Math.max(perspective === 'agent' ? 0 : 3, rect.h - 4);
+  const badgeBase = typeof baseBadge === 'function'
+    ? baseBadge({ scene: context.scene, run, stats, context })
+    : baseBadge;
+  const emptyResult = () => ({
+    layout: null, scroll: 0, maxScroll: 0, viewportH, contentH: 0, bar: null,
+    scene: context.scene, overlay: context.overlay, criticalIds: context.criticalIds,
+    graphSummary: context.graphSummary, filter: context.filter,
+    ...(perspective === 'agent' ? { stationRects: new Map() } : { nodeRects: new Map() }),
+  });
+  if (!context.graphRun || (perspective === 'agent' && !context.scene)) {
+    const badge = graphBadgeText(run, null, { language, baseText: badgeBase });
+    paintPanel?.(badge, { layout: null, scene: context.scene, overlay: context.overlay, context, stats });
+    return emptyResult();
+  }
+  const folded = ui.folded ?? new Set();
+  let layout;
+  try {
+    layout = !ui.graphFocus && graphLayout
+      && graphLayoutMatches(graphLayout, context.graphRun, contentW, folded, {
+        perspective, foldedStations: context.foldedStations, scene: context.scene,
+      })
+      ? bindGraphLayout(graphLayout, context.graphRun, {
+        perspective, scene: context.scene, overlay: context.overlay,
+      })
+      : computeLayout(context.graphRun, contentW, {
+        folded, perspective, foldedStations: context.foldedStations, scene: context.scene,
+      });
+  } catch (error) {
+    if (onLayoutError) {
+      const badge = graphBadgeText(run, null, { language, baseText: badgeBase });
+      const result = onLayoutError(error, { badge, context, stats, viewportH });
+      if (result !== undefined) return result;
+    }
+    throw error;
+  }
+  const badge = graphBadgeText(run, layout, { language, baseText: badgeBase });
+  paintPanel?.(badge, { layout, scene: context.scene, overlay: context.overlay, context, stats });
+
+  const maxScroll = Math.max(0, layout.height - viewportH);
+  const rawScroll = scrollValue !== undefined
+    ? scrollValue
+    : perspective === 'agent'
+      ? (ui.agentScroll ?? ui.agentScrollTarget)
+      : ui.graphScroll;
+  const scroll = scrollOffset(rawScroll, maxScroll);
+  const centered = perspective === 'task' && layout.height <= viewportH;
+  const clipTop = centered ? 0 : scroll;
+  const clipBottom = centered ? layout.height : Math.min(layout.height, scroll + viewportH);
+  const offset = centered ? Math.floor((viewportH - layout.height) / 2) : -scroll;
+  const viewportClip = { top: clipTop, bottom: clipBottom };
+  const contentX = rect.x + 2;
+  const connected = isActiveSnapshot(snapshot);
+  const fresh = connected && !freshness?.stale;
+  const graphCanvas = graphCanvasFor(buffers, layout.width, layout.height, palette, viewportClip);
+  drawGraph(graphCanvas, layout, {
+    time, motion, palette,
+    selectedId: ui.selectedNodeId,
+    folded: ui.folded,
+    now: viewNow,
+    connected,
+    fresh,
+    language,
+    filteredIds: context.filteredIds,
+    clip: viewportClip,
+  });
+  paintCards?.(graphCanvas, layout, {
+    scene: context.scene, overlay: context.overlay, filter: context.filter,
+    foldedStations: context.foldedStations, viewportClip, clipTop, clipBottom,
+    connected, fresh, viewNow, time, motion, palette, language,
+  });
+  if (context.filter !== 'all') {
+    for (const box of layout.boxes.values()) {
+      if (box.y + box.h <= clipTop || box.y >= clipBottom) continue;
+      const shouldFade = fadeBox
+        ? fadeBox(box, context)
+        : perspective === 'task' && !context.filteredIds?.has(box.node?.id);
+      if (!shouldFade) continue;
+      graphCanvas.fadeRect(box.x, box.y, box.w, box.h, 0.64, palette.bg);
     }
   }
-  return rows;
+  canvas.blit(graphCanvas, contentX, contentTop + offset, {
+    x: contentX, y: contentTop, w: contentW, h: viewportH,
+  });
+  const rects = new Map();
+  for (const box of layout.boxes.values()) {
+    const top = contentTop + offset + box.y;
+    const bottom = Math.min(contentTop + viewportH, top + box.h);
+    const visibleTop = Math.max(contentTop, top);
+    if (bottom <= visibleTop) continue;
+    const visibleRect = { x: contentX + box.x, y: visibleTop, w: box.w, h: bottom - visibleTop };
+    const entry = collectRect
+      ? collectRect(box, visibleRect, { scene: context.scene, overlay: context.overlay })
+      : [box.node?.id, visibleRect];
+    if (entry && entry[0] !== undefined) rects.set(entry[0], entry[1]);
+  }
+  const selected = perspective === 'agent'
+    ? context.scene?.stations?.find(station => station.key === context.overlay?.selectedStationKey)
+    : run?.nodes?.find(node => node.id === ui.selectedNodeId);
+  const line = graphContextLine({
+    run, ui, language, perspective, filter: context.filter, graphSummary: context.graphSummary,
+    filterCountsMap: context.filterCounts, stats, layout, scene: context.scene,
+    overlay: context.overlay, selected,
+  });
+  const separatorY = rect.y + rect.h - 3;
+  if (perspective !== 'agent' || separatorY > rect.y) {
+    canvas.hline(rect.x + 1, separatorY, rect.w - 2, { fg: palette.border, bg: palette.panel });
+    rich(canvas, rect.x + 2, separatorY + 1, rect.w - 4, [[line, {
+      fg: selected ? palette.accent : palette.faint,
+      ...(perspective === 'task' ? { dim: !selected } : {}),
+    }]], palette, palette.panel);
+  }
+  const barGeometry = scrollbarGeometry({
+    y: contentTop, trackHeight: viewportH, viewport: viewportH,
+    content: layout.height, offset: scroll,
+  });
+  const bar = barGeometry ? { x: rect.x + rect.w - 2, w: 1, ...barGeometry } : null;
+  if (bar) drawScrollbar(canvas, bar, palette);
+  return {
+    layout, scroll, maxScroll, viewportH, contentH: layout.height, bar,
+    scene: context.scene, overlay: context.overlay, criticalIds: context.criticalIds,
+    graphSummary: context.graphSummary, filter: context.filter, filterCounts: context.filterCounts,
+    ...(perspective === 'agent' ? { stationRects: rects } : { nodeRects: rects }),
+  };
+}
+
+// Detail painters record sections while they draw; this resolves the occupied
+// height of each non-atomic section from the next section start or body end.
+export function finalizeSections(sections, limit) {
+  return sections.map((section, index) => {
+    const end = index + 1 < sections.length ? sections[index + 1].startRow : limit;
+    return {
+      ...section,
+      height: section.atomic ? section.height : Math.max(0, end - section.startRow),
+    };
+  });
 }
 
 export function runColor(run, palette) {
@@ -663,58 +1015,11 @@ export function recordForSelection(snapshot, ui) {
 // Compatibility export: the revalidation policy is owned by records.mjs.
 export { recordForKey } from './records.mjs';
 
-// Diagnosis and record resolution stat/realpath the store. The 60 fps loop
-// repaints the same snapshot many times between accepted reads, so cache one
-// resolution per snapshot object and details subject. An accepted read
-// replaces the snapshot; mutating it in place is not supported.
-//
-// Cap: SUBJECT_RESOLUTION_LIMIT resolved subjects per snapshot. A frame paints
-// one details subject, so more than a handful only happens when the operator
-// cycles selection quickly; the LRU then drops the least recently painted
-// subject rather than retaining every key a snapshot ever saw. The WeakMap key
-// is the snapshot itself, so an accepted read releases the whole inner cache
-// with the old snapshot.
-export const SUBJECT_RESOLUTION_LIMIT = 8;
-const subjectResolutionCache = new WeakMap();
-const subjectResolutionCounters = {
-  snapshots: 0,
-  hits: 0,
-  misses: 0,
-  evictions: 0,
-  maxEntries: 0,
-};
-
-export function subjectResolutionStats() {
-  return { limit: SUBJECT_RESOLUTION_LIMIT, ...subjectResolutionCounters };
-}
-
 export function selectionResolution(snapshot, args, key) {
-  let entry = subjectResolutionCache.get(snapshot);
-  if (!entry) {
-    entry = {
-      cache: new BoundedCache(SUBJECT_RESOLUTION_LIMIT, { name: 'subject-resolution' }),
-      evictionsSeen: 0,
-    };
-    subjectResolutionCache.set(snapshot, entry);
-    subjectResolutionCounters.snapshots++;
-  }
-  const cached = entry.cache.get(key);
-  if (cached !== undefined) {
-    subjectResolutionCounters.hits++;
-    return cached;
-  }
-  subjectResolutionCounters.misses++;
-  const resolved = {
+  return memoSubjectResolution(snapshot, key, () => ({
     record: recordTargetFor(snapshot, args),
     diagnosis: diagnosisFor(args),
-  };
-  entry.cache.set(key, resolved);
-  subjectResolutionCounters.evictions += entry.cache.evictions - entry.evictionsSeen;
-  entry.evictionsSeen = entry.cache.evictions;
-  if (entry.cache.size > subjectResolutionCounters.maxEntries) {
-    subjectResolutionCounters.maxEntries = entry.cache.size;
-  }
-  return resolved;
+  }));
 }
 
 // Shared argument/key construction for duty and wide details. Run selections

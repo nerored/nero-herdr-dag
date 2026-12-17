@@ -9,7 +9,7 @@ export const CLEAR_RECENT_MS = 5 * 60_000;
 
 // Narrow duty / fullscreen investigation boundary. The sidebar is an escape
 // hatch on investigation only; duty and expanded always own the whole body.
-const INVESTIGATION_MIN_WIDTH = 112;
+export const INVESTIGATION_MIN_WIDTH = 112;
 
 function emptyViewState(sessionId) {
   return { version: 1, sessionId: sessionId ?? null, expanded: {} };

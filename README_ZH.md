@@ -362,8 +362,9 @@ OmO 进程                                  Herdr viewer 进程
 - `src/render-agent.mjs`：绘制宽屏 RUNS 轨道、AGENTS 工作站画布和富文本 AGENT TASKS
   检查器，以及窄屏 RUNS/AGENTS/代理任务列表堆叠，不依赖渲染入口。
 - `src/render-view.mjs`：纯视图辅助函数，负责图层与响应式布局几何（含 Agent 座舱、
-  名册、历史与任务行几何）、列表与指针命中、新鲜度与时长标签、选择与记录解析，
-  并重新导出导航选择器；不持有状态、输入或终端。
+  名册、历史与任务行几何）、共享图谱视口编排、列表与指针命中、新鲜度与时长标签、
+  选择与记录解析，并重新导出导航选择器；不持有状态、输入或终端，主体解析缓存与
+  计数归属 derived-cache。
 - `src/render-panels.mjs`：绘制共享进度块，以及外壳、duty 和对象绘制共用的
   空状态、来源健康与来源面板。
 - `src/render-chrome.mjs`：绘制 header 的品牌、面包屑和状态，以及随图层/焦点变化的
@@ -402,7 +403,8 @@ hydration、受跟踪的 `.view.json` 写入，以及 viewer 的分图层 UI 字
 - `src/bounded-cache.mjs`：会话级状态共用的有界 LRU 缓存与去重集合，容量精确，
   并记录淘汰计数。
 - `src/derived-cache.mjs`：按快照、run 或任务身份记忆化逐帧纯派生结果（导航任务、
-  关联 id、run 统计、进度计数、run 汇总），快照被替换后条目随之回收。
+  关联 id、run 统计、进度计数、run 汇总，以及主体解析缓存与计数），快照被替换后
+  条目随之回收。
 
 **宿主与运行时**
 

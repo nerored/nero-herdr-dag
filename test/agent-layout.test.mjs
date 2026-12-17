@@ -1,14 +1,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { normalizeSnapshot } from '../src/model.mjs';
 import {
   agentDashboardLayout,
   agentHistoryLayout,
   agentRosterAtPoint,
   agentRosterLayout,
+  agentRosterRowView,
+  agentRosterState,
+  agentRunRowView,
+  agentStationName,
   agentTaskAtPoint,
   agentTaskListLayout,
+  agentTaskPanelState,
   agentTaskRowHeight,
+  agentTaskRowView,
+  graphFilterContext,
+  selectedAgentStationKey,
 } from '../src/render-view.mjs';
+import { INVESTIGATION_MIN_WIDTH } from '../src/view-state.mjs';
 
 const rows = Array.from({ length: 8 }, (_, id) => ({ id }));
 const stations = Array.from({ length: 8 }, (_, id) => ({ id }));
@@ -268,6 +278,75 @@ test('dimension sanitization and degenerate scrollbar invariants are literal', (
   const degenerate = agentTaskListLayout({ x: 0, y: 0, w: 2, h: 19 }, rows);
   assert.ok(degenerate.bar);
   assert.equal(degenerate.contentX + degenerate.contentW, degenerate.bar.x);
+});
+
+test('Agent wide/narrow pure helpers share identity, selection, rows, titles, and run formatting', () => {
+  const snapshot = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'agent-helpers',
+    runs: [{
+      id: 'run_helpers', name: 'Helper run', status: 'running',
+      nodes: [
+        { id: 'n1', label: 'alpha', state: 'running', agent: 'forge', task_id: 't1', percent: 50 },
+        { id: 'n2', label: 'beta', state: 'failed', agent: 'reviewer', task_id: 't2', percent: 100 },
+      ],
+      edges: [{ from: 'n1', to: 'n2' }],
+    }],
+    tasks: [
+      { id: 't1', description: 'Alpha task', status: 'running', percent: 50, agent: 'forge' },
+      { id: 't2', description: 'Beta task', status: 'failed', percent: 100, agent: 'reviewer' },
+    ],
+  });
+  const run = snapshot.runs[0];
+  assert.equal(INVESTIGATION_MIN_WIDTH, 112);
+
+  const roster = agentRosterState(run, { selectedNodeId: 'n1' });
+  assert.equal(roster.stations.length, 2);
+  assert.ok(roster.selectedKey);
+  assert.equal(selectedAgentStationKey(roster.stations, { selectedTaskId: 't2' }), JSON.stringify(['agent', 'reviewer']));
+  const forge = roster.stations.find(station => station.agent === 'forge');
+  const rowView = agentRosterRowView(forge, {
+    snapshot, run, language: 'en', filter: 'failed', criticalIds: new Set(['n2']),
+  });
+  assert.equal(agentStationName(forge, 'en'), '@forge');
+  assert.equal(rowView.name, '@forge');
+  assert.equal(rowView.state, 'running');
+  assert.equal(rowView.statusText, 'Running');
+  assert.equal(rowView.taskLabel, 'alpha');
+  assert.equal(rowView.matched, false);
+  const reviewer = roster.stations.find(station => station.agent === 'reviewer');
+  assert.equal(agentRosterRowView(reviewer, {
+    snapshot, run, language: 'en', filter: 'failed', criticalIds: new Set(['n2']),
+  }).matched, true);
+  assert.match(agentStationName({ key: JSON.stringify(['unassigned']), agent: 'Unassigned' }, 'en'), /^\? /);
+
+  const runView = agentRunRowView(run, { language: 'en' });
+  assert.deepEqual([runView.name, runView.state, runView.virtual, runView.percent, runView.percentKnown, runView.done, runView.total],
+    ['Helper run', 'running', false, '75%', true, 0, 2]);
+
+  const panel = agentTaskPanelState(run, {
+    selectedNodeId: 'n1', selectedTaskId: 't1', graphFilter: 'all',
+  }, { language: 'en' });
+  assert.equal(panel.rows.length, 1);
+  assert.equal(panel.selectedKey, JSON.stringify(['agent', 'forge']));
+  assert.equal(panel.title, 'AGENT TASKS · @forge');
+  assert.deepEqual([panel.rows[0].taskId, panel.rows[0].selected], ['t1', true]);
+  const taskView = agentTaskRowView(panel.rows[0], { snapshot, run, language: 'en' });
+  assert.deepEqual([taskView.label, taskView.state, taskView.percent, taskView.selected],
+    ['Alpha task', 'running', '50%', true]);
+
+  const agentContext = graphFilterContext(run, { graphFilter: 'failed', selectedNodeId: 'n2' }, {
+    perspective: 'agent', now: 1_000, viewNow: 1_000,
+  });
+  assert.equal(agentContext.filter, 'failed');
+  assert.equal(agentContext.filterCounts.failed, 1);
+  assert.ok(agentContext.scene?.stations?.length);
+  assert.ok(agentContext.overlay?.selectedStationKey);
+  assert.equal(agentContext.filteredIds, undefined);
+  const taskContext = graphFilterContext(run, { graphFilter: 'failed' }, {
+    perspective: 'task', now: 1_000, viewNow: 1_000,
+  });
+  assert.ok(taskContext.filteredIds.has('n2'));
+  assert.equal(taskContext.filteredIds.has('n1'), false);
 });
 
 test('helpers do not mutate input collections or rectangles', () => {

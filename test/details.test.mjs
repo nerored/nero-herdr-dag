@@ -430,6 +430,39 @@ test('fixed sections are atomic across short panel heights', () => {
   }
 });
 
+test('detail painters return explicit section metadata for collapse and atomic clipping', () => {
+  const snapshot = synthetic({
+    thinking: 'Review the parser edge cases before shipping.',
+    reply: 'All 14 handler tests pass on Node 22',
+    activity: { phase: 'text', text: 'running typecheck', since: now - 1000, lastAt: now },
+    tokenRate: [2, 4, 8, 16],
+  });
+  const result = render(snapshot, { verbose: true });
+  const headings = result.scroll.details.headings;
+  const thinking = headings.find(section => section.key === 'thinking');
+  const activity = headings.find(section => section.key === 'activity');
+  assert.ok(thinking && activity, 'atomic sections carry semantic keys');
+  assert.equal(thinking.label, 'THINKING');
+  assert.equal(activity.label, 'ACTIVITY');
+  assert.equal(thinking.atomic, true);
+  assert.equal(activity.atomic, true);
+  assert.equal(thinking.height, 6);
+  assert.equal(activity.height, 6);
+  assert.equal(thinking.row, thinking.startRow - 2);
+  assert.ok(Number.isInteger(activity.startRow) && activity.startRow > thinking.startRow);
+  const metrics = headings.find(section => section.key === 'METRICS');
+  assert.ok(metrics && metrics.atomic === false && metrics.height > 0);
+  assert.ok(headings.every(section => typeof section.label === 'string' && section.startRow >= 2));
+
+  const collapsed = render(snapshot, { verbose: true, collapsedSections: new Set(['THINKING']) });
+  const collapsedLines = detailsLines(collapsed);
+  const index = headingIndex(collapsedLines, 'THINKING');
+  assert.ok(collapsedLines[index].includes('▸'));
+  assert.ok(!collapsedLines.slice(index + 1, index + 5).join('\n').includes('Review the parser'),
+    'metadata label collapses the same section without raster scanning');
+  assert.ok(collapsed.scroll.details.headings.length === result.scroll.details.headings.length);
+});
+
 test('a connected-empty duty body names the real state and fabricates no subject fields', () => {
   const empty = normalizeSnapshot({
     version: 3, mode: 'live', connected: true, sessionId: 'empty',

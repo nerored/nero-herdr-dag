@@ -230,20 +230,21 @@ function narrowListFrame(canvas, rect, title, palette, focused) {
 // selection fill, empty row, scrollbar/region geometry, and optional row
 // hitboxes. Each list owns only its title, empty copy, and row painter.
 function renderNarrowList(canvas, rect, {
-  title, items, ui, scrollKey, palette, focused, emptyText, selected, paintRow, hitboxMap,
+  title, items, ui, scrollKey, palette, focused, emptyText, selected, paintRow, rowHitboxes = false,
 }) {
   narrowListFrame(canvas, rect, title, palette, focused);
   const viewport = Math.max(1, rect.h - 2);
   const maxScroll = Math.max(0, items.length - viewport);
   const offset = scrollOffset(ui[scrollKey], maxScroll);
   const region = { x: rect.x + 1, y: rect.y + 1, w: Math.max(1, rect.w - 2), h: viewport };
+  const rowRects = new Map();
   let row = rect.y + 1;
   for (const item of items.slice(offset, offset + viewport)) {
     if (row >= rect.y + rect.h - 1) break;
     const isSelected = selected(item);
     if (isSelected) canvas.fill(rect.x + 1, row, rect.w - 2, 1, { bg: palette.selection, fg: palette.text });
     paintRow(canvas, row, item, isSelected);
-    if (hitboxMap) hitboxMap.set(item.id, { x: rect.x + 1, y: row, w: rect.w - 2, h: 1 });
+    if (rowHitboxes) rowRects.set(item.id, { x: rect.x + 1, y: row, w: rect.w - 2, h: 1 });
     row++;
   }
   if (!items.length) {
@@ -252,10 +253,10 @@ function renderNarrowList(canvas, rect, {
   const barGeometry = scrollbarGeometry({ y: rect.y + 1, trackHeight: viewport, viewport, content: items.length, offset });
   const bar = barGeometry ? { x: rect.x + rect.w - 2, w: 1, ...barGeometry } : null;
   if (bar) drawScrollbar(canvas, bar, palette);
-  return { viewportH: viewport, contentH: items.length, offset, maxScroll, bar, region };
+  return { viewportH: viewport, contentH: items.length, offset, maxScroll, bar, region, rowRects };
 }
 
-function renderNarrowRunList(canvas, rect, snapshot, ui, currentRun, { palette, language, focused = false }, hitboxes) {
+function renderNarrowRunList(canvas, rect, snapshot, ui, currentRun, { palette, language, focused = false }) {
   const runs = snapshot?.runs ?? [];
   const selectedRunId = currentRun?.id;
   return renderNarrowList(canvas, rect, {
@@ -268,7 +269,7 @@ function renderNarrowRunList(canvas, rect, snapshot, ui, currentRun, { palette, 
     // RUNS and TASKS share the workflow-empty copy; CELLS uses its own key.
     emptyText: t(language, 'noWorkflow'),
     selected: run => run.id === selectedRunId,
-    hitboxMap: hitboxes?.runs,
+    rowHitboxes: true,
     paintRow(canvas, row, run, selected) {
       const stats = runStats(run);
       const status = entityState(run, 'pending');
@@ -288,7 +289,7 @@ function renderNarrowRunList(canvas, rect, snapshot, ui, currentRun, { palette, 
   });
 }
 
-function renderNarrowCellList(canvas, rect, snapshot, ui, currentRun, { palette, language, focused = false }, hitboxes) {
+function renderNarrowCellList(canvas, rect, snapshot, ui, currentRun, { palette, language, focused = false }) {
   const nodes = currentRun?.nodes ?? [];
   const viewport = Math.max(1, rect.h - 2);
   const layoutHidden = isVirtualRun(currentRun) ? Math.max(0, nodes.length - viewport) : 0;
@@ -308,7 +309,7 @@ function renderNarrowCellList(canvas, rect, snapshot, ui, currentRun, { palette,
     focused,
     emptyText: t(language, 'noCells'),
     selected: node => node.id === ui.selectedNodeId,
-    hitboxMap: hitboxes?.nodes,
+    rowHitboxes: true,
     paintRow(canvas, row, node, selected) {
       const status = entityState(node, 'unknown');
       const suffix = percentInfo(node, language).known ? percentInfo(node, language).label : statusLabel(language, status);
@@ -353,7 +354,7 @@ function renderNarrowTaskList(canvas, rect, snapshot, ui, currentRun, { palette,
   });
 }
 
-export function renderNarrowDuty(canvas, rect, snapshot, ui, opts, hitboxes) {
+export function renderNarrowDuty(canvas, rect, snapshot, ui, opts) {
   const h = Math.max(6, rect.h);
   // Orphan tasks are invisible in the wide sidebar-free duty layout. Paint
   // them beside RUNS/CELLS whenever they exist; a task-only capture has no run
@@ -384,10 +385,10 @@ export function renderNarrowDuty(canvas, rect, snapshot, ui, opts, hitboxes) {
   const currentRun = runsList[clamp(ui.runIndex ?? 0, 0, Math.max(0, runsList.length - 1))];
   const runs = renderNarrowRunList(canvas, runsRect, snapshot, ui, currentRun, {
     ...opts, focused: ui.focus === 'runs',
-  }, hitboxes);
+  });
   const cells = renderNarrowCellList(canvas, cellsRect, snapshot, ui, currentRun, {
     ...opts, focused: ui.focus === 'cells',
-  }, hitboxes);
+  });
   const tasks = tasksRect
     ? renderNarrowTaskList(canvas, tasksRect, snapshot, ui, currentRun, {
       ...opts, focused: ui.focus === 'tasks',

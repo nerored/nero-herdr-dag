@@ -2756,6 +2756,77 @@ test('Agent wide returns separate agents and agentTasks scroll buckets with zero
   assert.equal([...result.hitboxes.scrollbars.keys()].every(key => ['runs', 'agents', 'agentTasks', 'details'].includes(key)), true);
 });
 
+test('tiny Agent returns standard empty tasks/graph buckets and no details shape leak', () => {
+  const result = renderApp(snapshot, { ...ui, viewLayer: 'agent', motion: false }, {
+    width: 54, height: 20, now, palette, theme,
+  });
+  assert.equal(result.layout.layout, 'tiny');
+  const empty = { viewportH: 0, contentH: 0, offset: 0, maxScroll: 0, bar: null };
+  assert.deepEqual(result.scroll.tasks, empty);
+  assert.deepEqual(result.scroll.graph, empty);
+  assert.deepEqual(result.scroll.runs, empty);
+  assert.deepEqual(result.scroll.agents, empty);
+  assert.deepEqual(result.scroll.agentTasks, empty);
+  assert.ok(result.scroll.details.viewportH > 0);
+});
+
+test('wide and narrow Agent hitboxes register the same station, run, region, and scrollbar keys', () => {
+  const forgeNodes = Array.from({ length: 20 }, (_, index) => ({
+    id: `forge_${index}`, label: `forge ${index}`, state: 'running', percent: 50,
+    agent: 'forge', task_id: `ft_${index}`,
+  }));
+  const otherNodes = Array.from({ length: 40 }, (_, index) => ({
+    id: `other_${index}`, label: `other ${index}`, state: 'pending', percent: 0,
+    agent: `agent-${index}`, task_id: `ot_${index}`,
+  }));
+  const manyTasks = [
+    ...forgeNodes.map((node, index) => ({
+      id: node.task_id, description: `Forge task ${index}`, status: 'running', percent: 50, agent: 'forge',
+      ...(index === 0 ? {
+        summary: 'Detailed selected task summary '.repeat(6),
+        children: Array.from({ length: 8 }, (_, child) => ({ id: `child_${child}`, description: `child ${child}`, status: 'running' })),
+        logs: Array.from({ length: 12 }, (_, line) => `log line ${line}`),
+      } : {}),
+    })),
+    ...otherNodes.map((node, index) => ({ id: node.task_id, description: `Other task ${index}`, status: 'pending', agent: `agent-${index}` })),
+  ];
+  const overflow = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, updatedAt: new Date(now).toISOString(), sessionId: 'agent-hitboxes',
+    runs: Array.from({ length: 40 }, (_, index) => ({
+      id: `run_${index}`, name: `Run ${index}`, status: index === 0 ? 'running' : 'completed',
+      nodes: index === 0 ? [...forgeNodes, ...otherNodes] : [{ id: `n_${index}`, label: `n_${index}`, state: 'completed', agent: 'solo', task_id: `solo_${index}` }],
+      edges: [],
+    })),
+    tasks: manyTasks,
+  });
+  const frames = [[120, 40], [90, 30]].map(([width, height]) => renderApp(overflow, {
+    ...ui, viewLayer: 'agent', focus: 'agents', selectedNodeId: 'forge_0', selectedTaskId: 'ft_0', motion: false,
+  }, { width, height, now, palette, theme }));
+  for (const frame of frames) {
+    assert.ok(frame.hitboxes.stations.has(JSON.stringify(['agent', 'forge'])));
+    assert.ok(frame.hitboxes.runs.has('run_0'));
+    assert.deepEqual([...frame.hitboxes.regions.keys()].sort(), ['agentTasks', 'agents', 'details', 'runs']);
+    for (const key of ['runs', 'agents', 'agentTasks']) assert.ok(frame.hitboxes.scrollbars.has(key));
+    assert.equal(frame.hitboxes.scrollbars.has('details'), Boolean(frame.scroll.details.bar));
+    if (frame.scroll.details.bar) {
+      assert.deepEqual(frame.hitboxes.scrollbars.get('details'), frame.scroll.details.bar);
+    }
+  }
+  assert.deepEqual(
+    ['runs', 'agents', 'agentTasks'].filter(key => frames[0].hitboxes.scrollbars.has(key)),
+    ['runs', 'agents', 'agentTasks'].filter(key => frames[1].hitboxes.scrollbars.has(key)),
+  );
+});
+
+test('DAG graph result carries no Agent station rects or station hitboxes', () => {
+  const result = renderApp(snapshot, { ...ui, viewLayer: 'dag', motion: false }, {
+    width: 120, height: 40, now, palette, theme,
+  });
+  assert.equal(result.graph.stationRects, undefined);
+  assert.equal(result.hitboxes.stations.size, 0);
+  assert.ok(result.hitboxes.nodes.size > 0);
+});
+
 test('Agent workspace preserves filter fade for non-matching stations', () => {
   const { palette, theme } = themeFor(0);
   const filtered = normalizeSnapshot({

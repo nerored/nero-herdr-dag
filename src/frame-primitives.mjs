@@ -166,13 +166,22 @@ export function formatCost(value) {
   return value.toFixed(Math.abs(value) < 0.1 ? 4 : 2);
 }
 
-export function detailSection(canvas, x, y, w, label, palette) {
+export function detailSection(canvas, x, y, w, label, palette, metadata = {}) {
   const title = label.toUpperCase();
   rich(canvas, x, y, w, [
     [title, { fg: palette.accent2, bold: true }],
     [' ', { fg: palette.faint }],
     ['─'.repeat(Math.max(0, w - textWidth(title) - 1)), { fg: palette.border }],
   ], palette, palette.panel);
+  if (Array.isArray(canvas?.sections)) {
+    canvas.sections.push({
+      key: metadata.key ?? title,
+      label: title,
+      startRow: y,
+      height: metadata.height ?? 0,
+      atomic: Boolean(metadata.atomic),
+    });
+  }
   return y + 1;
 }
 

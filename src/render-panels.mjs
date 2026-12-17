@@ -365,7 +365,9 @@ export function thinkingOutput(canvas, x, y, w, bottom, source, palette, languag
   if (y + 1 + THINKING_BODY_LINES <= bottom) {
     // Atomic fixed block: heading + exactly 5 body rows, or nothing. A reply
     // is never reused here; absent reasoning says so explicitly.
-    y = detailSection(canvas, x, y, w, t(language, 'thinking'), palette);
+    y = detailSection(canvas, x, y, w, t(language, 'thinking'), palette, {
+      key: 'thinking', atomic: true, height: 1 + THINKING_BODY_LINES,
+    });
     const body = rawThinking ? wrap(rawThinking, w - 2)
       : [t(language, terminal ? 'thinkingNotRecorded' : 'thinkingNotYet')];
     y = fixedBodyLines(canvas, x, y, w, THINKING_BODY_LINES, body, palette, {

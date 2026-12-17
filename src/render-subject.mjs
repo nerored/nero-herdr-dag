@@ -7,6 +7,7 @@ import { metricsSection, runWarningCount, warningsSection } from './render-summa
 import { statusLabel, t } from './i18n.mjs';
 import { statusColor, statusIcon } from './theme.mjs';
 import { isUnsuccessfulState } from './model.mjs';
+import { finalizeSections } from './render-view.mjs';
 import { agentLabel, compactDuration, modelLabel, shortPath, truncateMiddle, wrap } from './text.mjs';
 
 const ACTIVITY_DETAIL_LINES = 4;
@@ -123,6 +124,13 @@ export function renderSubjectBody(canvas, rect, subject, {
   const x = rect.x + 2;
   const w = rect.w - 4;
   const bottom = rect.y + rect.h - 1;
+  const sectionList = [];
+  const previousSections = canvas.sections;
+  canvas.sections = sectionList;
+  const finish = () => {
+    canvas.sections = previousSections;
+    return finalizeSections(sectionList, rect.y + rect.h);
+  };
   let y = rect.y + 2;
   const color = statusColor(palette, subject.state);
   const end = pill(canvas, x, y, statusLabel(language, subject.state).toUpperCase(), color, statusIcon(subject.state));
@@ -134,7 +142,7 @@ export function renderSubjectBody(canvas, rect, subject, {
   y++;
   for (const line of wrap(subject.description, w)) {
     y = detailLine(canvas, x, y, w, [[line, { fg: palette.text, bold: true }]], palette);
-    if (y >= bottom) return;
+    if (y >= bottom) return finish();
   }
   const entity = subject.entity;
   y = detailLine(canvas, x, y, w, [
@@ -151,7 +159,7 @@ export function renderSubjectBody(canvas, rect, subject, {
     const contractWidth = labelWidthFor(contractRows.map(row => row.label));
     for (const row of contractRows) {
       y = metricRow(canvas, x, y, w, row.label, [[row.value, { fg: palette.text }]], palette, contractWidth);
-      if (y >= bottom) return;
+      if (y >= bottom) return finish();
     }
     y++;
   }
@@ -205,7 +213,9 @@ export function renderSubjectBody(canvas, rect, subject, {
   }
   y = paintThinking(canvas, x, y, w, bottom, entity, palette, language);
   if (y + 1 + ACTIVITY_BODY_LINES <= bottom) {
-    y = detailSection(canvas, x, y, w, t(language, 'activity'), palette);
+    y = detailSection(canvas, x, y, w, t(language, 'activity'), palette, {
+      key: 'activity', atomic: true, height: 1 + 1 + ACTIVITY_DETAIL_LINES,
+    });
     y = detailLine(canvas, x, y, w, subject.activity ? [
       [`${subject.activity.mark} `, { fg: subject.activity.stalled ? palette.warn : color, bold: true }],
       [subject.activity.label, { fg: subject.activity.stalled ? palette.warn : palette.text }],
@@ -222,7 +232,7 @@ export function renderSubjectBody(canvas, rect, subject, {
         [child.description, { fg: palette.text }],
         [`  ${statusLabel(language, child.status)}`, { fg: childColor, dim: true }],
       ], palette);
-      if (y >= bottom) return;
+      if (y >= bottom) return finish();
     }
   }
   if (y < bottom - 1 && (entity.error || isUnsuccessfulState(subject.state) || subject.diagnosis)) {
@@ -237,13 +247,13 @@ export function renderSubjectBody(canvas, rect, subject, {
     y = detailSection(canvas, x, y, w, t(language, 'recentEvents'), palette);
     for (const line of recentEvents) {
       y = detailLine(canvas, x, y, w, [[line, { fg: palette.dim }]], palette);
-      if (y >= bottom) return;
+      if (y >= bottom) return finish();
     }
     if (subject.outputBytes !== undefined) {
       y = detailLine(canvas, x, y, w, [[t(language, 'outputTruncated', { bytes: subject.outputBytes }), {
         fg: palette.faint, dim: true, italic: true,
       }]], palette);
-      if (y >= bottom) return;
+      if (y >= bottom) return finish();
     }
     if (verbose && artifact) {
       const sha = artifact.sha256 ? artifact.sha256.slice(0, 8) : undefined;
@@ -251,19 +261,19 @@ export function renderSubjectBody(canvas, rect, subject, {
         ? t(language, 'artifact', { bytes: artifact.bytes ?? '—', sha })
         : t(language, 'artifactBytes', { bytes: artifact.bytes ?? '—' });
       y = detailLine(canvas, x, y, w, [[meta, { fg: palette.accent2 }]], palette);
-      if (y >= bottom) return;
+      if (y >= bottom) return finish();
       if (artifact.statsBytes !== undefined) {
         y = detailLine(canvas, x, y, w, [[t(language, 'artifactStats', { bytes: artifact.statsBytes }), {
           fg: palette.faint,
         }]], palette);
-        if (y >= bottom) return;
+        if (y >= bottom) return finish();
       }
       if (artifact.relativePath) {
         y = detailLine(canvas, x, y, w, [[t(language, 'artifactPath', { path: artifact.relativePath }), {
           fg: palette.faint, dim: true,
         }]], palette);
       }
-      if (y >= bottom) return;
+      if (y >= bottom) return finish();
     }
   }
   const logs = subject.logs.slice(-(verbose ? 8 : 3));
@@ -271,7 +281,8 @@ export function renderSubjectBody(canvas, rect, subject, {
     y = detailSection(canvas, x, y, w, t(language, 'recentLog'), palette);
     for (const line of logs) {
       y = detailLine(canvas, x, y, w, [[line, { fg: palette.faint, dim: true }]], palette);
-      if (y >= bottom) return;
+      if (y >= bottom) return finish();
     }
   }
+  return finish();
 }

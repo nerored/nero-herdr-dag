@@ -598,9 +598,10 @@ Modules are grouped by role. Every module in `src/` is listed once below.
   and rich AGENT TASKS inspector plus the narrow RUNS/AGENTS/task-list stack.
 - `src/render-view.mjs` owns the pure view helpers: layer and responsive layout
   geometry (including Agent cockpit, roster, history, and task-row geometry),
-  list and pointer lookups, freshness and age labels, selection and record
-  resolution, and the navigation re-exports. It holds no state, input, or
-  terminal.
+  shared graph-viewport orchestration, list and pointer lookups, freshness and
+  age labels, selection and record resolution, and the navigation re-exports.
+  It holds no state, input, or terminal; subject-resolution memoization and its
+  counters live in the derived cache.
 - `src/render-panels.mjs` paints the shared progress block and the empty,
   source-health, and source panels used by the shell, duty, and subject
   painters.
@@ -655,7 +656,8 @@ Modules are grouped by role. Every module in `src/` is listed once below.
   session-lifetime state, with exact caps and eviction counters.
 - `src/derived-cache.mjs` memoizes per-frame pure derivations by snapshot, run,
   or task identity (navigation tasks, linked ids, run stats, progress counts,
-  run summary), so a replaced snapshot is collected with its entries.
+  run summary, and subject-resolution cache/counters), so a replaced snapshot
+  is collected with its entries.
 
 **Host and runtime**
 
