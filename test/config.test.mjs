@@ -7,7 +7,7 @@ import {
   DEFAULT_CONFIG, DEFAULT_STALE_AFTER_MS, STALE_AFTER_ENV, configDir, configPath,
   loadConfig, saveConfig, staleAfterMs,
 } from '../src/config.mjs';
-import { DEFAULT_RETENTION_DAYS, ENV_NAMES, readEnv } from '../src/env.mjs';
+import { DEFAULT_RETENTION_DAYS, ENV_NAMES, pathValue, readEnv } from '../src/env.mjs';
 
 async function temporaryEnv(t) {
   const dir = await mkdtemp(join(tmpdir(), 'nero-herdr-dag-config-'));
@@ -138,6 +138,21 @@ test('the shared env reader documents all eighteen variables', () => {
   assert.ok(Object.values(ENV_NAMES).includes('PAGER'));
 });
 
+test('pathValue trims, expands ~, and strips trailing separators', () => {
+  assert.equal(pathValue('  ~/custom/senpi-task/  '), join(homedir(), 'custom', 'senpi-task'));
+  assert.equal(pathValue('/tmp/a//'), '/tmp/a');
+  assert.equal(pathValue('   '), undefined);
+  assert.equal(pathValue(undefined), undefined);
+});
+
+test('blank retention overrides disable pruning while absent uses the default window', () => {
+  assert.equal(readEnv({}).retentionDays, DEFAULT_RETENTION_DAYS);
+  assert.equal(readEnv({ [ENV_NAMES.RETENTION_DAYS]: null }).retentionDays, DEFAULT_RETENTION_DAYS);
+  assert.equal(readEnv({ [ENV_NAMES.RETENTION_DAYS]: '' }).retentionDays, 0);
+  assert.equal(readEnv({ [ENV_NAMES.RETENTION_DAYS]: '   ' }).retentionDays, 0);
+  assert.equal(readEnv({ [ENV_NAMES.RETENTION_DAYS]: '30' }).retentionDays, 30);
+});
+
 test('the shared env reader preserves defaults and invalid-value policies', () => {
   const env = readEnv({});
   assert.equal(env.staleAfterMs, DEFAULT_STALE_AFTER_MS);
@@ -189,10 +204,26 @@ test('the shared env reader parses paths, aliases, lists, and booleans', () => {
   assert.equal(env.pager, 'less');
 });
 
+test('the shared env reader documents its ownership and reader-owned variables', async () => {
+  const source = await readFile(new URL('../src/env.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /not yet migrated/);
+  assert.match(source, /display-home/i);
+  for (const name of ['NO_COLOR', 'COLORFGBG', 'COLORTERM', 'WT_SESSION', 'TERM', 'HOME']) {
+    assert.ok(source.includes(name), `env.mjs header must list reader-owned ${name}`);
+  }
+  for (const module of ['../src/clipboard.mjs', '../src/viewer-runtime.mjs']) {
+    const text = await readFile(new URL(module, import.meta.url), 'utf8');
+    assert.doesNotMatch(text, /process\.env\.PAGER/, `${module} bypasses readEnv for PAGER`);
+  }
+  const clipboard = await readFile(new URL('../src/clipboard.mjs', import.meta.url), 'utf8');
+  assert.match(clipboard, /readEnv\(env\)\.pager/);
+});
+
 test('scoped modules read environment variables only through the shared reader', async () => {
   const modules = [
     '../src/config.mjs', '../src/omo.mjs', '../src/retention.mjs', '../src/task-data.mjs',
     '../src/runtime.mjs', '../src/herdr.mjs', '../src/storage.mjs', '../extension.mjs',
+    '../src/clipboard.mjs',
   ];
   const directRead = /process\.env\s*\??\.\s*[A-Za-z_$]|process\.env\s*\[|\{[^}]{0,200}\}\s*=\s*process\.env|\benv\s*\??\.\s*[A-Z][A-Z0-9_]*|\benv\s*\[\s*['"][A-Z]/;
   for (const module of modules) {

@@ -6,13 +6,13 @@ import { emitKeypressEvents } from 'node:readline';
 import { pagerCommand } from './clipboard.mjs';
 import { createHerdr } from './herdr.mjs';
 import { t } from './i18n.mjs';
+import { MAX_RECORD_BYTES } from './limits.mjs';
 import { isActiveRun } from './model.mjs';
 import { mouseTrackingSequence } from './mouse.mjs';
 import { snapshotFreshness } from './render-view.mjs';
 import { clean } from './text.mjs';
 import { structuralFor } from './view-state.mjs';
 
-const MAX_RECORD_BYTES = 4 * 1024 * 1024;
 const PAGER_TIMEOUT_MS = 10 * 60_000;
 
 // Frame pacing never replays missed intervals: a stall (pager, suspend) is

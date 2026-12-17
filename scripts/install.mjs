@@ -4,8 +4,9 @@ import { constants as osConstants } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { generationName, parseGeneration } from '../src/layout.mjs';
 import {
-  entry, generationName, generationNumbers, inspectLayout, lstatOptional, marker,
+  entry, generationNumbers, inspectLayout, lstatOptional, marker,
   mkdirExclusive, optionalText, parseArgs, pruneGenerations, pruneStaleStages,
   writeFileNoFollow,
 } from './install-lib.mjs';
@@ -52,7 +53,7 @@ async function main(argv) {
 
   const currentText = await optionalText(pointer);
   const current = currentText === undefined ? undefined : JSON.parse(currentText).generation;
-  if (currentText !== undefined && (typeof current !== 'string' || !/^generation-\d+$/.test(current))) {
+  if (currentText !== undefined && (typeof current !== 'string' || parseGeneration(current) === undefined)) {
     throw new Error(`Invalid installation generation: ${container}`);
   }
   if (current !== undefined && entries !== undefined && !entries.includes(current)) {

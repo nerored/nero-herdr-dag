@@ -15,7 +15,7 @@ export function shellCommand(args, platform = process.platform) {
   return args.map(quote).join(' ');
 }
 
-function executableFile(path, platform = process.platform) {
+export function executableFile(path, platform = process.platform) {
   try {
     if (!statSync(path).isFile()) return false;
     if (platform !== 'win32') accessSync(path, constants.X_OK);

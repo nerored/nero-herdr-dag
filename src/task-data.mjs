@@ -2,14 +2,15 @@ import { constants, readdirSync, readFileSync, realpathSync, statSync } from 'no
 import { BoundedCache, BoundedKeySet } from './bounded-cache.mjs';
 import { lstat, open, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { clean, graphemeSlice } from './text.mjs';
 import { normalizeTask, TERMINAL } from './model.mjs';
 import { normalizeRateHistory } from './evidence.mjs';
 import { iso } from './normalize.mjs';
 import { projectKey } from './omo.mjs';
-import { readEnv } from './env.mjs';
+import { pathValue, readEnv } from './env.mjs';
+import { MAX_RECORD_BYTES, SCAN_BATCH } from './limits.mjs';
+import { sessionStoreRoot as sessionRoot } from './session-path.mjs';
 import { DirectoryWatcher } from './dir-watch.mjs';
 
 const taskId = value => typeof value === 'string' && /^st_[A-Za-z0-9_-]{1,253}$/.test(value);
@@ -17,13 +18,9 @@ const taskId = value => typeof value === 'string' && /^st_[A-Za-z0-9_-]{1,253}$/
 // sequences and cap length before interpolating record names or fs errors.
 const notifyText = (value, limit = 240) => graphemeSlice(clean(value), limit);
 const ACTIVE = new Set(['pending', 'running']);
-const SCAN_BATCH = 8;
 // The legacy flat store can hold arbitrarily many sessions. Cap the probe so
 // automatic path resolution cannot synchronously parse an unbounded directory.
 const LEGACY_PROBE_MAX_FILES = 2048;
-// Task stores are repo-controlled, so a record name may be a symlink, FIFO,
-// or huge file. Refuse anything above this size before reading a byte.
-const MAX_TASK_RECORD_BYTES = 4 * 1024 * 1024;
 // A running task can report the same rate continuously. Sample at most once
 // per second so the chart has a time axis without turning every duplicate
 // merge into a bar.
@@ -53,15 +50,6 @@ export const TASK_DATA_LIMITS = Object.freeze({
   warnings: 256,
   legacyProbes: 64,
 });
-
-function pathValue(value) {
-  if (typeof value !== 'string') return undefined;
-  const trimmed = value.trim();
-  if (!trimmed) return undefined;
-  const expanded = trimmed === '~' ? homedir() : trimmed.startsWith('~/') ? join(homedir(), trimmed.slice(2)) : trimmed;
-  const cleaned = expanded.replace(/[\\/]+$/, '');
-  return cleaned || expanded;
-}
 
 // A root that cannot be canonicalized still contributes a descriptor (the
 // absolute path is a safe fallback), but the failure is not discarded: the
@@ -114,16 +102,6 @@ function explicitRoots(env) {
   return taskStateDir ? [taskStateDir] : [];
 }
 
-function sessionRoot(sessionFile) {
-  const session = pathValue(sessionFile);
-  if (!session) return undefined;
-  const normalized = session.replace(/\\/g, '/');
-  const index = normalized.indexOf('/senpi-task/');
-  if (index > 0) return normalized.slice(0, index + '/senpi-task'.length);
-  if (normalized.endsWith('/senpi-task')) return normalized;
-  return undefined;
-}
-
 // Probe results are keyed by store + session and tied to the tasks directory
 // mtime: repeated resolutions re-read nothing while the directory is stable,
 // and a newly written record invalidates the cached negative result. The scan
@@ -162,7 +140,7 @@ function storeHasSessionTasks(root, sessionId, report) {
     examined++;
     try {
       const info = statSync(join(directory, file));
-      if (!info.isFile() || info.size > MAX_TASK_RECORD_BYTES) continue;
+      if (!info.isFile() || info.size > MAX_RECORD_BYTES) continue;
       const raw = JSON.parse(readFileSync(join(directory, file), 'utf8'));
       if (raw?.parent_session_id === sessionId) {
         probe.found = true;
@@ -188,7 +166,7 @@ async function readTaskRecord(directory, name) {
   }
   if (info.isSymbolicLink()) throw new Error('task record is a symlink');
   if (!info.isFile()) throw new Error('task record is not a regular file');
-  if (info.size > MAX_TASK_RECORD_BYTES) throw new Error(`task record exceeds ${MAX_TASK_RECORD_BYTES} bytes`);
+  if (info.size > MAX_RECORD_BYTES) throw new Error(`task record exceeds ${MAX_RECORD_BYTES} bytes`);
   let handle;
   try {
     // O_NONBLOCK keeps a FIFO swapped in after lstat from blocking open; the
@@ -201,15 +179,15 @@ async function readTaskRecord(directory, name) {
   try {
     const opened = await handle.stat();
     if (!opened.isFile()) throw new Error('task record is not a regular file');
-    if (opened.size > MAX_TASK_RECORD_BYTES) throw new Error(`task record exceeds ${MAX_TASK_RECORD_BYTES} bytes`);
-    const buffer = Buffer.allocUnsafe(Math.min(opened.size, MAX_TASK_RECORD_BYTES) + 1);
+    if (opened.size > MAX_RECORD_BYTES) throw new Error(`task record exceeds ${MAX_RECORD_BYTES} bytes`);
+    const buffer = Buffer.allocUnsafe(Math.min(opened.size, MAX_RECORD_BYTES) + 1);
     let offset = 0;
     while (offset < buffer.length) {
       const { bytesRead } = await handle.read(buffer, offset, buffer.length - offset, offset);
       if (!bytesRead) break;
       offset += bytesRead;
     }
-    if (offset > MAX_TASK_RECORD_BYTES) throw new Error(`task record exceeds ${MAX_TASK_RECORD_BYTES} bytes`);
+    if (offset > MAX_RECORD_BYTES) throw new Error(`task record exceeds ${MAX_RECORD_BYTES} bytes`);
     return JSON.parse(buffer.subarray(0, offset).toString('utf8'));
   } finally {
     await handle.close();

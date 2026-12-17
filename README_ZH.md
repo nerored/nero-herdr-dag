@@ -280,7 +280,7 @@ duty 界面（RUNS、CELLS、可选孤立 TASKS 和主体详情）。放大或�
 | `NERO_HERDR_DAG_OMO_SETTINGS` | 未设置 | `..._OMO_SETTINGS` 的兼容别名 |
 | `NERO_HERDR_DAG_CONFIG_DIR` | `~/.config/nero-herdr-dag` | 界面配置目录。`config.json` 保存语言和主题 |
 | `OMO_HERDR_DAG_STUDIO_STALE_MS` | `60000` | 连接快照超过该毫秒数标记 `▲ STALE`。空值、非数字或非正值使用默认值 |
-| `OMO_HERDR_DAG_STUDIO_RETENTION_DAYS` | `14` | 快照保留天数。`0`、负数或无效值关闭清理 |
+| `OMO_HERDR_DAG_STUDIO_RETENTION_DAYS` | `14` | 快照保留天数。未设置时使用 14；空值、非数字、0 或负数关闭清理 |
 | `OMO_CODING_AGENT_DIR` | `~/.omo/agent` | OmO agent 目录。优先于 `SENPI_` 别名；也是默认状态和任务存储路径的基准 |
 | `SENPI_CODING_AGENT_DIR` | `~/.omo/agent` | `OMO_CODING_AGENT_DIR` 的兼容别名 |
 | `HERDR_ENV` | 未设置 | 必须正好为 `1`，扩展才会激活 |
@@ -340,6 +340,7 @@ OmO 进程                                  Herdr viewer 进程
 - `src/run-summary.mjs`：为 run 概览聚合节点时间窗、时长和总计，不读 I/O，
   也不隐藏时钟。
 - `src/demo.mjs`：生成确定性的演示数据。
+- `src/limits.mjs`：共享数值上限的所有者，包括 4 MiB 记录读取上限、64 MiB 状态读取上限、8 文件扫描批次和快照基数限制。
 - `src/records.mjs`：在字节上限和根目录校验下解析原始任务/checkpoint 记录。
 - `src/viewer-snapshot.mjs`：以硬性字节上限读取状态文件，映射前检查快照
   上限，读取失败时给出占位与证据，并处理会话标识和状态变化。
@@ -413,11 +414,10 @@ hydration、受跟踪的 `.view.json` 写入，以及 viewer 的分图层 UI 字
 - `src/controller.mjs`：事件串行队列、快照写入、Herdr pane 生命周期。
 - `src/omo.mjs`：解析 OmO agent 目录、项目键、主题和明暗外观。
 - `src/config.mjs`：读取并原子保存语言与主题，解析过期阈值。
-- `src/env.mjs`：集中解析 studio 自己的设置与路径；`NO_COLOR`、`COLORTERM`
-  等终端变量仍由读取它们的模块处理。
+- `src/env.mjs`：集中解析 studio 设置/路径、PAGER、agent-dir 与 PATH 查找；`NO_COLOR`、`COLORFGBG`、`COLORTERM`、`TERM`、`WT_SESSION` 等终端变量和 home 显示缩短仍由读取它们的模块处理。
 - `src/herdr.mjs`：解析 herdr 二进制并封装 pane 命令。
-- `src/layout.mjs`：定义安装代际目录与 `current.json` 指针路径，安装器写入、
-  已安装扩展读取。
+- `src/layout.mjs`：定义安装代际目录、代际命名/解析与 `current.json` 指针路径，安装器、扩展、viewer 和 controller 共用。
+- `src/session-path.mjs`：解析 `/senpi-task/` 边界，统一子会话判断、子任务 id 和会话存储根目录。
 - `src/runtime.mjs`：探测 Bun 1.4+ 或 Node 24+。
 - `src/storage.mjs`：读取并原子写入 JSON。
 - `src/retention.mjs`：只清理超过保留期的自有快照文件。

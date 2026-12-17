@@ -21,3 +21,20 @@ export function integrationDirectory(agentDir) {
 export function generationPointer(integrationDir) {
   return join(integrationDir, pointerFile);
 }
+
+export const generationPattern = /^generation-(\d+)$/;
+
+export function parseGeneration(value) {
+  const match = typeof value === 'string' ? generationPattern.exec(value) : null;
+  return match ? Number(match[1]) : undefined;
+}
+
+export function generationName(number) {
+  return `generation-${String(number).padStart(6, '0')}`;
+}
+
+// Find the generation directory segment in a module or directory path.
+export function installedGeneration(path) {
+  if (typeof path !== 'string') return undefined;
+  return path.split(/[\\/]+/).find(segment => parseGeneration(segment) !== undefined);
+}

@@ -358,6 +358,18 @@ test('the GAP-9 dead and duplicate symbols are gone', t => {
   t.diagnostic('duplicate lookup: render.linkedNodeForTask removed');
 });
 
+test('shared limits and generation helpers have one owner', () => {
+  for (const [file, text] of sources) {
+    if (file !== 'src/limits.mjs') {
+      assert.doesNotMatch(text, /4 \* 1024 \* 1024/, `${file} must import MAX_RECORD_BYTES`);
+      assert.doesNotMatch(text, /64 \* 1024 \* 1024/, `${file} must import MAX_STATE_BYTES`);
+    }
+    if (file !== 'src/layout.mjs') {
+      assert.doesNotMatch(text, /\/\^generation-\\d/, `${file} must import generation helpers from layout`);
+    }
+  }
+});
+
 test('failure and diagnosis state vocabulary has one owner', () => {
   const model = sources.get('src/model.mjs');
   const diagnosis = sources.get('src/diagnosis.mjs');

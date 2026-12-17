@@ -3,10 +3,11 @@ import { basename, isAbsolute, join, relative, sep } from 'node:path';
 import { modeFor } from './model.mjs';
 import { absolutePath, safeFileWithin } from './safe-path.mjs';
 import { defined } from './normalize.mjs';
+import { MAX_RECORD_BYTES } from './limits.mjs';
 
 // A raw record is one task/checkpoint JSON document. Keep the read surface
 // bounded so a hostile store cannot stream an arbitrary file into the terminal.
-export const MAX_RECORD_BYTES = 4 * 1024 * 1024;
+export { MAX_RECORD_BYTES };
 const SAFE_RECORD_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 
 // Record roots come from snapshot provenance or a store descriptor and are

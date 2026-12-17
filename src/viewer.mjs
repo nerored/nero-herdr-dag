@@ -5,6 +5,7 @@ import { DemoEngine } from './demo.mjs';
 import { diagnosisForKey } from './diagnosis.mjs';
 import { createFrameBuffers } from './frame-primitives.mjs';
 import { normalizeLanguage, t } from './i18n.mjs';
+import { installedGeneration } from './layout.mjs';
 import { loadOmoAppearance, loadOmoTheme } from './omo.mjs';
 import {
   detailsSubjectKey, diagnosisForSelection, recordForSelection, renderApp,
@@ -75,10 +76,7 @@ export {
   terminalRestoreSequence,
 } from './viewer-runtime.mjs';
 
-const INSTALL_GENERATION = (() => {
-  const match = /(?:^|[/\\])(generation-\d+)(?:[/\\]|$)/.exec(fileURLToPath(import.meta.url));
-  return match?.[1];
-})();
+const INSTALL_GENERATION = installedGeneration(fileURLToPath(import.meta.url));
 
 // CLI parsing is pure so importing this module never reads argv, prints the
 // help banner, or exits. Only the direct-invocation bootstrap at the bottom of

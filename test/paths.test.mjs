@@ -5,6 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { projectKey } from '../src/omo.mjs';
 import { ENV_NAMES, readEnv } from '../src/env.mjs';
+import { childTaskId, isChildSession, sessionStoreRoot } from '../src/session-path.mjs';
 import { resolveTaskStateDir, resolveTaskStateDirs } from '../src/task-data.mjs';
 
 const hostSession = '/home/u/.omo/agent/projects/demo-d1641f7ebb40/senpi-task/children/st_01a1c400/sessions/st_01a1c400/2026.jsonl';
@@ -104,6 +105,24 @@ test('automatic roots read the host project store, never the repository store', 
   ]);
   assert.deepEqual(roots.map(root => root.origin), ['agent-project']);
   assert.ok(roots.every(root => /^[a-z-]+-[0-9a-f]{8}$/.test(root.id)));
+});
+
+test('session paths share one /senpi-task/ boundary parser', () => {
+  assert.equal(sessionStoreRoot(hostSession), hostRoot);
+  assert.equal(sessionStoreRoot(` ${hostSession} `), hostRoot);
+  assert.equal(isChildSession(hostSession), true);
+  assert.equal(childTaskId(hostSession), 'st_01a1c400');
+  assert.equal(sessionStoreRoot(hostRoot), hostRoot);
+  assert.equal(sessionStoreRoot('/home/u/agent/senpi-task/'), '/home/u/agent/senpi-task');
+  assert.equal(sessionStoreRoot('/home/u/other/not-senpi-task/children/st_x/s/'), undefined);
+  assert.equal(isChildSession('/home/u/other/not-senpi-task/children/st_x/s/'), false);
+  assert.equal(childTaskId('/home/u/other/not-senpi-task/children/st_x/s/'), undefined);
+  assert.equal(childTaskId('/home/u/agent/senpi-task/children/st_no_slash'), undefined);
+
+  const windows = 'C:\\agent\\senpi-task\\children\\st_win_1\\sessions\\s.jsonl';
+  assert.equal(sessionStoreRoot(windows), 'C:/agent/senpi-task');
+  assert.equal(isChildSession(windows), true);
+  assert.equal(childTaskId(windows), 'st_win_1');
 });
 
 test('projectKey mirrors the host project directory name', () => {

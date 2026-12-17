@@ -1,3 +1,4 @@
+import { SNAPSHOT_LIMITS } from './limits.mjs';
 import {
   isBlockedState, isFailedState, isVirtualRun, orphanNavTasks, percentFor, TERMINAL,
 } from './model.mjs';
@@ -6,10 +7,9 @@ import {
 // adds a deterministic `#2`, `#3`, ... suffix instead of colliding with it.
 export const ORPHAN_RUN_ID = 'orphan:tasks';
 
-// The viewer accepts at most SNAPSHOT_LIMITS.nodesPerRun (4096) nodes for a
-// real run. The virtual run keeps the same display ceiling while its membership
-// and stats stay complete.
-const DISPLAY_NODE_LIMIT = 4096;
+// The viewer accepts at most SNAPSHOT_LIMITS.nodesPerRun nodes for a real run.
+// The virtual run keeps the same display ceiling while its membership and stats
+// stay complete.
 
 const EMPTY_EDGES = Object.freeze([]);
 const projectionCache = new WeakMap();
@@ -166,7 +166,7 @@ export function buildOrphanRun(snapshot) {
   if (!members.length) return undefined;
 
   const count = members.length;
-  const nodes = Object.freeze(members.slice(0, DISPLAY_NODE_LIMIT).map(virtualNodeForTask));
+  const nodes = Object.freeze(members.slice(0, SNAPSHOT_LIMITS.nodesPerRun).map(virtualNodeForTask));
   const { status, stats } = memberSummary(members);
   const id = uniqueVirtualRunId(realRuns);
   // Members stay as normalized task references so later stats and summaries

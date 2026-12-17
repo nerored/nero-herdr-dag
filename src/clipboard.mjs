@@ -1,5 +1,6 @@
-import { existsSync } from 'node:fs';
 import { basename, delimiter, join } from 'node:path';
+import { readEnv } from './env.mjs';
+import { executableFile } from './herdr.mjs';
 
 // Compatibility surface. The diagnosis model/text and path containment moved to
 // dedicated modules; these re-exports keep older embedders and tests importing
@@ -16,16 +17,16 @@ const SAFE_PAGER_FLAG = /^--?[A-Za-z0-9][A-Za-z0-9-]*$/;
 // optional arguments must be flags (never a second file or a command).
 const PAGER_NAMES = new Set(['less', 'more', 'most', 'pg', 'lv', 'bat', 'batcat', 'cat']);
 
-export function commandExists(command, env = process.env) {
+export function commandExists(command, env = process.env, platform = process.platform) {
   if (!command) return false;
-  if (command.includes('/')) return existsSync(command);
-  return String(env.PATH ?? '').split(delimiter).filter(Boolean)
-    .some(directory => existsSync(join(directory, command)));
+  if (command.includes('/') || command.includes('\\')) return executableFile(command, platform);
+  return readEnv(env).path.split(delimiter).filter(Boolean)
+    .some(directory => executableFile(join(directory, command), platform));
 }
 
 // PAGER is a single executable plus optional safe flags, never a shell string.
 export function pagerCommand(env = process.env, { exists = command => commandExists(command, env) } = {}) {
-  const configured = typeof env.PAGER === 'string' ? env.PAGER.trim() : '';
+  const configured = (readEnv(env).pager ?? '').trim();
   if (configured) {
     const tokens = configured.split(/\s+/).filter(Boolean);
     const name = tokens[0] ? basename(tokens[0]) : '';

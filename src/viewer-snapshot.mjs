@@ -1,18 +1,10 @@
 import { open } from 'node:fs/promises';
+import { MAX_STATE_BYTES, SNAPSHOT_LIMITS } from './limits.mjs';
 import { TERMINAL } from './model.mjs';
 
-// A snapshot is data, not a trusted program: cap what the viewer will load and
-// map so a hostile or accidental high-cardinality file cannot exhaust memory
-// before normalization rejects it.
-const MAX_STATE_BYTES = 64 * 1024 * 1024;
-
-export const SNAPSHOT_LIMITS = Object.freeze({
-  runs: 256,
-  tasks: 8_192,
-  nodesPerRun: 4_096,
-  edgesPerRun: 16_384,
-  rateSamples: 32,
-});
+// Numeric ceilings live in limits.mjs; this re-export keeps the viewer API
+// and existing imports stable.
+export { SNAPSHOT_LIMITS };
 
 export class ViewerSnapshotError extends Error {
   constructor(message) {

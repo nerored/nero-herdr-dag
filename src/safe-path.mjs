@@ -1,9 +1,9 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
 
-// Absolute paths that cross a terminal or JSON boundary must not carry
-// separators that reflow the screen or split a line-oriented record.
-export const SAFE_PATH = /^[^\0\r\n]+$/;
+// Absolute paths that cross a terminal or JSON boundary must not carry C0/C1
+// control characters that reflow the screen or split a line-oriented record.
+export const SAFE_PATH = /^[^\u0000-\u001f\u007f-\u009f]+$/;
 
 export function absolutePath(value) {
   return typeof value === 'string' && isAbsolute(value) && SAFE_PATH.test(value)

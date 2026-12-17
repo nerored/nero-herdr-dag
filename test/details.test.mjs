@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { Canvas } from '../src/canvas.mjs';
 import { t } from '../src/i18n.mjs';
 import { normalizeSnapshot } from '../src/model.mjs';
+import { MAX_RECORD_BYTES } from '../src/records.mjs';
 import { meaningfulReply, recordForKey, recordForSelection, renderApp } from '../src/render.mjs';
 import {
   center, fitTail, padEnd, padStart, truncateMiddle, width as textWidth, wrap,
@@ -467,7 +468,7 @@ function recordSnapshot(root, {
 } = {}) {
   if (taskFile) {
     writeFileSync(join(root, 'tasks', 'st_n.json'),
-      oversizedTask ? 'x'.repeat(4 * 1024 * 1024 + 1) : '{"task":true}');
+      oversizedTask ? 'x'.repeat(MAX_RECORD_BYTES + 1) : '{"task":true}');
   }
   if (checkpoint) writeFileSync(join(root, 'dag', 'runs', 'r.json'), '{"checkpoint":true}');
   return normalizeSnapshot({

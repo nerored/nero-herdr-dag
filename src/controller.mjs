@@ -11,17 +11,18 @@ import { todoTitleForRun, loadTodoEvents } from './todo-title.mjs';
 import { resolveTaskStateDirs, TaskData } from './task-data.mjs';
 import { BoundedKeySet } from './bounded-cache.mjs';
 import { DirectoryWatcher } from './dir-watch.mjs';
+import { MAX_RECORD_BYTES, SCAN_BATCH } from './limits.mjs';
+import { parseGeneration } from './layout.mjs';
 
-const SCAN_BATCH = 8;
 // Warning coalescing is session-lifetime state: store and record names are
 // input-controlled, so the dedupe set needs a cap. Keep the newest keys; an
 // evicted failure may notify once more if it reappears after WARNING_KEYS newer
 // ones.
 const WARNING_KEYS = 256;
 // Checkpoint directories live in the project store, so a cloned or hostile
-// repository controls the names in them. Match the record-open cap in
-// render.mjs and never read more than one byte past it.
-export const MAX_CHECKPOINT_BYTES = 4 * 1024 * 1024;
+// repository controls the names in them. Match the shared record cap and never
+// read more than one byte past it.
+export const MAX_CHECKPOINT_BYTES = MAX_RECORD_BYTES;
 const emptyCounts = () => ({ files: 0, accepted: 0, foreign: 0, invalid: 0 });
 
 // Read one checkpoint without following symlinks and without trusting the
@@ -65,11 +66,6 @@ export function viewKey(socket, pane, session) {
 
 export function dagTitle(sessionId) {
   return `DAG Studio · ${sessionId.slice(0, 8)}`;
-}
-
-function generationNumber(value) {
-  const match = typeof value === 'string' ? /^generation-(\d+)$/.exec(value) : null;
-  return match ? Number(match[1]) : undefined;
 }
 
 export function isDagViewerPane(pane) {
@@ -270,7 +266,7 @@ export class DagPane {
   // back: the warning is the whole contract.
   async checkPaneGeneration(record) {
     if (!this.installGeneration || !this.generationFile || !record?.paneId) return;
-    const pane = generationNumber(record.generation);
+    const pane = parseGeneration(record.generation);
     if (pane === undefined) return;
     let installed;
     try {
@@ -287,7 +283,7 @@ export class DagPane {
         `DAG Studio: cannot read the install generation: ${this.generationFile} is missing.`);
       return;
     }
-    const current = generationNumber(installed?.generation);
+    const current = parseGeneration(installed?.generation);
     if (current === undefined || current <= pane) return;
     this.warnOnce('pane-generation',
       `DAG Studio: this pane was started by ${record.generation}, but the current install is ${installed.generation}. ` +

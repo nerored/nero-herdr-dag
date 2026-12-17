@@ -103,9 +103,12 @@ test('missing retention directory is a no-op', async t => {
   await pruneExpiredSnapshots(join(dir, 'absent'), { now: NOW, days: DAYS });
 });
 
-test('retention env parsing keeps the existing defaults', () => {
+test('retention env parsing keeps the existing defaults and blank disables pruning', () => {
   assert.equal(retentionDaysFromEnv({}), 14);
+  assert.equal(retentionDaysFromEnv({ OMO_HERDR_DAG_STUDIO_RETENTION_DAYS: null }), 14);
   assert.equal(retentionDaysFromEnv({ OMO_HERDR_DAG_STUDIO_RETENTION_DAYS: ' 30 ' }), 30);
   assert.equal(retentionDaysFromEnv({ OMO_HERDR_DAG_STUDIO_RETENTION_DAYS: '0' }), 0);
   assert.equal(retentionDaysFromEnv({ OMO_HERDR_DAG_STUDIO_RETENTION_DAYS: 'nope' }), 0);
+  assert.equal(retentionDaysFromEnv({ OMO_HERDR_DAG_STUDIO_RETENTION_DAYS: '' }), 0);
+  assert.equal(retentionDaysFromEnv({ OMO_HERDR_DAG_STUDIO_RETENTION_DAYS: '   ' }), 0);
 });

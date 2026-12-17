@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { realpathSync } from 'node:fs';
 import { normalizeThemeName, terminalAppearance } from './theme.mjs';
 import { readEnv } from './env.mjs';
@@ -43,10 +43,13 @@ export async function loadOmoTheme({ env = process.env } = {}) {
   return normalizeThemeName(settings?.theme) ?? 'system';
 }
 
-// OmO caches the terminal's light/dark appearance next to its settings. When
-// the cache is missing, fall back to the same COLORFGBG heuristic.
+// OmO caches the terminal's light/dark appearance next to its settings (or in
+// the agent directory when no settings override is configured). When the cache
+// is missing, fall back to the same COLORFGBG heuristic.
 export async function loadOmoAppearance({ env = process.env } = {}) {
-  const cache = await readJson(join(readEnv(env).agentDir, 'cache', 'terminal-theme.json'));
+  const { omoSettings, agentDir } = readEnv(env);
+  const settingsDir = omoSettings ? dirname(omoSettings) : agentDir;
+  const cache = await readJson(join(settingsDir, 'cache', 'terminal-theme.json'));
   const cached = cache?.terminalTheme;
   if (cached === 'light' || cached === 'dark') return cached;
   return terminalAppearance(env);

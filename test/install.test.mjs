@@ -9,7 +9,10 @@ import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
-  generationName, mkdirExclusive, pruneGenerations, verifyManagedContainer, writeFileNoFollow,
+  generationName, generationPattern, installedGeneration, parseGeneration,
+} from '../src/layout.mjs';
+import {
+  mkdirExclusive, pruneGenerations, verifyManagedContainer, writeFileNoFollow,
 } from '../scripts/install-lib.mjs';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
@@ -190,6 +193,45 @@ test('dry runs are side-effect free for both scripts', { timeout: 30000 }, async
   assert.equal(uninstallPlan.code, 0);
   assert.equal(JSON.parse(uninstallPlan.stdout).installed, false);
   assert.equal(await exists(agent), false);
+});
+
+test('generation helpers share one owner for naming and parsing', () => {
+  assert.equal(generationName(7), 'generation-000007');
+  assert.equal(generationPattern.test('generation-000007'), true);
+  assert.equal(parseGeneration('generation-000007'), 7);
+  assert.equal(parseGeneration('generation-bad'), undefined);
+  assert.equal(installedGeneration('/agent/herdr-dag-studio/integration/generation-000007/src/viewer.mjs'), 'generation-000007');
+  assert.equal(installedGeneration('/repo/src/viewer.mjs'), undefined);
+});
+
+test('padded agent-dir values normalize and leading-dash values are rejected', { timeout: 30000 }, async t => {
+  const padded = await runScript('install.mjs', ['--dry-run', '--agent-dir', ' /tmp/x ']);
+  assert.equal(padded.code, 0, padded.stderr);
+  assert.equal(JSON.parse(padded.stdout).agentDir, '/tmp/x');
+
+  const paddedEquals = await runScript('install.mjs', ['--dry-run', '--agent-dir= /tmp/x ']);
+  assert.equal(paddedEquals.code, 0, paddedEquals.stderr);
+  assert.equal(JSON.parse(paddedEquals.stdout).agentDir, '/tmp/x');
+
+  const envPadded = await runScript('install.mjs', ['--dry-run'], { OMO_CODING_AGENT_DIR: ' /tmp/x ' });
+  assert.equal(envPadded.code, 0, envPadded.stderr);
+  assert.equal(JSON.parse(envPadded.stdout).agentDir, '/tmp/x');
+
+  const aliasPadded = await runScript('install.mjs', ['--dry-run'], {
+    OMO_CODING_AGENT_DIR: '  ', SENPI_CODING_AGENT_DIR: ' /tmp/y ',
+  });
+  assert.equal(aliasPadded.code, 0, aliasPadded.stderr);
+  assert.equal(JSON.parse(aliasPadded.stdout).agentDir, '/tmp/y');
+
+  for (const args of [
+    ['--dry-run', '--agent-dir', '-foo'],
+    ['--dry-run', '--agent-dir=-foo'],
+    ['--dry-run', '--agent-dir', ' -foo '],
+  ]) {
+    const result = await runScript('install.mjs', args);
+    assert.notEqual(result.code, 0, args.join(' '));
+    assert.match(result.stderr, /--agent-dir requires a value/, args.join(' '));
+  }
 });
 
 test('--agent-dir requires a value in both forms for both scripts', { timeout: 30000 }, async t => {

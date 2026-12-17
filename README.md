@@ -495,7 +495,7 @@ pane without rerunning `/dag-studio`.
 | `NERO_HERDR_DAG_OMO_SETTINGS` | unset | Compatibility alias for `..._OMO_SETTINGS` |
 | `NERO_HERDR_DAG_CONFIG_DIR` | `~/.config/nero-herdr-dag` | UI config directory. `config.json` stores language and theme |
 | `OMO_HERDR_DAG_STUDIO_STALE_MS` | `60000` | Capture age in ms before a connected snapshot is marked `▲ STALE`. Empty, non-numeric, or non-positive values use the default |
-| `OMO_HERDR_DAG_STUDIO_RETENTION_DAYS` | `14` | Snapshot retention. `0`, negative, or invalid values disable pruning |
+| `OMO_HERDR_DAG_STUDIO_RETENTION_DAYS` | `14` | Snapshot retention in days. Unset uses 14; empty, non-numeric, zero, or negative values disable pruning |
 | `OMO_CODING_AGENT_DIR` | `~/.omo/agent` | OmO agent directory. It wins over the `SENPI_` alias and anchors the default state and task store paths |
 | `SENPI_CODING_AGENT_DIR` | `~/.omo/agent` | Compatibility alias for `OMO_CODING_AGENT_DIR` |
 | `HERDR_ENV` | unset | Must be exactly `1` for the extension to activate |
@@ -567,6 +567,9 @@ Modules are grouped by role. Every module in `src/` is listed once below.
 - `src/run-summary.mjs` aggregates node windows, durations, and totals for the
   run overview without I/O or a hidden clock.
 - `src/demo.mjs` produces the deterministic fake world.
+- `src/limits.mjs` owns the shared numeric ceilings: the 4 MiB record read
+  cap, the 64 MiB state read cap, the 8-file scan batch, and snapshot
+  cardinality limits.
 - `src/records.mjs` resolves raw task and checkpoint records through bounded,
   root-checked reads.
 - `src/viewer-snapshot.mjs` reads state files under a hard byte ceiling, checks
@@ -668,12 +671,16 @@ Modules are grouped by role. Every module in `src/` is listed once below.
   light/dark appearance.
 - `src/config.mjs` loads and atomically saves the language and theme, and
   resolves the stale threshold.
-- `src/env.mjs` centralizes parsing for the studio's own settings and paths.
-  Terminal variables such as `NO_COLOR` and `COLORTERM` stay with the modules
-  that read them.
+- `src/env.mjs` centralizes parsing for the studio's own settings and paths,
+  PAGER, agent-dir, and PATH lookup. Terminal variables (`NO_COLOR`,
+  `COLORFGBG`, `COLORTERM`, `TERM`, `WT_SESSION`) and display-home shortening
+  stay with the modules that read them.
 - `src/herdr.mjs` resolves the herdr binary and wraps its pane commands.
-- `src/layout.mjs` owns the installed generation tree paths and the
-  `current.json` pointer the installer writes and the extension reads.
+- `src/layout.mjs` owns the installed generation tree paths, generation naming
+  and parsing, and the `current.json` pointer the installer writes and the
+  extension reads.
+- `src/session-path.mjs` parses the `/senpi-task/` boundary for child-session
+  detection, child task ids, and session store roots.
 - `src/runtime.mjs` probes for Bun 1.4+ or Node 24+.
 - `src/storage.mjs` reads and atomically writes JSON.
 - `src/retention.mjs` prunes only owned snapshot files past the retention

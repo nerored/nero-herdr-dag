@@ -3,7 +3,8 @@ import { fileURLToPath } from 'node:url';
 import { DagPane } from './src/controller.mjs';
 import { createHerdr, herdrSession } from './src/herdr.mjs';
 import { readEnv } from './src/env.mjs';
-import { generationPointer } from './src/layout.mjs';
+import { generationPointer, parseGeneration } from './src/layout.mjs';
+import { isChildSession } from './src/session-path.mjs';
 import { resolveViewerRuntime } from './src/runtime.mjs';
 import { tapStreams } from './src/stream-tap.mjs';
 import { resolveTaskStateDirs } from './src/task-data.mjs';
@@ -15,7 +16,8 @@ import { resolveTaskStateDirs } from './src/task-data.mjs';
 // there.
 export function installLocation(moduleUrl) {
   const dir = dirname(fileURLToPath(moduleUrl));
-  const generation = /^generation-\d+$/.test(basename(dir)) ? basename(dir) : undefined;
+  const name = basename(dir);
+  const generation = parseGeneration(name) === undefined ? undefined : name;
   return {
     generation,
     pointer: generation === undefined ? undefined : generationPointer(dirname(dir)),
@@ -44,7 +46,7 @@ export default function extension(pi, { moduleUrl = import.meta.url } = {}) {
   pi.on('session_start', async (_event, ctx) => {
     if (ctx.mode !== 'tui') return;
     await stop();
-    if (/[/\\]senpi-task[/\\]children[/\\]/.test(ctx.sessionManager.getSessionFile?.() ?? '')) return;
+    if (isChildSession(ctx.sessionManager.getSessionFile?.() ?? '')) return;
     const sessionId = ctx.sessionManager.getSessionId();
     const cwd = pi.cwd ?? process.cwd();
     const taskStateDirs = resolveTaskStateDirs({

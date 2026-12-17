@@ -1,11 +1,11 @@
 import { clean, segments } from './text.mjs';
+import { childTaskId } from './session-path.mjs';
 
 const BARREL = Symbol.for('omo.senpi-task.senpiBarrel');
 const HUB = Symbol.for('herdr-dag-studio.streamHub');
 const forwarded = new Set(['turn_start', 'message_update', 'message_end', 'tool_execution_start',
   'tool_execution_end', 'auto_retry_start', 'agent_end']);
 const TAIL = 200;
-const childTask = /[/\\]senpi-task[/\\]children[/\\](st_[A-Za-z0-9_-]{1,253})[/\\]/;
 
 function hub(global) {
   global[HUB] ??= {};
@@ -101,7 +101,7 @@ export function tapStreams(onUpdate, { global = globalThis, onUnsupported = () =
   const listener = (session, event) => {
     let taskId = sessions.get(session);
     if (taskId === undefined) {
-      taskId = childTask.exec(session.sessionFile ?? '')?.[1] ?? null;
+      taskId = childTaskId(session.sessionFile ?? '') ?? null;
       sessions.set(session, taskId);
     }
     if (!taskId) return;

@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { osc52, payloadLines } from '../src/clipboard.mjs';
+import { commandExists, osc52, pagerCommand, payloadLines } from '../src/clipboard.mjs';
 import {
   diagnosisCopyText, diagnosisFor, diagnosisForKey, diagnosisPathsText,
 } from '../src/diagnosis.mjs';
-import { safeFileWithin } from '../src/safe-path.mjs';
+import { SAFE_PATH, absolutePath, safeFileWithin } from '../src/safe-path.mjs';
 import { modeFor, normalizeSnapshot } from '../src/model.mjs';
 
 const decodeOsc52 = escape =>
@@ -114,6 +114,31 @@ test('safe open accepts an in-root record whose name begins with two dots', t =>
   const record = join(root, '..notes.json');
   writeFileSync(record, '{}');
   assert.equal(safeFileWithin(root, record), realpathSync(record));
+});
+
+// Pager lookup uses the same executable-file check as herdr discovery.
+test('pager lookup rejects non-executable files', t => {
+  if (process.platform === 'win32') return t.skip('POSIX executable bits');
+  const dir = mkdtempSync(join(tmpdir(), 'dag-pager-exec-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(dir, { recursive: true });
+  const bin = join(dir, 'less');
+  writeFileSync(bin, '#!/bin/sh\n');
+  chmodSync(bin, 0o644);
+  assert.equal(commandExists('less', { PATH: dir }), false);
+  assert.equal(pagerCommand({ PATH: dir }), undefined);
+  chmodSync(bin, 0o755);
+  assert.equal(commandExists('less', { PATH: dir }), true);
+  assert.deepEqual(pagerCommand({ PATH: dir }), { command: 'less', args: ['-R'] });
+});
+
+// Absolute paths reject C0/C1 control characters, including ESC/CSI.
+test('SAFE_PATH rejects C0 and C1 control characters', () => {
+  for (const bad of ['/tmp/esc\x1b[31m', '/tmp/csi\x9b31m', '/tmp/nul\0', '/tmp/tab\there', '/tmp/del\x7f']) {
+    assert.equal(SAFE_PATH.test(bad), false, JSON.stringify(bad));
+    assert.equal(absolutePath(bad), undefined, JSON.stringify(bad));
+  }
+  assert.equal(SAFE_PATH.test('/tmp/ok-path_1.json'), true);
 });
 
 // Truncating at a fixed UTF-16 offset must not cut an astral character in half.

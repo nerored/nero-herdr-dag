@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { pagerCommand } from '../src/clipboard.mjs';
 import { safeFileWithin } from '../src/safe-path.mjs';
 import { normalizeSnapshot } from '../src/model.mjs';
-import { recordForKey } from '../src/records.mjs';
+import { MAX_RECORD_BYTES, recordForKey } from '../src/records.mjs';
 import { detailsSubjectKey, diagnosisForSelection, recordForSelection, renderApp } from '../src/render.mjs';
 import { terminalRestoreSequence } from '../src/viewer.mjs';
 import { baseUi as makeBaseUi, createUtf8Decoder, makeTaskStore, renderWith, themeFor, waitForJsonFile, within } from './helpers.mjs';
@@ -318,7 +318,7 @@ test('missing, non-JSON, outside-root, and symlinked records are refused', t => 
   assert.equal(safeFileWithin(root, taskPath), taskPath);
 
   // A record over the size cap is refused rather than piped into the terminal.
-  writeFileSync(taskPath, Buffer.alloc(4 * 1024 * 1024 + 1, 0x7b));
+  writeFileSync(taskPath, Buffer.alloc(MAX_RECORD_BYTES + 1, 0x7b));
   const oversizedRecord = recordForSelection(snapshot, baseUi);
   assert.equal(oversizedRecord.openPath, undefined);
   assert.equal(recordForKey('o', oversizedRecord).kind, 'unavailable');

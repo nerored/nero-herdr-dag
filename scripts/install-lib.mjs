@@ -6,13 +6,12 @@ import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm } from 'nod
 import { constants } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
-import { generationPointer, integrationDirectory, studioDirectory } from '../src/layout.mjs';
+import { pathValue, readEnv } from '../src/env.mjs';
+import { generationPointer, integrationDirectory, parseGeneration, studioDirectory } from '../src/layout.mjs';
 
 export const marker = '// managed by herdr-dag-studio';
 export const entry = 'omo-herdr-dag-studio.js';
 export const DEFAULT_KEEP_GENERATIONS = 2;
-
-const generationPattern = /^generation-(\d+)$/;
 
 export function parseArgs(argv, { command = 'install', env = process.env, home = homedir() } = {}) {
   const tokens = [...argv];
@@ -25,6 +24,11 @@ export function parseArgs(argv, { command = 'install', env = process.env, home =
       throw new Error('--keep-generations requires a non-negative integer');
     }
     return Number(value);
+  };
+  const readAgentDir = value => {
+    const trimmed = typeof value === 'string' ? value.trim() : '';
+    if (!trimmed || trimmed.startsWith('-')) throw new Error('--agent-dir requires a value');
+    return trimmed;
   };
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index];
@@ -39,26 +43,23 @@ export function parseArgs(argv, { command = 'install', env = process.env, home =
       continue;
     }
     if (token === '--agent-dir') {
-      const value = tokens[index + 1];
-      if (value === undefined || value.trim() === '' || value.startsWith('-')) {
-        throw new Error('--agent-dir requires a value');
-      }
-      rawAgentDir = value;
+      rawAgentDir = readAgentDir(tokens[index + 1]);
       index++;
       continue;
     }
     if (token.startsWith('--agent-dir=')) {
-      const value = token.slice('--agent-dir='.length);
-      if (value.trim() === '') throw new Error('--agent-dir requires a value');
-      rawAgentDir = value;
+      rawAgentDir = readAgentDir(token.slice('--agent-dir='.length));
       continue;
     }
     throw new Error(`Unknown option: ${token}`);
   }
-  const fallback = [env.OMO_CODING_AGENT_DIR, env.SENPI_CODING_AGENT_DIR, join(home, '.omo', 'agent')]
-    .find(value => typeof value === 'string' && value.trim() !== '');
-  const raw = rawAgentDir ?? fallback;
-  const expanded = raw === '~' ? home : raw.startsWith('~/') ? join(home, raw.slice(2)) : raw;
+  const raw = rawAgentDir ?? readEnv(env).agentDir;
+  const cleaned = pathValue(raw) ?? raw;
+  // Preserve an injected home for the default/`~` form while normal paths
+  // come from the shared reader and trimmer.
+  const expanded = home !== homedir() && (cleaned === homedir() || cleaned.startsWith(`${homedir()}${sep}`))
+    ? join(home, cleaned === homedir() ? '' : cleaned.slice(homedir().length + 1))
+    : cleaned;
   return { agentDir: resolve(expanded), dryRun, keepGenerations };
 }
 
@@ -169,11 +170,8 @@ export async function mkdirExclusive(path, label, mode = 0o700) {
 }
 
 export const generationNumbers = names => names
-  .map(name => generationPattern.exec(name))
-  .filter(Boolean)
-  .map(match => Number(match[1]));
-
-export const generationName = number => `generation-${String(number).padStart(6, '0')}`;
+  .map(parseGeneration)
+  .filter(number => number !== undefined);
 
 // Keep the newest `keep` generations (at least one) and always keep the
 // generation current.json points at. Anything older is owned backup data.
@@ -189,8 +187,9 @@ export async function pruneGenerations(container, { keep, current, keepCurrent =
       return { retained: current ? [current] : [], removed: [] };
     }
   }
-  const existing = names.filter(name => generationPattern.test(name))
-    .map(name => ({ name, number: Number(generationPattern.exec(name)[1]) }))
+  const existing = names
+    .map(name => ({ name, number: parseGeneration(name) }))
+    .filter(item => item.number !== undefined)
     .sort((a, b) => a.number - b.number)
     .map(item => item.name);
   // `current` may be the generation the installer is about to create, so it

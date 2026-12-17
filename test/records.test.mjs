@@ -5,6 +5,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { MAX_RECORD_BYTES as SHARED_MAX_RECORD_BYTES } from '../src/limits.mjs';
 import { modeFor, normalizeSnapshot } from '../src/model.mjs';
 import {
   MAX_RECORD_BYTES, recordForKey, recordRoot, recordTargetFor, relativeDisplay,
@@ -21,6 +22,10 @@ const makeStore = (t, prefix = 'dag-records-') => {
 
 // A record root is trusted only when it is an absolute, control-free path; the
 // derived document then passes the containment, extension, and size gates.
+test('record limits come from the shared limits owner', () => {
+  assert.equal(MAX_RECORD_BYTES, SHARED_MAX_RECORD_BYTES);
+});
+
 test('record roots and safe record paths enforce absolute, JSON, and size gates', t => {
   const root = makeStore(t);
   assert.equal(recordRoot('relative/store'), undefined);

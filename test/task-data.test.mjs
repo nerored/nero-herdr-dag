@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { MAX_RECORD_BYTES } from '../src/limits.mjs';
 import { normalizeOmOTask, resolveTaskStateDirs, TaskData } from '../src/task-data.mjs';
 import { normalizeSnapshot, normalizeTask } from '../src/model.mjs';
 import { graphemeSlice, segments } from '../src/text.mjs';
@@ -1218,7 +1219,7 @@ test('writeJson removes its temporary file and rethrows when rename fails', asyn
 test('task records above the size cap are rejected without being loaded', async t => {
   const repo = await tempStore(t, 'dag-oversized-repo-');
   await seed(repo, { 'st_small.json': record('st_small') });
-  const oversized = JSON.stringify({ ...record('st_huge'), padding: 'x'.repeat(4 * 1024 * 1024 + 1) });
+  const oversized = JSON.stringify({ ...record('st_huge'), padding: 'x'.repeat(MAX_RECORD_BYTES + 1) });
   await writeFile(join(repo, 'tasks', 'st_huge.json'), oversized);
 
   const messages = [];

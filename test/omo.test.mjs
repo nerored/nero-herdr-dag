@@ -45,6 +45,24 @@ test('the OmO settings override uses the studio name and keeps the old alias', a
   }), 'grok-night');
 });
 
+test('the appearance cache follows the configured OmO settings directory', async t => {
+  const agent = await temporaryAgentDir(t);
+  const settingsDir = await temporaryAgentDir(t);
+  const settings = join(settingsDir, 'settings.json');
+  await writeFile(settings, JSON.stringify({ theme: 'grok-night' }));
+  await mkdir(join(settingsDir, 'cache'), { recursive: true });
+  await writeFile(join(settingsDir, 'cache', 'terminal-theme.json'), JSON.stringify({ terminalTheme: 'light' }));
+  await mkdir(join(agent, 'cache'), { recursive: true });
+  await writeFile(join(agent, 'cache', 'terminal-theme.json'), JSON.stringify({ terminalTheme: 'dark' }));
+
+  assert.equal(await loadOmoAppearance({
+    env: { OMO_CODING_AGENT_DIR: agent, OMO_HERDR_DAG_STUDIO_OMO_SETTINGS: settings, COLORFGBG: '15;0' },
+  }), 'light');
+  assert.equal(await loadOmoAppearance({
+    env: { OMO_CODING_AGENT_DIR: agent, COLORFGBG: '15;0' },
+  }), 'dark');
+});
+
 test("OmO's cached terminal appearance wins, COLORFGBG is the fallback", async t => {
   const dir = await temporaryAgentDir(t);
   await mkdir(join(dir, 'cache'), { recursive: true });

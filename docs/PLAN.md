@@ -395,6 +395,7 @@ src/task-data.mjs         任务存储读取、合并、父子关系
 src/dir-watch.mjs         惰性创建目录的监听封装：跟随祖先创建、重新挂载、失效退避重试
 src/run-summary.mjs       运行级聚合（token/成本/缓存/时长/关键路径/并行度）
 src/demo.mjs              周期性假数据引擎
+src/limits.mjs            共享数值上限（4 MiB 记录读取、64 MiB 状态读取、8 文件扫描批次、快照基数限制）
 src/records.mjs           记录文件的有界读取、条目元数据与相对显示路径
 src/viewer-snapshot.mjs   状态文件有界读取、快照上限校验、读取失败占位与证据、会话标识
 src/text.mjs              grapheme、宽字符、fit/fitTail/wrap
@@ -431,9 +432,10 @@ src/viewer-runtime.mjs    终端初始化/恢复、帧节奏与定时器、pager
 src/controller.mjs        事件串行队列、快照写入、pane 生命周期
 src/omo.mjs               OmO agent 目录、project key、主题与明暗外观
 src/config.mjs            语言/主题配置读取与串行原子保存（~/.config/nero-herdr-dag/config.json）、STALE 阈值
-src/env.mjs               所有环境变量的单一解析入口（配置、状态、任务存储、runtime、herdr）
-src/herdr.mjs             herdr pane CLI 封装
-src/layout.mjs            安装代际目录与 current.json 指针路径（安装器与扩展共用）
+src/env.mjs               studio 设置/路径、PAGER、agent-dir 与 PATH 查找的共享解析入口（终端外观与 home 缩短由读取模块处理）
+src/herdr.mjs             herdr 二进制解析与 pane CLI 封装
+src/layout.mjs            安装代际目录、代际命名/解析与 current.json 指针路径（安装器、扩展、viewer、controller 共用）
+src/session-path.mjs      /senpi-task/ 边界解析：子会话判断、子任务 id、会话存储根目录
 src/runtime.mjs           Bun 1.4+ / Node 24+ 探测
 src/storage.mjs           原子 JSON 读写
 src/retention.mjs         过期快照清理

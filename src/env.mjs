@@ -1,13 +1,20 @@
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 
-// Single, documented reader for every environment variable DAG Studio
-// consumes. Call sites pass an env object (process.env unless a caller is
-// testing) and receive parsed values; no module re-implements a parse rule.
+// Shared reader for the studio's own environment settings and path expansion.
+// Call sites pass an env object (process.env unless a caller is testing) and
+// receive parsed values for studio settings/paths, PAGER, agent-dir, and PATH
+// lookup, so those parse rules have one owner.
+//
+// Terminal appearance and display-home variables remain reader-owned and are
+// listed here explicitly rather than parsed by readEnv:
+//   NO_COLOR (viewer.mjs)
+//   COLORFGBG, COLORTERM, TERM, WT_SESSION (theme.mjs)
+//   HOME (render-subject.mjs display-home shortening)
 //
 // name                         type   default                         invalid value / notes
 // OMO_HERDR_DAG_STUDIO_STALE_MS int   60000 ms                        <=0, empty or non-numeric -> default
-// OMO_HERDR_DAG_STUDIO_RETENTION_DAYS int 14                           <=0 or non-numeric -> 0 (disables pruning)
+// OMO_HERDR_DAG_STUDIO_RETENTION_DAYS int 14                           undefined/null -> 14; blank, <=0 or non-numeric -> 0 (disables pruning)
 // NERO_HERDR_DAG_CONFIG_DIR     path  ~/.config/nero-herdr-dag        trimmed, ~/ expanded, resolved
 // OMO_HERDR_DAG_STUDIO_STATE_DIR path join(agentDir,herdr-dag-studio) raw value; empty string is preserved
 // OMO_HERDR_DAG_STUDIO_TASK_STATE_DIRS list (delimiter-separated) []   each item trimmed, ~/ expanded, trailing / removed
@@ -23,8 +30,7 @@ import { delimiter, join, resolve } from 'node:path';
 // HERDR_PANE_ID                 string (unset)                        raw value
 // HERDR_SOCKET_PATH             string (unset)                        raw value
 // PATH                          string ''                              raw value; searched for herdr
-// PAGER                         string (unset)                        raw value; read by clipboard.mjs (not yet
-//                                                                      migrated: that module is outside this fix)
+// PAGER                         string (unset)                        raw value; parsed by clipboard.mjs via readEnv
 export const ENV_NAMES = Object.freeze({
   STALE_AFTER_MS: 'OMO_HERDR_DAG_STUDIO_STALE_MS',
   RETENTION_DAYS: 'OMO_HERDR_DAG_STUDIO_RETENTION_DAYS',
@@ -61,7 +67,7 @@ function expandHome(value) {
 // The result is not resolved here: callers that need an absolute path resolve
 // it (configDir) while task-store roots keep their relative form until the
 // descriptor builder canonicalizes them.
-function pathValue(value) {
+export function pathValue(value) {
   const trimmed = text(value);
   if (!trimmed) return undefined;
   const expanded = expandHome(trimmed);
@@ -84,11 +90,13 @@ function staleAfterMsFrom(value) {
   return Math.max(1, Math.floor(milliseconds));
 }
 
-// Retention is deliberately different: any invalid value disables pruning (0)
+// Retention is deliberately different: an absent value uses the default
+// window, while a present-but-blank or invalid value disables pruning (0)
 // rather than guessing a window and deleting the user's snapshots.
 function retentionDaysFrom(value) {
-  const trimmed = value === undefined || value === null ? '' : String(value).trim();
-  if (!trimmed) return DEFAULT_RETENTION_DAYS;
+  if (value === undefined || value === null) return DEFAULT_RETENTION_DAYS;
+  const trimmed = String(value).trim();
+  if (!trimmed) return 0;
   const days = Number(trimmed);
   if (!Number.isFinite(days) || days <= 0) return 0;
   return days;
