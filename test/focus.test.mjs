@@ -381,6 +381,7 @@ test('production scrollbar track and thumb interactions preserve selection and f
   viewer.onMouseEvent({ button: 0, x: bar.x, y: bar.y + bar.thumbH + 1, release: false });
   assert.ok(viewer.ui.runsScrollTarget > initialTarget, 'track click increases target offset');
   viewer.draw();
+  viewer.draw();
   assert.ok(viewer.lastRender.scroll.runs.offset > initialRendered, 'track click changes rendered offset');
   const dragged = viewer.lastRender.scroll.runs.bar;
   viewer.onMouseEvent({ button: 0, x: dragged.x, y: dragged.thumbTop + 1, release: false });
@@ -441,6 +442,7 @@ test('production modal wheel ownership isolates the background and tour clicks',
     if (viewer.ui.help) assert.ok(viewer.ui.helpScroll > 0, 'Help wheel scrolls Help only');
     assert.ok(viewer.ui.palette || viewer.ui.tour || viewer.ui.help || viewer.ui.settingsMenu || viewer.ui.switcher);
   }
+  viewer.ui.switcher = null;
   viewer.ui.palette = false; viewer.ui.help = false; viewer.ui.settingsMenu = false; viewer.ui.tour = 1; viewer.draw();
   const panel = viewer.lastRender.hitboxes.tourPanel;
   viewer.onMouseEvent({ button: 0, x: panel.x, y: panel.y, release: false });

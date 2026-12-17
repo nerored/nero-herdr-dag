@@ -69,7 +69,7 @@ test('active modal ownership follows the declared precedence table', async () =>
   assert.equal(activeModal({ tour: 1, help: true, settingsMenu: true }).id, 'tour');
   assert.equal(activeModal({ help: true, settingsMenu: true }).id, 'help');
   assert.equal(activeModal({ settingsMenu: true }).id, 'settings');
-  assert.equal(activeModal({}).id, undefined);
+  assert.equal(activeModal({}), null);
 });
 
 test('production AGENTS wheel and scrollbar paths update rendered offset and thumb', async () => {
@@ -95,7 +95,13 @@ test('production AGENTS wheel and scrollbar paths update rendered offset and thu
     assert.ok(viewer.lastRender.scroll.agents.bar.thumbTop > initialThumb, `${width}x${height} body wheel moves thumb`);
     const trackBar = viewer.lastRender.scroll.agents.bar;
     const beforeTrack = viewer.ui.agentScrollTarget;
-    viewer.onMouseEvent({ button: 0, x: trackBar.x, y: trackBar.y + trackBar.thumbH + 2, release: false });
+    const trackY = trackBar.thumbTop > trackBar.y
+      ? trackBar.y
+      : trackBar.thumbTop + trackBar.thumbH < trackBar.y + trackBar.h
+        ? trackBar.y + trackBar.h - 1
+        : null;
+    assert.notEqual(trackY, null, `${width}x${height} scrollbar track has clickable non-thumb space`);
+    viewer.onMouseEvent({ button: 0, x: trackBar.x, y: trackY, release: false });
     viewer.draw();
     assert.ok(viewer.ui.agentScrollTarget > beforeTrack, `${width}x${height} track click increases target`);
     assert.ok(viewer.lastRender.scroll.agents.offset > 0);
