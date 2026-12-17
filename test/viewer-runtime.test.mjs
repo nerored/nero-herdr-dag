@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -440,6 +440,32 @@ test('failed pager preparation does not re-enter the terminal', async () => {
   assert.equal(fixture.writes.filter(text => text.includes('\x1b[?1049l')).length, 0);
   assert.ok(fixture.toasts.some(toast => toast.text.includes('pager')));
   await fixture.runtime.close({ code: 0 });
+});
+
+test('viewer state reads follow symlinks through the shared bounded reader', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'viewer-runtime-reader-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const target = join(dir, 'target.json');
+  writeFileSync(target, JSON.stringify(stateSnapshot));
+  const link = join(dir, 'link.json');
+  symlinkSync(target, link);
+  const { viewer } = await createTestViewer({
+    args: { statePath: link, once: true, noColor: true, noMotion: true },
+    deps: {
+      loadConfig: async () => ({}),
+      loadOmoTheme: async () => 'system',
+      loadOmoAppearance: async () => ({}),
+      loadViewState: async (_path, sessionId) => ({ version: 1, sessionId, expanded: {} }),
+      saveViewState: async () => {},
+    },
+  });
+  try {
+    const loaded = await viewer.loadState(true);
+    assert.equal(loaded.kind, 'ok');
+    assert.equal(viewer.snapshot.runs[0].id, 'run');
+  } finally {
+    await viewer.close({ code: 0 });
+  }
 });
 
 test('pager success restores then re-enters once and suspends frame scheduling', async () => {

@@ -1,13 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { watch } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DagPane, dagTitle, isDagViewerPane, MAX_CHECKPOINT_BYTES } from '../src/controller.mjs';
 import { DemoEngine } from '../src/demo.mjs';
 import { nodeForTask, normalizeSnapshot } from '../src/model.mjs';
+import { t as translateMessage } from '../src/i18n.mjs';
 import { readJson, writeJson } from '../src/storage.mjs';
+import { ViewerSnapshotError, readBoundedJsonFile, readStateFile } from '../src/viewer-snapshot.mjs';
 
 const raw = new DemoEngine({ now: 1_000_000, startOffset: 32_000 }).snapshot(1_000_000);
 const run = raw.runs[0];
@@ -1150,6 +1152,190 @@ test('a pane from the current generation opens without a warning', async t => {
   });
   assert.equal(await controller.open(), 'viewer');
   assert.deepEqual(messages, []);
+});
+
+test('direct save writes the snapshot without herdr and open ensures once', async t => {
+  const mock = fixture();
+  const { controller } = await setup(t, mock.herdr);
+  controller.runs = [run];
+  const ensures = [];
+  const ensure = controller.ensure.bind(controller);
+  controller.ensure = async (...args) => {
+    ensures.push(args);
+    return ensure(...args);
+  };
+  await controller.save(true);
+  assert.deepEqual(ensures, [], 'save never calls ensure');
+  assert.equal(mock.calls.length, 0, 'save never invokes herdr');
+  assert.ok((await readJson(controller.stateFile)).runs.some(item => item.id === run.id));
+
+  assert.equal(await controller.open(), 'viewer');
+  assert.deepEqual(ensures, [[true]], 'open ensures once after saving');
+  assert.equal(mock.calls.filter(call => call[0] === 'split').length, 1);
+});
+
+test('lifecycle events call ensure(false) explicitly after saving', async t => {
+  const mock = fixture();
+  const { controller } = await setup(t, mock.herdr);
+  const ensures = [];
+  const ensure = controller.ensure.bind(controller);
+  controller.ensure = async (...args) => {
+    ensures.push(args);
+    return ensure(...args);
+  };
+  await controller.receive({ parent_session_id: 'session-1', runs: [run] });
+  assert.deepEqual(ensures, [[false]]);
+  ensures.length = 0;
+  await controller.receiveTasks(liveTaskPayload('st_ensure', { updatedAt: '2026-11-10T08:00:00.000Z' }));
+  assert.deepEqual(ensures, [[false]]);
+});
+
+test('stop refreshes tasks before stopping taskData and saves without a post-stop rescan', async t => {
+  const mock = fixture();
+  const { stateDir, controller } = await setup(t, mock.herdr);
+  controller.taskData.merge({ task_id: 'st_stop', parent_session_id: 'session-1', status: 'running' });
+  controller.taskData.merge({
+    task_id: 'st_done', parent_session_id: 'session-1', status: 'completed',
+    final_response: 'persisted final response',
+  });
+  controller.outputs.set('st_stop', { reply: 'live tail' });
+  const order = [];
+  let scans = 0;
+  const refresh = controller.taskData.refresh.bind(controller.taskData);
+  controller.taskData.refresh = async (...args) => {
+    scans++;
+    order.push('refresh');
+    return refresh(...args);
+  };
+  const stopTaskData = controller.taskData.stop.bind(controller.taskData);
+  controller.taskData.stop = (...args) => {
+    order.push('taskData.stop');
+    return stopTaskData(...args);
+  };
+  let saveArgs;
+  const save = controller.save.bind(controller);
+  controller.save = async (...args) => {
+    order.push('save');
+    saveArgs = args;
+    return save(...args);
+  };
+
+  await controller.stop();
+
+  assert.equal(scans, 1, 'shutdown scans tasks exactly once');
+  assert.deepEqual(order, ['refresh', 'taskData.stop', 'save']);
+  assert.deepEqual(saveArgs, [false, false], 'final save does not refresh after stopping');
+  const state = await readJson(join(stateDir, `${controller.key}.json`));
+  assert.equal(state.connected, false);
+  assert.equal(state.tasks.find(task => task.id === 'st_stop').reply, 'live tail');
+  assert.equal(state.tasks.find(task => task.id === 'st_done').reply, 'persisted final response');
+  assert.equal(controller.tasks.length, 2, 'final tasks map is preserved');
+  assert.equal(controller.outputs.size, 0);
+  assert.equal(controller.streams.size, 0);
+});
+
+test('controller failures localize and clean injected errors and generation values', async t => {
+  const messages = [];
+  const mock = fixture();
+  const { controller } = await setup(t, mock.herdr, {
+    notify: message => messages.push(message),
+    translate: (key, params) => translateMessage('zh', key, params),
+    installGeneration: 'generation-000004',
+  });
+  const control = `${String.fromCharCode(27)}[31m`;
+  const hostile = `${control}${'x'.repeat(600)}`;
+
+  await assert.rejects(controller.enqueue(async () => { throw new Error(`boom${hostile}`); }), /boom/);
+  await Promise.resolve();
+  const job = messages.find(message => message.startsWith('DAG Studio：'));
+  assert.ok(job, 'enqueue failure is localized');
+  assert.match(job, /boom/);
+  assert.doesNotMatch(job, /[\x00-\x08\x0b-\x1f\x7f]/);
+  assert.ok(job.length < 320, `enqueue failure is bounded (${job.length})`);
+
+  controller.herdr = async (...args) => {
+    if (args[0] === 'close') throw new Error(`close${hostile}`);
+    return {};
+  };
+  await controller.closePane('viewer');
+  const close = messages.find(message => message.includes('关闭失败'));
+  assert.ok(close, 'close failure is localized');
+  assert.doesNotMatch(close, /[\x00-\x08\x0b-\x1f\x7f]/);
+  assert.ok(close.length < 320, `close failure is bounded (${close.length})`);
+
+  await writeJson(controller.generationFile, { generation: 'generation-000009' });
+  await controller.checkPaneGeneration({ paneId: 'viewer', generation: 'generation-000003' });
+  const stale = messages.find(message => message.includes('当前安装'));
+  assert.ok(stale, 'stale pane warning is localized');
+  assert.match(stale, /generation-000003/);
+  assert.match(stale, /generation-000009/);
+
+  controller.generationFile = join(controller.stateDir, 'missing-current.json');
+  await controller.checkPaneGeneration({ paneId: 'viewer', generation: 'generation-000003' });
+  const missing = messages.find(message => message.includes('缺失'));
+  assert.ok(missing, 'missing pointer warning is localized');
+  assert.match(missing, /missing-current\.json/);
+});
+
+test('shared bounded JSON reader enforces caps, symlink policy, errorFactory, and openFn', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dag-reader-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const target = join(root, 'target.json');
+  await writeJson(target, { version: 3, runs: [] });
+  const linked = join(root, 'linked.json');
+  await symlink(target, linked);
+  const opened = [];
+  const trackingOpen = async (path, flags) => {
+    opened.push([path, flags]);
+    return open(path, flags);
+  };
+  const errorFactory = message => Object.assign(new Error(message), { custom: true });
+
+  await assert.rejects(
+    readBoundedJsonFile(linked, { maxBytes: 1024, rejectSymlinks: true, errorFactory, openFn: trackingOpen }),
+    error => error.custom === true && /symlink/.test(error.message),
+  );
+  assert.equal(opened.length, 0, 'symlink is rejected before opening');
+  assert.deepEqual(
+    await readBoundedJsonFile(linked, { maxBytes: 1024, openFn: trackingOpen }),
+    { version: 3, runs: [] },
+  );
+  assert.deepEqual(opened, [[linked, 'r']], 'state reads keep follow-symlink semantics');
+  assert.deepEqual(await readStateFile(linked, { maxBytes: 1024 }), { version: 3, runs: [] });
+  await assert.rejects(
+    readBoundedJsonFile(target, { maxBytes: 4, errorFactory }),
+    error => error.custom === true && /bytes \(limit 4\)/.test(error.message),
+  );
+  await assert.rejects(
+    readStateFile(target, { maxBytes: 4 }),
+    error => error instanceof ViewerSnapshotError && /bytes \(limit 4\)/.test(error.message),
+  );
+});
+
+test('malformed todo-state warnings route through the notifier instead of console.warn', async t => {
+  const mock = fixture();
+  const messages = [];
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => { warnings.push(args.map(String).join(' ')); };
+  t.after(() => { console.warn = originalWarn; });
+  const { controller } = await setup(t, mock.herdr, { notify: message => messages.push(message) });
+  const sessionFile = join(controller.stateDir, 'session.jsonl');
+  await writeFile(sessionFile, `${JSON.stringify({
+    type: 'custom',
+    customType: 'senpi.todo-state',
+    timestamp: '2026-11-10T09:00:00.000Z',
+    data: { phases: 'not-an-array' },
+  })}\n`);
+  controller.sessionFile = sessionFile;
+  await controller.refreshTodoEvents();
+  assert.ok(messages.some(message => message.includes('todo-state')));
+  const directory = join(controller.stateDir, 'session-dir');
+  await mkdir(directory);
+  controller.sessionFile = directory;
+  await controller.refreshTodoEvents();
+  assert.ok(messages.some(message => message.includes('Cannot read todo state')));
+  assert.deepEqual(warnings, []);
 });
 
 test('controller warning coalescing never grows past its cap', async t => {

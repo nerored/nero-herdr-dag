@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
-import { constants } from 'node:fs';
-import { lstat, open, readdir, stat } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { readJson, writeJson } from './storage.mjs';
 import { pruneExpiredSnapshots, retentionDaysFromEnv } from './retention.mjs';
@@ -13,6 +12,7 @@ import { BoundedKeySet } from './bounded-cache.mjs';
 import { DirectoryWatcher } from './dir-watch.mjs';
 import { MAX_RECORD_BYTES, SCAN_BATCH } from './limits.mjs';
 import { parseGeneration } from './layout.mjs';
+import { readBoundedJsonFile } from './viewer-snapshot.mjs';
 
 // Warning coalescing is session-lifetime state: store and record names are
 // input-controlled, so the dedupe set needs a cap. Keep the newest keys; an
@@ -20,43 +20,25 @@ import { parseGeneration } from './layout.mjs';
 // ones.
 const WARNING_KEYS = 256;
 // Checkpoint directories live in the project store, so a cloned or hostile
-// repository controls the names in them. Match the shared record cap and never
-// read more than one byte past it.
+// repository controls the names in them. records.mjs owns the 4 MiB record cap
+// policy and limits.mjs owns the numeric limit; the shared bounded reader
+// rejects symlinks and never reads more than one byte past the cap.
 export const MAX_CHECKPOINT_BYTES = MAX_RECORD_BYTES;
 const emptyCounts = () => ({ files: 0, accepted: 0, foreign: 0, invalid: 0 });
 
 // Read one checkpoint without following symlinks and without trusting the
-// directory entry's apparent size. lstat rejects the obvious cases; opening
-// with O_NOFOLLOW and re-checking the descriptor's size closes the lstat/open
-// race and the bounded read keeps the cost independent of the file's contents.
+// directory entry's apparent size. The shared reader keeps lstat/O_NOFOLLOW
+// symlink rejection, re-checks the open descriptor, and bounds the read.
 async function readCheckpoint(path) {
-  let info;
   try {
-    info = await lstat(path);
+    return await readBoundedJsonFile(path, {
+      maxBytes: MAX_CHECKPOINT_BYTES,
+      rejectSymlinks: true,
+      errorFactory: message => new Error(message),
+    });
   } catch (error) {
     if (error.code === 'ENOENT') return null;
     throw error;
-  }
-  if (info.isSymbolicLink()) throw new Error('checkpoint is a symlink');
-  if (!info.isFile()) throw new Error('checkpoint is not a regular file');
-  if (info.size > MAX_CHECKPOINT_BYTES) throw new Error(`checkpoint exceeds ${MAX_CHECKPOINT_BYTES} bytes`);
-  let handle;
-  try {
-    handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-  } catch (error) {
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  }
-  try {
-    const opened = await handle.stat();
-    if (!opened.isFile()) throw new Error('checkpoint is not a regular file');
-    if (opened.size > MAX_CHECKPOINT_BYTES) throw new Error(`checkpoint exceeds ${MAX_CHECKPOINT_BYTES} bytes`);
-    const buffer = Buffer.allocUnsafe(Math.min(opened.size, MAX_CHECKPOINT_BYTES) + 1);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    if (bytesRead > MAX_CHECKPOINT_BYTES) throw new Error(`checkpoint exceeds ${MAX_CHECKPOINT_BYTES} bytes`);
-    return JSON.parse(buffer.subarray(0, bytesRead).toString('utf8'));
-  } finally {
-    await handle.close();
   }
 }
 
@@ -228,7 +210,13 @@ export class DagPane {
     this.pendingStreamResolve = undefined;
     this.taskData = new TaskData({
       cwd, sessionId, stateDirs: this.taskStateDirs, notify,
-      onChange: () => { if (!this.stopped) this.enqueue(() => this.save(true)); },
+      onChange: () => {
+        if (this.stopped) return;
+        this.enqueue(async () => {
+          await this.save(true);
+          if (!this.stopped && (this.runs.length || this.tasks.length)) await this.ensure(false);
+        });
+      },
     });
   }
 
@@ -272,27 +260,32 @@ export class DagPane {
     try {
       installed = await readJson(this.generationFile);
     } catch (error) {
-      this.warnOnce('generation-pointer',
-        `DAG Studio: cannot read the install generation: ${clean(error?.message ?? error)}`);
+      this.warnOnceEmit('generation-pointer', 'generationRead',
+        { error: error?.message ?? error },
+        values => `DAG Studio: cannot read the install generation: ${values.error}`);
       return;
     }
     // An installed extension always has a pointer next to its generation; when
     // it is gone the install is broken, which is not a stale pane.
     if (installed === null) {
-      this.warnOnce('generation-pointer',
-        `DAG Studio: cannot read the install generation: ${this.generationFile} is missing.`);
+      this.warnOnceEmit('generation-pointer', 'generationMissing',
+        { path: this.generationFile },
+        values => `DAG Studio: cannot read the install generation: ${values.path} is missing.`);
       return;
     }
     const current = parseGeneration(installed?.generation);
     if (current === undefined || current <= pane) return;
-    this.warnOnce('pane-generation',
-      `DAG Studio: this pane was started by ${record.generation}, but the current install is ${installed.generation}. ` +
+    this.warnOnceEmit('pane-generation', 'paneGeneration',
+      { pane: record.generation, current: installed.generation },
+      values => `DAG Studio: this pane was started by ${values.pane}, but the current install is ${values.current}. ` +
       '/reload reloads the extension only; start a new session to run the new viewer.');
   }
 
   enqueue(job) {
     const result = this.queue.then(job);
-    this.queue = result.catch(error => this.notify(`DAG Studio: ${clean(error?.message ?? error)}`));
+    this.queue = result.catch(error => this.emit('enqueue',
+      { error: error?.message ?? error },
+      values => `DAG Studio: ${values.error}`));
     return result;
   }
 
@@ -312,6 +305,7 @@ export class DagPane {
       await this.refreshTodoEvents();
       this.runs = this.finalizeRuns(current);
       await this.save(true, false);
+      if (!this.stopped && (this.runs.length || this.tasks.length)) await this.ensure(false);
     });
   }
 
@@ -325,6 +319,7 @@ export class DagPane {
         // snapshot() is in-memory and reflects the live overlay just merged.
         this.tasks = this.taskData.snapshot();
         await this.save(true, false, true);
+        if (!this.stopped && (this.runs.length || this.tasks.length)) await this.ensure(false);
       }
     });
   }
@@ -362,7 +357,10 @@ export class DagPane {
         this.streamTimer = undefined;
         const settle = this.pendingStreamResolve;
         this.pendingStreamResolve = undefined;
-        this.enqueue(() => this.save(true, false)).then(settle, settle);
+        this.enqueue(async () => {
+          await this.save(true, false);
+          if (!this.stopped && (this.runs.length || this.tasks.length)) await this.ensure(false);
+        }).then(settle, settle);
       }, this.streamDelay);
       this.streamTimer.unref?.();
     });
@@ -418,13 +416,13 @@ export class DagPane {
     try {
       info = await stat(this.sessionFile);
     } catch {
-      this.todoEvents = await loadTodoEvents(this.sessionFile);
+      this.todoEvents = await loadTodoEvents(this.sessionFile, message => this.notify(message));
       this.todoFileKey = undefined;
       return this.todoEvents;
     }
     const key = `${info.mtimeMs}:${info.size}`;
     if (key !== this.todoFileKey) {
-      this.todoEvents = await loadTodoEvents(this.sessionFile);
+      this.todoEvents = await loadTodoEvents(this.sessionFile, message => this.notify(message));
       this.todoFileKey = key;
     }
     return this.todoEvents;
@@ -574,7 +572,6 @@ export class DagPane {
       runs: this.runs,
       tasks,
     });
-    if (connected && !this.stopped && (this.runs.length || tasks.length)) await this.ensure(false);
   }
 
   // OmO writes run checkpoints under <root>/dag/runs, outside the tasks
@@ -587,8 +584,9 @@ export class DagPane {
       const watcher = new DirectoryWatcher({
         target: checkpoint.dir,
         onChange: () => this.scheduleRunRescan(),
-        onError: error => this.warnOnce(`watch-runs:${checkpoint.source}`,
-          `DAG Studio: Run watcher: ${clean(error?.message ?? error)}`),
+        onError: error => this.warnOnceEmit(`watch-runs:${checkpoint.source}`, 'runWatcher',
+          { error: error?.message ?? error },
+          values => `DAG Studio: Run watcher: ${values.error}`),
       });
       this.runWatchers.set(checkpoint.source, watcher);
       watcher.start();
@@ -603,9 +601,18 @@ export class DagPane {
       this.enqueue(async () => {
         await this.restoreRuns();
         await this.save(true, false);
+        if (!this.stopped && (this.runs.length || this.tasks.length)) await this.ensure(false);
       }).catch(() => {});
     }, this.runScanDelay);
     this.runRescanTimer.unref?.();
+  }
+
+  async restoreCachedState() {
+    const state = await readJson(this.stateFile);
+    if (state?.sessionId !== this.sessionId) return;
+    this.runs = Array.isArray(state.runs) ? state.runs : [];
+    this.cacheRunIds = new Set(this.runs.map(run => run?.id).filter(Boolean));
+    this.taskData.restore(state.tasks);
   }
 
   start() {
@@ -613,38 +620,31 @@ export class DagPane {
       await pruneExpiredSnapshots(this.stateDir, {
         keepFiles: [basename(this.stateFile), basename(this.recordFile), `${basename(this.stateFile)}.view.json`],
         days: this.retentionDays,
-        notify: message => this.notify(`DAG Studio: ${message}`),
+        notify: message => this.emit('retention', { error: message },
+          values => `DAG Studio: Cannot prune expired snapshots: ${values.error}`),
       });
-      const state = await readJson(this.stateFile);
-      if (state?.sessionId === this.sessionId) {
-        this.runs = Array.isArray(state.runs) ? state.runs : [];
-        this.cacheRunIds = new Set(this.runs.map(run => run?.id).filter(Boolean));
-        this.taskData.restore(state.tasks);
-      }
+      await this.restoreCachedState();
       this.taskData.start();
       this.startRunWatchers();
       if (!this.rateTimer) {
         this.rateTimer = setInterval(() => {
           if (this.stopped || !this.taskData.sampleRates()) return;
-          this.enqueue(() => this.save(true));
+          this.enqueue(async () => {
+            await this.save(true);
+            if (!this.stopped && (this.runs.length || this.tasks.length)) await this.ensure(false);
+          });
         }, 1000);
         this.rateTimer.unref?.();
       }
       await this.restoreRuns();
       await this.save(true);
+      if (!this.stopped && (this.runs.length || this.tasks.length)) await this.ensure(false);
     });
   }
 
   open() {
     return this.enqueue(async () => {
-      if (!this.runs.length) {
-        const state = await readJson(this.stateFile);
-        if (state?.sessionId === this.sessionId) {
-          this.runs = Array.isArray(state.runs) ? state.runs : [];
-          this.cacheRunIds = new Set(this.runs.map(run => run?.id).filter(Boolean));
-          this.taskData.restore(state.tasks);
-        }
-      }
+      if (!this.runs.length) await this.restoreCachedState();
       await this.restoreRuns();
       await this.save(true);
       const paneId = await this.ensure(true);
@@ -674,7 +674,10 @@ export class DagPane {
   async closePane(paneId) {
     try { await this.herdr('close', paneId); }
     catch (error) {
-      if (!missingPane(error)) this.notify(`DAG Studio: close failed: ${error.message}`);
+      if (!missingPane(error)) {
+        this.emit('paneClose', { error: error?.message ?? String(error) },
+          values => `DAG Studio: close failed: ${values.error}`);
+      }
     }
   }
 
@@ -756,14 +759,20 @@ export class DagPane {
     this.runRescanTimer = undefined;
     for (const watcher of this.runWatchers.values()) watcher.stop();
     this.runWatchers.clear();
-    this.taskData.stop();
     // Save the final snapshot before dropping the live excerpts so a task that
     // had streamed output still carries it into the disconnected state file.
-    // A failed final write must not reject shutdown: session_start awaits stop()
-    // before constructing the next controller.
+    // Refresh tasks once, stop the watchers, then write with refresh disabled so
+    // shutdown never rescans the stores after stopping. A failed final write
+    // must not reject shutdown: session_start awaits stop() before constructing
+    // the next controller.
     return this.enqueue(async () => {
       try {
-        await this.save(false);
+        try {
+          this.tasks = await this.taskData.refresh();
+        } finally {
+          this.taskData.stop();
+        }
+        await this.save(false, false);
       } catch (error) {
         this.emit('saveSnapshot', { error: error?.message ?? String(error) },
           values => `DAG Studio: Cannot save snapshot: ${values.error}`);

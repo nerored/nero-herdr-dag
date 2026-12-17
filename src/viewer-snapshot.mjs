@@ -1,4 +1,5 @@
-import { open } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { lstat, open } from 'node:fs/promises';
 import { MAX_STATE_BYTES, SNAPSHOT_LIMITS } from './limits.mjs';
 import { TERMINAL } from './model.mjs';
 
@@ -13,26 +14,48 @@ export class ViewerSnapshotError extends Error {
   }
 }
 
-// Read with a hard byte ceiling. The handle is opened first so the size check
-// and the bounded read happen against the same descriptor; a file that grows
-// between stat and read is still truncated to the cap and rejected.
-export async function readStateFile(path, { maxBytes = MAX_STATE_BYTES, openFn = open } = {}) {
-  const handle = await openFn(path, 'r');
+// Shared bounded JSON reader for viewer state and controller checkpoints.
+// Numeric ceilings live in limits.mjs; records.mjs owns the 4 MiB record cap.
+// When rejectSymlinks is set, lstat rejects symlinks before open and O_NOFOLLOW
+// closes the lstat/open race; the descriptor is checked and read with a hard
+// cap so a file that grows or is swapped between stat and read is still bounded.
+export async function readBoundedJsonFile(path, {
+  maxBytes = MAX_STATE_BYTES,
+  rejectSymlinks = false,
+  errorFactory = message => new ViewerSnapshotError(message),
+  openFn = open,
+} = {}) {
+  if (rejectSymlinks) {
+    const info = await lstat(path);
+    if (info.isSymbolicLink()) throw errorFactory(`${path} is a symlink`);
+    if (!info.isFile()) throw errorFactory(`${path} is not a regular file`);
+    if (info.size > maxBytes) {
+      throw errorFactory(`${path} is ${info.size} bytes (limit ${maxBytes})`);
+    }
+  }
+  const flags = rejectSymlinks ? constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) : 'r';
+  const handle = await openFn(path, flags);
   try {
     const info = await handle.stat();
-    if (!info.isFile()) throw new ViewerSnapshotError(`${path} is not a regular file`);
+    if (!info.isFile()) throw errorFactory(`${path} is not a regular file`);
     if (info.size > maxBytes) {
-      throw new ViewerSnapshotError(`snapshot is ${info.size} bytes (limit ${maxBytes})`);
+      throw errorFactory(`${path} is ${info.size} bytes (limit ${maxBytes})`);
     }
     const buffer = Buffer.alloc(Math.min(info.size + 1, maxBytes + 1));
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
     if (bytesRead > maxBytes) {
-      throw new ViewerSnapshotError(`snapshot read exceeded ${maxBytes} bytes`);
+      throw errorFactory(`${path} read exceeded ${maxBytes} bytes`);
     }
     return JSON.parse(buffer.subarray(0, bytesRead).toString('utf8'));
   } finally {
     await handle.close();
   }
+}
+
+// Viewer state reads keep the historical follow-symlink semantics; only the
+// checkpoint store needs symlink rejection.
+export async function readStateFile(path, { maxBytes = MAX_STATE_BYTES, openFn = open } = {}) {
+  return readBoundedJsonFile(path, { maxBytes, openFn });
 }
 
 function boundedRate(value) {
