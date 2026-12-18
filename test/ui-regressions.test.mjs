@@ -1422,6 +1422,44 @@ test('adaptive pacing idles static views and animates live or scrolling views', 
   }
 });
 
+test('narrow selected waiting agents keep a smooth full-rate frame loop', () => {
+  const capturedAt = '2026-11-10T00:00:00Z';
+  const at = Date.parse('2026-11-10T00:00:05Z');
+  const waiting = normalizeSnapshot({
+    version: 2,
+    sessionId,
+    connected: true,
+    provenance: { capturedAt },
+    runs: [{
+      id: 'run',
+      name: 'Run',
+      status: 'blocked',
+      createdAt: capturedAt,
+      nodes: [{ id: 'api', label: 'api', state: 'blocked', percent: 0, task_id: 'st_api' }],
+      edges: [],
+    }],
+    tasks: [{ id: 'st_api', description: 'api task', status: 'blocked', percent: 0 }],
+  });
+  const ui = { ...baseUi, motion: true, viewLayer: 'agent', selectedNodeId: 'api', selectedTaskId: 'st_api' };
+  assert.equal(needsAnimationFrame(waiting, ui, { now: at, width: 70 }), true);
+  assert.equal(framePacingFps(waiting, ui, { now: at, width: 70 }), 60);
+  assert.equal(framePacingFps(waiting, ui, { now: at, width: 70, preferredFps: 30 }), 30);
+  assert.equal(needsAnimationFrame(waiting, { ...ui, motion: false }, { now: at, width: 70 }), false);
+  assert.equal(framePacingFps(waiting, { ...ui, motion: false }, { now: at, width: 70 }), 1);
+  assert.equal(needsAnimationFrame(waiting, { ...ui, viewLayer: 'dag' }, { now: at, width: 70 }), false);
+  assert.equal(framePacingFps(waiting, { ...ui, viewLayer: 'dag' }, { now: at, width: 70 }), 1);
+  assert.equal(needsAnimationFrame(waiting, { ...ui, expanded: true }, { now: at, width: 70 }), false);
+  assert.equal(framePacingFps(waiting, { ...ui, expanded: true }, { now: at, width: 70 }), 1);
+  assert.equal(needsAnimationFrame(waiting, { ...ui, selectedNodeId: undefined, selectedTaskId: undefined }, { now: at, width: 70 }), false);
+  assert.equal(framePacingFps(waiting, { ...ui, selectedNodeId: undefined, selectedTaskId: undefined }, { now: at, width: 70 }), 1);
+  assert.equal(framePacingFps(waiting, ui, { now: at, width: 140 }), 24);
+  assert.equal(needsAnimationFrame(waiting, { ...ui, staleAfterMs: 1 }, { now: at, width: 70 }), false);
+  assert.equal(framePacingFps(waiting, { ...ui, staleAfterMs: 1 }, { now: at, width: 70 }), 1);
+  const stopped = oneNode('completed', 100);
+  assert.equal(needsAnimationFrame(stopped, ui, { now: at, width: 70 }), false);
+  assert.equal(framePacingFps(stopped, ui, { now: at, width: 70 }), 1);
+});
+
 test('the wide layout never idles below 24 frames while duty idles at one', () => {
   const idle = oneNode('completed', 100);
   const live = oneNode('running', 20);

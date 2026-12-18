@@ -37,11 +37,11 @@ export function stationSelectionBg(palette) {
   return palette?.panel ?? '';
 }
 
-// 中文说明：窄屏选中代理行背景的流光周期按聚合状态分档：运行最快、等待较慢、停止极慢。
+// 中文说明：窄屏选中代理行背景只为运行中（快）与等待中（慢）代理铺 7 彩流光；
+// 已停止代理保持原来的扁平 selection 选中背景。
 export const AGENT_SELECTION_FLOW_PERIOD_MS = Object.freeze({
   running: 1000,
   waiting: 3200,
-  stopped: 16000,
 });
 
 export function agentSelectionFlowBucket(state) {
@@ -50,9 +50,14 @@ export function agentSelectionFlowBucket(state) {
   return 'waiting';
 }
 
+export function agentSelectionFlows(state) {
+  return agentSelectionFlowBucket(state) !== 'stopped';
+}
+
 export function agentSelectionFlowPhase(state, time = 0, { motion = true } = {}) {
   if (!motion) return 0;
   const period = AGENT_SELECTION_FLOW_PERIOD_MS[agentSelectionFlowBucket(state)];
+  if (!(period > 0)) return 0;
   const safeTime = Number.isFinite(time) ? time : 0;
   return (((safeTime % period) + period) % period) / period;
 }

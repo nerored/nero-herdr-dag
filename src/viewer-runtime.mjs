@@ -4,12 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { emitKeypressEvents } from 'node:readline';
 import { pagerCommand } from './clipboard.mjs';
+import { agentSelectionFlows } from './graph-cells.mjs';
 import { createHerdr } from './herdr.mjs';
 import { t } from './i18n.mjs';
 import { MAX_RECORD_BYTES } from './limits.mjs';
 import { isActiveRun } from './model.mjs';
 import { mouseTrackingSequence } from './mouse.mjs';
-import { snapshotFreshness } from './render-view.mjs';
+import { agentRosterState, snapshotFreshness } from './render-view.mjs';
 import { clean } from './text.mjs';
 import { structuralFor } from './view-state.mjs';
 
@@ -22,23 +23,36 @@ export function nextFrameDeadline(previousDeadline, now, delayMs) {
   return base + delayMs;
 }
 
+// A selected narrow Agent roster row flows for running/waiting stations even
+// when no run or task is active (for example blocked or paused work). It needs
+// the full animation rate so the slow waiting gradient stays smooth.
+function selectedNarrowAgentFlows(run, ui, width) {
+  if (!run || !Array.isArray(run.nodes) || ui?.viewLayer === 'dag') return false;
+  if (structuralFor(width, { expanded: ui?.expanded === true }) !== 'duty') return false;
+  const { stations, selectedKey } = agentRosterState(run, ui);
+  if (!selectedKey) return false;
+  const station = stations.find(candidate => candidate.key === selectedKey);
+  return Boolean(station && agentSelectionFlows(station.aggregateState));
+}
+
 // Full-rate frames are only useful while something can visibly change. A
 // static run or a quiet task list can idle; input and state changes request an
 // immediate frame instead of waiting for the idle tick.
-export function needsAnimationFrame(snapshot, ui, { demoMode = false, pagerActive = false, now = Date.now() } = {}) {
+export function needsAnimationFrame(snapshot, ui, { demoMode = false, pagerActive = false, now = Date.now(), width } = {}) {
   if (!ui?.motion || pagerActive || ui.help || ui.switcher || ui.settingsMenu) return false;
   if (snapshot?.connected === false || snapshotFreshness(snapshot, { now, staleAfterMs: ui.staleAfterMs }).mode === 'saved') return false;
   if (demoMode) return true;
   const scrolling = ['graph', 'tasks', 'runs', 'cells', 'details', 'agents', 'agentTasks'].some(region =>
     (ui[`${region}Scroll`] ?? 0) !== (ui[`${region}ScrollTarget`] ?? 0));
   if (scrolling) return true;
+  // A stale capture freezes its activity animations on the capture instant, so
+  // a full-rate loop would only repaint an unchanging frame.
+  if (snapshotFreshness(snapshot, { now, staleAfterMs: ui.staleAfterMs }).stale) return false;
   const run = snapshot?.runs?.[ui.runIndex];
   const live = (run && isActiveRun(run)) ||
     (snapshot?.tasks ?? []).some(task => task.status === 'running');
-  // A stale capture freezes its activity animations on the capture instant, so
-  // a full-rate loop would only repaint an unchanging frame.
-  if (!live) return false;
-  return !snapshotFreshness(snapshot, { now, staleAfterMs: ui.staleAfterMs }).stale;
+  if (live) return true;
+  return selectedNarrowAgentFlows(run, ui, width);
 }
 
 // The wide three-pane layout must stay visibly animated: its LIVE pulse,
@@ -49,7 +63,7 @@ export const WIDE_IDLE_FPS = 24;
 export function framePacingFps(snapshot, ui, {
   demoMode = false, pagerActive = false, now = Date.now(), width = 120, preferredFps = 60, frameCostMs = 0,
 } = {}) {
-  const animated = needsAnimationFrame(snapshot, ui, { demoMode, pagerActive, now });
+  const animated = needsAnimationFrame(snapshot, ui, { demoMode, pagerActive, now, width });
   const freshness = snapshotFreshness(snapshot, { now, staleAfterMs: ui?.staleAfterMs });
   // The pager owns the screen while it runs, and --no-motion asks for static
   // frames, so neither may inherit the wide floor.

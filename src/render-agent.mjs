@@ -11,7 +11,8 @@ import {
   renderGraphViewport, scrollOffset,
 } from './render-view.mjs';
 import {
-  agentSelectionFlowPhase, agentSelectionRainbowColor, kaomojiFrame, nodeIcon, paintStationCell,
+  agentSelectionFlowPhase, agentSelectionFlows, agentSelectionRainbowColor, kaomojiFrame, nodeIcon,
+  paintStationCell,
 } from './graph-cells.mjs';
 import { scrollbarGeometry } from './scroll.mjs';
 import { statusColor, statusIcon } from './theme.mjs';
@@ -330,12 +331,14 @@ export function renderNarrowAgentRoster(canvas, rect, run, ui, opts) {
       [statusIcon(state), { fg: statusColor(palette, state) }],
       [` ${percentText}`, { fg: palette.faint }],
     ];
-    if (selected) {
+    if (selected && agentSelectionFlows(state)) {
       const phase = agentSelectionFlowPhase(state, time, { motion: motion && fresh });
       richRainbow(canvas, rect.x + 1, y, contentW, parts, offset =>
         agentSelectionRainbowColor(offset, contentW, palette, { phase }));
     } else {
-      rich(canvas, rect.x + 1, y, contentW, parts, palette, palette.panel);
+      const bg = selected ? palette.selection : palette.panel;
+      if (selected) canvas.fill(rect.x + 1, y, contentW, 1, { bg, fg: palette.text });
+      rich(canvas, rect.x + 1, y, contentW, parts, palette, bg);
     }
     stationRects.set(station.key, { x: rect.x + 1, y, w: Math.max(1, rect.w - 3), h: 1 });
   }

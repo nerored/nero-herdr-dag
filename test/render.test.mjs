@@ -617,7 +617,7 @@ test('narrow Agent roster keeps 62% at 54x42 in en and zh with compact/full kaom
   }
 });
 
-test('narrow Agent selected roster row paints a state-paced 7-color rainbow background', () => {
+test('narrow Agent selected roster row flows 7-color rainbow only for working or waiting stations', () => {
   const darkPalette = paletteFor('dark');
   const darkTheme = createTheme({ palette: darkPalette, color: true, truecolor: true });
   const snap = normalizeSnapshot({
@@ -683,10 +683,11 @@ test('narrow Agent selected roster row paints a state-paced 7-color rainbow back
     assert.equal(cell.bg, darkPalette.panel, 'unselected roster row keeps the panel background');
   }
 
-  for (const [state, nodeId] of [['running', 'nr'], ['pending', 'nw'], ['completed', 'ns']]) {
+  for (const [state, nodeId] of [['running', 'nr'], ['pending', 'nw']]) {
+    const baseline = state === 'running' ? running : shared(nodeId, 0);
     const later = shared(nodeId, 250);
     assertRowBg(later.cells, state, 250);
-    assert.notDeepEqual(later.cells.map(cell => cell.bg), (state === 'running' ? running : shared(nodeId, 0)).cells.map(cell => cell.bg),
+    assert.notDeepEqual(later.cells.map(cell => cell.bg), baseline.cells.map(cell => cell.bg),
       `${state} selected row background flows over live time`);
     const frozen = shared(nodeId, 500, { ui: { motion: false } });
     const frozen0 = shared(nodeId, 0, { ui: { motion: false } });
@@ -695,6 +696,18 @@ test('narrow Agent selected roster row paints a state-paced 7-color rainbow back
     const saved0 = shared(nodeId, 0, { snapshot: { ...snap, mode: 'saved', connected: false } });
     assert.deepEqual(saved.cells, saved0.cells, `${state} saved snapshot freezes the rainbow flow`);
   }
+
+  const stopped = shared('ns', 0);
+  for (const cell of stopped.cells) {
+    assert.equal(cell.bg, darkPalette.selection, 'stopped selected row keeps the flat selection background');
+  }
+  const stoppedLater = shared('ns', 250);
+  assert.deepEqual(stoppedLater.cells.map(cell => cell.bg), stopped.cells.map(cell => cell.bg),
+    'stopped selected row background does not flow');
+  const stoppedName = stopped.cells.find(cell => cell.ch === '@');
+  assert.ok(stoppedName, 'stopped selected row paints the station name');
+  assert.equal(stoppedName.fg, darkPalette.white, 'stopped selected row keeps the previous white selected text');
+  assert.ok(stoppedName.flags & BOLD, 'stopped selected row keeps the previous bold selected text');
 
   for (const name of ['light', 'system']) {
     const palette = paletteFor(name);

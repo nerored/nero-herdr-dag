@@ -8,7 +8,7 @@ import { activitySummary, normalizeSnapshot } from '../src/model.mjs';
 import { buildAgentScene } from '../src/graph-scene.mjs';
 import {
   AGENT_SELECTION_FLOW_PERIOD_MS, KAOMOJI_FRAMES, KAOMOJI_TIERS, KAOMOJI_INTERVAL_MS, STATION_RING_CYCLE_MS,
-  agentSelectionFlowBucket, agentSelectionFlowPhase, agentSelectionRainbowColor,
+  agentSelectionFlowBucket, agentSelectionFlowPhase, agentSelectionFlows, agentSelectionRainbowColor,
   kaomojiFrame, kaomojiStateFor, paintStationCell, paintTaskCell, stationCardHeight,
   stationRainbowStops, stationRingColor, stationSelectionBg, taskCardHeight,
 } from '../src/graph-cells.mjs';
@@ -539,22 +539,24 @@ function stationRing(box) {
   return cells;
 }
 
-test('narrow selected-agent rainbow flow speeds follow aggregate state and freeze under motion gates', () => {
+test('narrow selected-agent rainbow flow only runs for working or waiting stations', () => {
   assert.ok(AGENT_SELECTION_FLOW_PERIOD_MS.running < AGENT_SELECTION_FLOW_PERIOD_MS.waiting);
-  assert.ok(AGENT_SELECTION_FLOW_PERIOD_MS.waiting < AGENT_SELECTION_FLOW_PERIOD_MS.stopped);
+  assert.equal(Object.hasOwn(AGENT_SELECTION_FLOW_PERIOD_MS, 'stopped'), false);
   assert.equal(agentSelectionFlowBucket('running'), 'running');
+  assert.equal(agentSelectionFlows('running'), true);
   for (const state of ['pending', 'blocked', 'paused', 'scheduled']) {
     assert.equal(agentSelectionFlowBucket(state), 'waiting', `${state} uses the waiting flow speed`);
+    assert.equal(agentSelectionFlows(state), true, `${state} shows the rainbow flow`);
   }
   for (const state of ['completed', 'failed', 'cancelled', 'skipped', 'interrupted', 'lost', 'unknown']) {
-    assert.equal(agentSelectionFlowBucket(state), 'stopped', `${state} uses the stopped flow speed`);
+    assert.equal(agentSelectionFlowBucket(state), 'stopped', `${state} keeps the flat selection row`);
+    assert.equal(agentSelectionFlows(state), false, `${state} does not flow`);
   }
   const runningPhase = agentSelectionFlowPhase('running', 200);
   const waitingPhase = agentSelectionFlowPhase('pending', 200);
-  const stoppedPhase = agentSelectionFlowPhase('completed', 200);
-  assert.ok(runningPhase > waitingPhase && waitingPhase > stoppedPhase,
-    'same elapsed time advances running fastest, waiting slower, stopped slowest');
-  assert.ok(stoppedPhase > 0, 'stopped agents still animate at a very low speed');
+  assert.ok(runningPhase > waitingPhase && waitingPhase > 0,
+    'same elapsed time advances running faster than waiting while both keep flowing');
+  assert.equal(agentSelectionFlowPhase('completed', 200), 0, 'stopped agents have no flow phase');
   assert.equal(agentSelectionFlowPhase('running', 200, { motion: false }), 0, 'no-motion freezes the phase');
   for (const name of ['dark', 'grok-day', 'grok-night', 'light', 'system']) {
     const colors = Array.from({ length: 48 }, (_, index) =>
