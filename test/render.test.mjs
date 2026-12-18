@@ -246,8 +246,9 @@ test('Agent wide selected station ring carries a visible moving rainbow band', (
   const later = renderApp(snapshot, agentUi, { width: 120, height: 40, time: 1000, now, palette, theme });
   const rect = first.hitboxes.stations.get(JSON.stringify(['agent', 'forge']));
   assert.ok(rect, 'selected forge station rect exists');
-  assert.equal((first.canvas.cell(rect.x, rect.y).flags & BOLD) !== 0, true, 'ring starts with the bold band at top-left');
-  assert.equal((later.canvas.cell(rect.x, rect.y).flags & DIM) !== 0, true, 'band moves away from top-left by 1s');
+  assert.equal(first.canvas.cell(rect.x, rect.y).flags & (BOLD | DIM), 0, 'whole border stays evenly weighted');
+  assert.equal(later.canvas.cell(rect.x, rect.y).flags & (BOLD | DIM), 0);
+  assert.notEqual(first.canvas.cell(rect.x, rect.y).fg, later.canvas.cell(rect.x, rect.y).fg, 'top-left ring color changes by 1s');
   let moved = 0;
   for (let y = rect.y; y < rect.y + rect.h; y += 1) {
     for (let x = rect.x; x < rect.x + rect.w; x += 1) {

@@ -1,5 +1,5 @@
 import { activitySummary, entityState, isBlockedState, isFailedState, nodeActivity, percentFor, TERMINAL, UNASSIGNED_KEY } from './model.mjs';
-import { mix, pulse, rainbowColor, statusColor, statusIcon } from './theme.mjs';
+import { mix, pulse, statusColor, statusIcon } from './theme.mjs';
 import { agentLabel, compactAge, fit, modelLabel, percentBar, sparkline, width } from './text.mjs';
 import { statusLabel, t } from './i18n.mjs';
 
@@ -10,9 +10,16 @@ const HANDOFF_STATUS_ORDER = Object.freeze(['failed', 'blocked', 'running', 'wai
 const HANDOFF_STATUS_MARKERS = Object.freeze({
   failed: '×', blocked: '◌', running: '▼', waiting: '▽', passed: '✓',
 });
-const STATION_RING_PHASE = Math.PI / 2;
-const STATION_RING_SWEEP_MS = 2000;
-const STATION_RING_BAND = 5;
+export const STATION_RING_CYCLE_MS = 1600;
+
+// 中文说明：整圈边框共用一条绕周长的循环渐变；pattern 沿 perimeter 顺序（顺时针）流动。
+export function stationRingColor(index, perimeter, palette, { phase = 0 } = {}) {
+  if (!(perimeter > 0)) return mix(palette.accent3, palette.completed, 0);
+  const position = ((index / perimeter) - phase) % 1;
+  const wrapped = position < 0 ? position + 1 : position;
+  const blend = 0.5 - 0.5 * Math.cos(wrapped * Math.PI * 2);
+  return mix(palette.accent3, palette.completed, blend);
+}
 export const KAOMOJI_INTERVAL_MS = Object.freeze({
   running: 360, waiting: 600, blocked: 600, failed: 340, completed: 480,
 });
@@ -58,6 +65,13 @@ function animating(options) { return options.motion !== false && options.connect
 function nodePercent(node) { return percentFor(node); }
 function percentText(node) { const value = nodePercent(node); return value === undefined ? '—' : `${Math.round(value)}%`; }
 function statusBg(options, selected) { return selected ? paletteOf(options).selection : paletteOf(options).panel; }
+// 中文说明：工作站选中底色不用整块 selection：命名主题把它与 panel 对半混合，system 保持透明终端底色。
+function stationBg(options, selected) {
+  if (!selected) return statusBg(options, false);
+  const palette = paletteOf(options);
+  if (!palette.panel) return '';
+  return mix(palette.panel, palette.selection, 0.5) || palette.selection;
+}
 
 function completionEvidence(node, options) {
   const parts = [t(options.language, 'evidenceCaptured')];
@@ -115,34 +129,14 @@ function paintStationRing(canvas, box, options) {
   const palette = paletteOf(options);
   const { x, y, w, h } = box;
   if (w < 1 || h < 1) return;
-  const bg = statusBg(options, true);
+  const bg = stationBg(options, true);
   canvas.fill(x, y, w, h, { bg, fg: palette.text });
   if (w < 2 || h < 2) return;
   const perimeter = 2 * (w + h) - 4;
-  const moving = animating(options);
-  const time = moving ? (options.time ?? 0) : 0;
-  const sweep = moving ? ((time % STATION_RING_SWEEP_MS) / STATION_RING_SWEEP_MS) * perimeter : -1;
-  const bright = palette.white || palette.text || palette.borderHot;
-  const put = (px, py, ch, index) => {
-    const base = rainbowColor(index, perimeter, palette.accent3, palette.completed, { shift: STATION_RING_PHASE });
-    if (!moving) {
-      canvas.put(px, py, ch, { fg: base, bg });
-      return;
-    }
-    let delta = index - sweep;
-    if (delta > perimeter / 2) delta -= perimeter;
-    if (delta < -perimeter / 2) delta += perimeter;
-    const distance = Math.abs(delta);
-    if (distance < STATION_RING_BAND) {
-      const glow = 0.5 * (1 + Math.cos(Math.PI * distance / STATION_RING_BAND));
-      canvas.put(px, py, ch, {
-        fg: bright ? mix(base, bright, glow * 0.65) : base,
-        bg, bold: glow >= 0.35, dim: glow < 0.15,
-      });
-      return;
-    }
-    canvas.put(px, py, ch, { fg: base, bg, dim: true });
-  };
+  const phase = animating(options) ? (options.time ?? 0) / STATION_RING_CYCLE_MS : 0;
+  const put = (px, py, ch, index) => canvas.put(px, py, ch, {
+    fg: stationRingColor(index, perimeter, palette, { phase }), bg,
+  });
   let index = 0;
   for (let dx = 0; dx < w; dx += 1, index += 1) {
     put(x + dx, y, dx === 0 ? '╭' : dx === w - 1 ? '╮' : '─', index);
@@ -207,7 +201,7 @@ export function paintStationCell(canvas, box, station, displayedNode, options = 
     : width(compactFace) + 1 <= nameplateRoom ? compactFace : '';
   const nameRoom = Math.max(0, nameplateRoom - width(faceText) - (faceText && name ? 1 : 0));
   const nameText = fit(name, nameRoom);
-  canvas.put(box.x + 2, box.y, fit(`${faceText}${faceText && nameText ? ' ' : ''}${nameText}`, nameplateRoom), { fg: statusColor(palette, state), bg: statusBg(options, selected), bold: true });
+  canvas.put(box.x + 2, box.y, fit(`${faceText}${faceText && nameText ? ' ' : ''}${nameText}`, nameplateRoom), { fg: statusColor(palette, state), bg: stationBg(options, selected), bold: true });
   const inner = Math.max(1, box.w - 2); const node = displayedNode ?? station?.primaryNode?.node ?? station?.primaryNode?.task; const count = station?.members?.length ?? 0;
   const compactPrefix = `${selected ? '▶' : ' '}${options.filtered ? '~' : ' '}▸ ${nodeIcon({ state }, options.time, animating(options))} `;
   const compactPercent = percentText(node);
@@ -219,13 +213,13 @@ export function paintStationCell(canvas, box, station, displayedNode, options = 
     const suffix = `${compactPercent}${matchBadge ? ` ${matchBadge}` : ''}${count > 1 ? ` +${count - 1}` : ''}`;
     const prefixRoom = Math.max(0, inner - width(suffix));
     const left = fit(`${compactPrefix}${compactLabel}`, prefixRoom, true);
-    writeRow(canvas, box, 1, `${left}${suffix}`, { fg: palette.text, bg: statusBg(options, selected) });
+    writeRow(canvas, box, 1, `${left}${suffix}`, { fg: palette.text, bg: stationBg(options, selected) });
     return canvas;
   }
   const taskCount = matched ? (matched.matched === 1 && matched.total === 1 ? t(options.language, 'graphStationTaskCount') : t(options.language, 'graphStationTasksCount', { count: matched.matched === matched.total ? matched.total : `${matched.matched}/${matched.total}` })) : (count === 1 ? t(options.language, 'graphStationTaskCount') : t(options.language, 'graphStationTasksCount', { count }));
-  writeRow(canvas, box, 1, `${selected ? '▶' : ' '} ${nodeIcon({ state }, options.time, animating(options))} ${statusLabel(options.language, state)} ${options.filtered ? '~' : ''}${taskCount}`, { fg: statusColor(palette, state), bg: statusBg(options, selected) });
+  writeRow(canvas, box, 1, `${selected ? '▶' : ' '} ${nodeIcon({ state }, options.time, animating(options))} ${statusLabel(options.language, state)} ${options.filtered ? '~' : ''}${taskCount}`, { fg: statusColor(palette, state), bg: stationBg(options, selected) });
   const member = station?.members?.[0]?.node ?? station?.members?.[0]?.task; const evidence = member ? [member.category ?? member.task?.planRole, member.model && member.model.split('/').pop()].filter(Boolean).join(' · ') : '';
-  writeRow(canvas, box, 2, `⌂ ${evidence || t(options.language, 'graphNoAgentRecorded')}`, { fg: palette.dim, bg: statusBg(options, selected) });
+  writeRow(canvas, box, 2, `⌂ ${evidence || t(options.language, 'graphNoAgentRecorded')}`, { fg: palette.dim, bg: stationBg(options, selected) });
   const displayedState = stateOf(node);
   const tag = displayedState === 'running'
     ? (options.connected !== false && options.fresh !== false ? t(options.language, 'graphTaskNow') : t(options.language, 'graphTaskSeen'))
@@ -236,9 +230,9 @@ export function paintStationCell(canvas, box, station, displayedNode, options = 
   const monitorLabelRoom = Math.max(0, inner - width(monitorPrefix) - width(monitorPercent) - 1);
   const leftBase = `${monitorPrefix}${fit(monitorLabel, monitorLabelRoom)}`;
   const monitorText = `${fit(leftBase, Math.max(0, inner - width(monitorPercent)))}${' '.repeat(Math.max(0, inner - width(leftBase) - width(monitorPercent)))}${monitorPercent}`;
-  writeRow(canvas, box, 3, monitorText, { fg: palette.text, bg: statusBg(options, selected) });
-  if (box.h >= 8) writeRow(canvas, box, 4, progressLine(node, options, inner), { fg: palette.accent2, bg: statusBg(options, selected) });
-  if (box.h >= 8) { const activity = activityLine(node, options); writeRow(canvas, box, 5, activity.text, { fg: activity.color, bg: statusBg(options, selected) }); }
+  writeRow(canvas, box, 3, monitorText, { fg: palette.text, bg: stationBg(options, selected) });
+  if (box.h >= 8) writeRow(canvas, box, 4, progressLine(node, options, inner), { fg: palette.accent2, bg: stationBg(options, selected) });
+  if (box.h >= 8) { const activity = activityLine(node, options); writeRow(canvas, box, 5, activity.text, { fg: activity.color, bg: stationBg(options, selected) }); }
   const secondary = count > 1 ? `+${count - 1}` : '';
   const handoffTotal = (station?.outCount ?? 0) + (station?.inCount ?? 0) + (station?.internalEdgeCount ?? 0);
   const telemetry = [
@@ -256,9 +250,9 @@ export function paintStationCell(canvas, box, station, displayedNode, options = 
       .join(' ');
     if (summary && width(bottom + ' · ' + summary) <= inner) bottom += ` · ${summary}`;
   }
-  if (box.h >= 8) writeRow(canvas, box, 6, bottom, { fg: palette.faint, bg: statusBg(options, selected) });
+  if (box.h >= 8) writeRow(canvas, box, 6, bottom, { fg: palette.faint, bg: stationBg(options, selected) });
   if (box.h === 6) {
-    const activity = activityLine(node, options); writeRow(canvas, box, 4, activity.text, { fg: activity.color, bg: statusBg(options, selected) });
+    const activity = activityLine(node, options); writeRow(canvas, box, 4, activity.text, { fg: activity.color, bg: stationBg(options, selected) });
   }
   return canvas;
 }
