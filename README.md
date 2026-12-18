@@ -256,7 +256,10 @@ rendering; only `viewLayer` selects a layer.
   primary task label, status icon and percent; the roster uses the 14-column
   full kaomoji tier at 72 columns or more and the 9-column compact tier below),
   `AGENT TASKS` with two-line rich rows, and `DETAILS` with the compact duty
-  body. When the body has fewer than 16 rows (for example 20x12 or 54x20), the
+  body. The selected roster row paints a flowing 7-color rainbow background:
+  running stations flow fastest, waiting/pending stations slower, and stopped
+  stations very slowly; the shared motion gate freezes it on no-motion, saved,
+  disconnected, or stale snapshots. When the body has fewer than 16 rows (for example 20x12 or 54x20), the
   Agent layer falls back to a details-only compact body. Focus keys are
   `1 runs · 2 agents · 3 tasks · 4 details`.
 - **Selected-agent task list** — selecting a station (click, keyboard/cycle,

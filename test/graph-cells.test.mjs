@@ -7,7 +7,8 @@ import { DemoEngine } from '../src/demo.mjs';
 import { activitySummary, normalizeSnapshot } from '../src/model.mjs';
 import { buildAgentScene } from '../src/graph-scene.mjs';
 import {
-  KAOMOJI_FRAMES, KAOMOJI_TIERS, KAOMOJI_INTERVAL_MS, STATION_RING_CYCLE_MS,
+  AGENT_SELECTION_FLOW_PERIOD_MS, KAOMOJI_FRAMES, KAOMOJI_TIERS, KAOMOJI_INTERVAL_MS, STATION_RING_CYCLE_MS,
+  agentSelectionFlowBucket, agentSelectionFlowPhase, agentSelectionRainbowColor,
   kaomojiFrame, kaomojiStateFor, paintStationCell, paintTaskCell, stationCardHeight,
   stationRainbowStops, stationRingColor, stationSelectionBg, taskCardHeight,
 } from '../src/graph-cells.mjs';
@@ -537,6 +538,35 @@ function stationRing(box) {
   }
   return cells;
 }
+
+test('narrow selected-agent rainbow flow speeds follow aggregate state and freeze under motion gates', () => {
+  assert.ok(AGENT_SELECTION_FLOW_PERIOD_MS.running < AGENT_SELECTION_FLOW_PERIOD_MS.waiting);
+  assert.ok(AGENT_SELECTION_FLOW_PERIOD_MS.waiting < AGENT_SELECTION_FLOW_PERIOD_MS.stopped);
+  assert.equal(agentSelectionFlowBucket('running'), 'running');
+  for (const state of ['pending', 'blocked', 'paused', 'scheduled']) {
+    assert.equal(agentSelectionFlowBucket(state), 'waiting', `${state} uses the waiting flow speed`);
+  }
+  for (const state of ['completed', 'failed', 'cancelled', 'skipped', 'interrupted', 'lost', 'unknown']) {
+    assert.equal(agentSelectionFlowBucket(state), 'stopped', `${state} uses the stopped flow speed`);
+  }
+  const runningPhase = agentSelectionFlowPhase('running', 200);
+  const waitingPhase = agentSelectionFlowPhase('pending', 200);
+  const stoppedPhase = agentSelectionFlowPhase('completed', 200);
+  assert.ok(runningPhase > waitingPhase && waitingPhase > stoppedPhase,
+    'same elapsed time advances running fastest, waiting slower, stopped slowest');
+  assert.ok(stoppedPhase > 0, 'stopped agents still animate at a very low speed');
+  assert.equal(agentSelectionFlowPhase('running', 200, { motion: false }), 0, 'no-motion freezes the phase');
+  for (const name of ['dark', 'grok-day', 'grok-night', 'light', 'system']) {
+    const colors = Array.from({ length: 48 }, (_, index) =>
+      agentSelectionRainbowColor(index, 48, paletteFor(name), { phase: 0 }));
+    assert.equal(new Set(colors).size >= 7, true, `${name} selected row spans the 7-color rainbow`);
+    assert.notDeepEqual(
+      colors,
+      Array.from({ length: 48 }, (_, index) => agentSelectionRainbowColor(index, 48, paletteFor(name), { phase: 0.25 })),
+      `${name} selected row gradient moves with the phase`,
+    );
+  }
+});
 
 test('selected station draws a single-line rainbow ring with distinct wire colors', () => {
   const station = { agent: 'worker', aggregateState: 'running', members: [{ node: { label: 'run', state: 'running', percent: 50 } }] };

@@ -19,7 +19,9 @@ import { withOrphanRun } from '../src/orphan-run.mjs';
 import { invalidateOverlayHitboxes, modalFrame, modalListFrame } from '../src/render-overlays.mjs';
 import { renderDuty } from '../src/render-duty.mjs';
 import { t } from '../src/i18n.mjs';
-import { kaomojiFrame, spinnerFrame } from '../src/graph-cells.mjs';
+import {
+  agentSelectionFlowPhase, agentSelectionRainbowColor, kaomojiFrame, spinnerFrame,
+} from '../src/graph-cells.mjs';
 import { stationMemberMatchesFilter } from '../src/graph-scene.mjs';
 import { renderNarrowAgentTasks } from '../src/render-agent.mjs';
 import { renderFixtureFrame } from './frame-fixtures.mjs';
@@ -611,6 +613,97 @@ test('narrow Agent roster keeps 62% at 54x42 in en and zh with compact/full kaom
         const content = visualSlice(row, agentsRect.x + 1, agentsRect.w - 3);
         assert.ok(content.endsWith('● 62%'), `${language} 54x42 roster right-aligns suffix: ${content}`);
       }
+    }
+  }
+});
+
+test('narrow Agent selected roster row paints a state-paced 7-color rainbow background', () => {
+  const darkPalette = paletteFor('dark');
+  const darkTheme = createTheme({ palette: darkPalette, color: true, truecolor: true });
+  const snap = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'narrow-rainbow',
+    runs: [{ id: 'r', name: 'rainbow run', status: 'running', nodes: [
+      { id: 'nr', label: 'working task', state: 'running', agent: 'worker', task_id: 'tr' },
+      { id: 'nw', label: 'waiting task', state: 'pending', agent: 'idle', task_id: 'tw' },
+      { id: 'ns', label: 'done task', state: 'completed', agent: 'done', task_id: 'ts' },
+    ], edges: [] }],
+    tasks: [
+      { id: 'tr', description: 'working task', status: 'running', percent: 50 },
+      { id: 'tw', description: 'waiting task', status: 'pending' },
+      { id: 'ts', description: 'done task', status: 'completed', percent: 100 },
+    ],
+  });
+  const render = (nodeId, { time = 0, ui = {}, palette = darkPalette, theme = darkTheme, snapshot = snap } = {}) => renderApp(snapshot, {
+    viewLayer: 'agent', language: 'en', sidebar: true, runIndex: 0,
+    selectedNodeId: nodeId, focus: 'agents', motion: true, ...ui,
+  }, { width: 70, height: 30, time, now, palette, theme });
+  const rowAt = (frame, needle) => {
+    const rect = frame.layout.agents;
+    return frame.text.split('\n').findIndex((line, index) => index > rect.y && index < rect.y + rect.h - 1 && line.includes(needle));
+  };
+  const rowCells = (frame, row) => {
+    const rect = frame.layout.agents;
+    return Array.from({ length: rect.w - 3 }, (_, offset) => frame.canvas.cell(rect.x + 1 + offset, row));
+  };
+
+  const shared = (nodeId, time, extra = {}) => {
+    const frame = render(nodeId, { time, ...extra });
+    const row = rowAt(frame, '▸');
+    assert.ok(row > frame.layout.agents.y, `${nodeId} selected roster row painted`);
+    return { frame, row, cells: rowCells(frame, row) };
+  };
+  const contentW = render('nr').layout.agents.w - 3;
+  const expectedBg = (state, index, time, palette = darkPalette) =>
+    agentSelectionRainbowColor(index, contentW, palette, { phase: agentSelectionFlowPhase(state, time, { motion: true }) });
+
+  const assertRowBg = (cells, state, time) => {
+    let headBg;
+    for (let index = 0; index < contentW; index += 1) {
+      if (cells[index].cont) {
+        assert.equal(cells[index].bg, headBg, `${state} rainbow continuation cell ${index}`);
+      } else {
+        headBg = expectedBg(state, index, time);
+        assert.equal(cells[index].bg, headBg, `${state} rainbow cell ${index} at t=${time}`);
+      }
+    }
+  };
+
+  const running = shared('nr', 0);
+  const runningBgs = running.cells.map(cell => cell.bg);
+  assert.equal(new Set(runningBgs).size >= 7, true, 'selected row background spans the 7-color rainbow');
+  assert.equal(runningBgs.includes(darkPalette.selection), false, 'selected roster row no longer uses the flat selection fill');
+  assertRowBg(running.cells, 'running', 0);
+  for (const cell of running.cells) {
+    if (cell.ch.trim()) assert.ok(themeContrastRatio(cell.fg, cell.bg) >= 4.5,
+      `selected row text contrast ${cell.fg} on ${cell.bg}`);
+  }
+  const unselectedRow = rowAt(running.frame, '@idle');
+  assert.ok(unselectedRow > running.frame.layout.agents.y, 'unselected roster row painted');
+  for (const cell of rowCells(running.frame, unselectedRow)) {
+    assert.equal(cell.bg, darkPalette.panel, 'unselected roster row keeps the panel background');
+  }
+
+  for (const [state, nodeId] of [['running', 'nr'], ['pending', 'nw'], ['completed', 'ns']]) {
+    const later = shared(nodeId, 250);
+    assertRowBg(later.cells, state, 250);
+    assert.notDeepEqual(later.cells.map(cell => cell.bg), (state === 'running' ? running : shared(nodeId, 0)).cells.map(cell => cell.bg),
+      `${state} selected row background flows over live time`);
+    const frozen = shared(nodeId, 500, { ui: { motion: false } });
+    const frozen0 = shared(nodeId, 0, { ui: { motion: false } });
+    assert.deepEqual(frozen.cells, frozen0.cells, `${state} no-motion freezes the rainbow flow`);
+    const saved = shared(nodeId, 500, { snapshot: { ...snap, mode: 'saved', connected: false } });
+    const saved0 = shared(nodeId, 0, { snapshot: { ...snap, mode: 'saved', connected: false } });
+    assert.deepEqual(saved.cells, saved0.cells, `${state} saved snapshot freezes the rainbow flow`);
+  }
+
+  for (const name of ['light', 'system']) {
+    const palette = paletteFor(name);
+    const theme = createTheme({ palette, color: true, truecolor: true });
+    const frame = render('nr', { time: 250, palette, theme });
+    const row = rowAt(frame, '▸');
+    for (const cell of rowCells(frame, row)) {
+      if (cell.ch.trim()) assert.ok(themeContrastRatio(cell.fg, cell.bg) >= 4.5,
+        `${name} selected row text contrast ${cell.fg} on ${cell.bg}`);
     }
   }
 });

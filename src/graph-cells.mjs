@@ -36,6 +36,31 @@ export function stationRingColor(index, perimeter, palette, { phase = 0 } = {}) 
 export function stationSelectionBg(palette) {
   return palette?.panel ?? '';
 }
+
+// 中文说明：窄屏选中代理行背景的流光周期按聚合状态分档：运行最快、等待较慢、停止极慢。
+export const AGENT_SELECTION_FLOW_PERIOD_MS = Object.freeze({
+  running: 1000,
+  waiting: 3200,
+  stopped: 16000,
+});
+
+export function agentSelectionFlowBucket(state) {
+  if (state === 'running') return 'running';
+  if (TERMINAL.has(state) || state === 'unknown') return 'stopped';
+  return 'waiting';
+}
+
+export function agentSelectionFlowPhase(state, time = 0, { motion = true } = {}) {
+  if (!motion) return 0;
+  const period = AGENT_SELECTION_FLOW_PERIOD_MS[agentSelectionFlowBucket(state)];
+  const safeTime = Number.isFinite(time) ? time : 0;
+  return (((safeTime % period) + period) % period) / period;
+}
+
+// 中文说明：选中行背景沿整行铺开 7 彩循环渐变，随 phase 横向流动；与工作站环共用彩虹色带。
+export function agentSelectionRainbowColor(index, span, palette, { phase = 0 } = {}) {
+  return stationRingColor(index, span, palette, { phase });
+}
 export const KAOMOJI_INTERVAL_MS = Object.freeze({
   running: 360, waiting: 600, blocked: 600, failed: 340, completed: 480,
 });

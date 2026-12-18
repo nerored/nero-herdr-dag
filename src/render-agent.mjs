@@ -4,13 +4,15 @@
 // primitives; render.mjs owns dispatch, chrome, and hitbox registration.
 // 中文说明：宽屏 RUNS/AGENTS/AGENT TASKS 与窄屏布局共用纯视图辅助函数，保证站点身份、
 // 选中态与标签宽窄一致；滚动条几何统一来自 scrollbarGeometry。
-import { drawScrollbar, panel, rich } from './frame-primitives.mjs';
+import { drawScrollbar, panel, pillForeground, rich } from './frame-primitives.mjs';
 import {
   agentHistoryLayout, agentRosterLayout, agentRosterRowView, agentRosterState, agentRunRowView,
   agentTaskListLayout, agentTaskPanelState, agentTaskRowView, compactAge, isActiveSnapshot,
   renderGraphViewport, scrollOffset,
 } from './render-view.mjs';
-import { kaomojiFrame, nodeIcon, paintStationCell } from './graph-cells.mjs';
+import {
+  agentSelectionFlowPhase, agentSelectionRainbowColor, kaomojiFrame, nodeIcon, paintStationCell,
+} from './graph-cells.mjs';
 import { scrollbarGeometry } from './scroll.mjs';
 import { statusColor, statusIcon } from './theme.mjs';
 import { statusLabel, t } from './i18n.mjs';
@@ -18,7 +20,7 @@ import {
   TERMINAL, activitySummary, entityState, incoming, isFailedState, isVirtualRun, nodeActivity,
   outgoing,
 } from './model.mjs';
-import { fit, percentBar, sparkline, width as textWidth } from './text.mjs';
+import { charWidth, fit, percentBar, segments, sparkline, width as textWidth } from './text.mjs';
 
 const ROSTER_FULL_KAOMOJI_MIN_WIDTH = 72;
 const TASK_BAR_MIN_WIDTH = 4;
@@ -31,6 +33,32 @@ function fitAligned(prefix, middle, suffix, width) {
   const text = fit(middle, room);
   const gap = Math.max(minGap, width - fixed - textWidth(text));
   return { text, gap };
+}
+
+// 中文说明：选中代理行铺逐格 7 彩背景；每个字符按所在格背景在黑白中取对比度更高者。
+function richRainbow(canvas, x, y, width, parts, colorAt) {
+  for (let offset = 0; offset < width; offset += 1) {
+    canvas.put(x + offset, y, ' ', { bg: colorAt(offset) });
+  }
+  let cursor = x;
+  let left = width;
+  for (const item of parts) {
+    if (left <= 0) break;
+    const part = Array.isArray(item) ? { text: item[0], ...(item[1] ?? {}) } : item;
+    const source = String(part.text ?? '');
+    const shown = textWidth(source) > left ? fit(source, left) : source;
+    let used = 0;
+    for (const segment of segments(shown)) {
+      const size = charWidth(segment);
+      if (size === 0) continue;
+      const bg = colorAt(cursor - x);
+      canvas.put(cursor, y, segment, { fg: pillForeground(bg), bg, bold: Boolean(part.bold) });
+      cursor += size;
+      used += size;
+    }
+    left -= used;
+    if (textWidth(source) > used) break;
+  }
 }
 
 function activityText(row, opts) {
@@ -295,15 +323,20 @@ export function renderNarrowAgentRoster(canvas, rect, run, ui, opts) {
     const suffix = `${statusIcon(state)} ${percentText}`;
     const middle = `${name} ${statusText} ${countLabel} · ${taskLabel}`;
     const { text: fitted, gap } = fitAligned(prefix, middle, suffix, contentW);
-    const bg = selected ? palette.selection : palette.panel;
-    if (selected) canvas.fill(rect.x + 1, y, contentW, 1, { bg, fg: palette.text });
-    rich(canvas, rect.x + 1, y, contentW, [
+    const parts = [
       [prefix, { fg: statusColor(palette, state), bold: true }],
       [fitted, { fg: selected ? palette.white : palette.text, bold: selected }],
       [' '.repeat(gap), { fg: palette.faint }],
       [statusIcon(state), { fg: statusColor(palette, state) }],
       [` ${percentText}`, { fg: palette.faint }],
-    ], palette, bg);
+    ];
+    if (selected) {
+      const phase = agentSelectionFlowPhase(state, time, { motion: motion && fresh });
+      richRainbow(canvas, rect.x + 1, y, contentW, parts, offset =>
+        agentSelectionRainbowColor(offset, contentW, palette, { phase }));
+    } else {
+      rich(canvas, rect.x + 1, y, contentW, parts, palette, palette.panel);
+    }
     stationRects.set(station.key, { x: rect.x + 1, y, w: Math.max(1, rect.w - 3), h: 1 });
   }
   if (geometry.bar) drawScrollbar(canvas, geometry.bar, palette);
