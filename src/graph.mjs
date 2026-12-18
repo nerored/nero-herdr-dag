@@ -1,6 +1,6 @@
-import { layers } from './model.mjs';
+import { aggregateEdgeStatus, edgeStatus, entityState, layers } from './model.mjs';
 import { graphScene, sceneSignature } from './graph-scene.mjs';
-import { mix } from './theme.mjs';
+import { rainbowColor } from './theme.mjs';
 import { paintTaskCell, taskCardHeight, stationCardHeight } from './graph-cells.mjs';
 
 const WIRE_GLYPHS = {
@@ -9,6 +9,24 @@ const WIRE_GLYPHS = {
   8: '─', 9: '└', 10: '┌', 11: '├',
   12: '─', 13: '┴', 14: '┬', 15: '┼',
 };
+
+// Higher code = worse base status at shared cells/junctions; the target-end
+// marker stays single-cell so status survives NO_COLOR output.
+// 中文说明：连线状态按失败/阻塞/运行/等待/通过/混合显示；交叉或交汇处取最差基础状态，
+// 高亮只归当前流光所属边。
+const EDGE_STATUS_CODES = Object.freeze({ passed: 1, waiting: 2, mixed: 3, running: 4, blocked: 5, failed: 6 });
+const EDGE_STATUS_BY_CODE = Object.freeze(['', 'passed', 'waiting', 'mixed', 'running', 'blocked', 'failed']);
+const EDGE_STATUS_MARKERS = Object.freeze({
+  failed: '×', blocked: '◌', waiting: '▽', running: '▼', passed: '✓', mixed: '◆',
+});
+const EDGE_STATUS_COLOR_KEYS = Object.freeze({
+  failed: 'failed', blocked: 'blocked', running: 'running', waiting: 'pending', passed: 'completed', mixed: 'borderHot',
+});
+function edgeStatusCode(status) { return EDGE_STATUS_CODES[status] ?? EDGE_STATUS_CODES.waiting; }
+function edgeStatusColor(palette, status) {
+  return palette[EDGE_STATUS_COLOR_KEYS[status] ?? 'borderHot'] ?? palette.borderHot;
+}
+function edgeMarker(status) { return EDGE_STATUS_MARKERS[status] ?? EDGE_STATUS_MARKERS.waiting; }
 
 // A state file can describe thousands of layers, and layout runs
 // synchronously in the render path. Bound the canvas height so the per-frame
@@ -78,7 +96,13 @@ class WireRaster {
     const size = this.width * this.rows;
     this.bits = new Uint8Array(size);
     this.arrowFlags = new Uint8Array(size);
+    this.arrowStatuses = new Uint8Array(size);
+    this.arrowOwners = new Uint32Array(size);
+    this.cellStatuses = new Uint8Array(size);
     this.flowAmounts = new Float32Array(size);
+    this.flowEdges = new Uint32Array(size);
+    this.flowLocalBits = new Uint8Array(size);
+    this.flowDistances = new Uint32Array(size);
     this.vFirst = new Uint32Array(size);
     this.hFirst = new Uint32Array(size);
     this.vMulti = new Uint8Array(size);
@@ -92,6 +116,9 @@ class WireRaster {
 
   resetFlow() {
     this.flowAmounts.fill(0);
+    this.flowEdges.fill(0);
+    this.flowLocalBits.fill(0);
+    this.flowDistances.fill(0);
   }
 
   index(x, y) {
@@ -108,10 +135,11 @@ class WireRaster {
     else if (existing !== edge) multi[index] = 1;
   }
 
-  add(x, y, bits, edge = 0) {
+  add(x, y, bits, edge = 0, statusCode = 0) {
     if (!this.inBounds(x, y)) return;
     const index = this.index(x, y);
     this.bits[index] |= bits;
+    if (statusCode > this.cellStatuses[index]) this.cellStatuses[index] = statusCode;
     if (!edge) return;
     if (bits & 3) this.record(index, this.vFirst, this.vMulti, edge);
     if (bits & 12) this.record(index, this.hFirst, this.hMulti, edge);
@@ -128,7 +156,7 @@ class WireRaster {
       !this.vMulti[index] && !this.hMulti[index] && vertical !== horizontal;
   }
 
-  path(points, edge = 0) {
+  path(points, edge = 0, statusCode = 0) {
     for (let index = 0; index < points.length - 1; index++) {
       const a = points[index];
       const b = points[index + 1];
@@ -138,31 +166,43 @@ class WireRaster {
         // Endpoints contribute only the direction used by this segment. A
         // corner then has exactly its two incident arms; only genuine
         // junctions (several edges meeting) acquire a third or fourth arm.
-        this.add(a.x, a.y, down ? 2 : 1, edge);
-        this.add(b.x, b.y, down ? 1 : 2, edge);
+        this.add(a.x, a.y, down ? 2 : 1, edge, statusCode);
+        this.add(b.x, b.y, down ? 1 : 2, edge, statusCode);
         const from = Math.min(a.y, b.y);
         const to = Math.max(a.y, b.y);
-        for (let y = from + 1; y < to; y++) this.add(a.x, y, 3, edge);
+        for (let y = from + 1; y < to; y++) this.add(a.x, y, 3, edge, statusCode);
       } else if (a.y === b.y) {
         const right = b.x > a.x;
-        this.add(a.x, a.y, right ? 8 : 4, edge);
-        this.add(b.x, b.y, right ? 4 : 8, edge);
+        this.add(a.x, a.y, right ? 8 : 4, edge, statusCode);
+        this.add(b.x, b.y, right ? 4 : 8, edge, statusCode);
         const from = Math.min(a.x, b.x);
         const to = Math.max(a.x, b.x);
-        for (let x = from + 1; x < to; x++) this.add(x, a.y, 12, edge);
+        for (let x = from + 1; x < to; x++) this.add(x, a.y, 12, edge, statusCode);
       }
     }
   }
 
-  arrow(x, y) {
-    if (!this.inBounds(x, y)) return;
-    this.arrowFlags[this.index(x, y)] = 1;
-  }
-
-  flow(x, y, amount) {
+  arrow(x, y, edge = 0, statusCode = 0) {
     if (!this.inBounds(x, y)) return;
     const index = this.index(x, y);
-    if (amount > this.flowAmounts[index]) this.flowAmounts[index] = amount;
+    this.arrowFlags[index] = 1;
+    const existing = this.arrowStatuses[index];
+    if (statusCode > existing || (statusCode === existing && (!this.arrowOwners[index] || edge < this.arrowOwners[index]))) {
+      this.arrowStatuses[index] = statusCode;
+      this.arrowOwners[index] = edge;
+    }
+  }
+
+  flow(x, y, amount, edge = 0, bits = 0, distance = 0) {
+    if (!this.inBounds(x, y) || !(amount > 0)) return;
+    const index = this.index(x, y);
+    const current = this.flowAmounts[index];
+    if (amount > current || (amount === current && edge && (!this.flowEdges[index] || edge < this.flowEdges[index]))) {
+      this.flowAmounts[index] = amount;
+      this.flowEdges[index] = edge;
+      this.flowLocalBits[index] = bits;
+      this.flowDistances[index] = distance;
+    }
   }
 
   // Mark every viewport row a node box occupies. Boxes outside the window
@@ -182,20 +222,22 @@ class WireRaster {
 
 // Build the static half of the raster. Fallback edges stay unmarked exactly as
 // before: an arrow on a stub would promise a route the router refused.
-function buildWireRaster(layout, top, bottom) {
+function buildWireRaster(layout, top, bottom, statuses = []) {
   const raster = new WireRaster(layout.width, layout.height, top, bottom - top);
   layout.edges.forEach((edge, index) => {
     if (edge.unrouted || !Array.isArray(edge.points) || edge.points.length < 2) {
       raster.flowCells.push([]);
       return;
     }
-    raster.path(edge.points, index + 1);
+    const status = statuses[index] ?? edge.status ?? 'waiting';
+    const statusCode = edgeStatusCode(status);
+    raster.path(edge.points, index + 1, statusCode);
     // The flow cells share the raster's geometry lifetime: a reused raster
     // never walks a wire again just to animate it.
     raster.flowCells.push(flowCells(edge.points));
     if (edge.fallback) return;
     const end = edge.points.at(-1);
-    raster.arrow(end.x, end.y);
+    raster.arrow(end.x, end.y, index + 1, statusCode);
   });
   for (const box of layout.boxes.values()) raster.cover(box);
   flowCellCached = raster.flowCells.reduce((total, cells) => total + cells.length, 0);
@@ -246,9 +288,48 @@ let shimmerCellsSkipped = 0;
 let shimmerCellsEvaluated = 0;
 let shimmerZeroCells = 0;
 
-function wireRasterFor(layout, top, bottom) {
+function resolveEdgeStatuses(layout) {
+  const edges = layout?.edges ?? [];
+  if (layout?.perspective === 'agent') {
+    const states = new Map();
+    for (const box of layout.boxes?.values?.() ?? []) {
+      const station = box?.station;
+      if (!station?.members) continue;
+      for (const member of station.members) {
+        const id = member.nodeId ?? member.node?.id;
+        if (id != null) states.set(id, entityState(member.node ?? member.task, 'unknown'));
+      }
+    }
+    return edges.map(edge => {
+      if (Array.isArray(edge.edges) && edge.edges.length && states.size) {
+        const statuses = [];
+        for (const item of edge.edges) {
+          if (states.has(item.fromNode) && states.has(item.toNode)) {
+            statuses.push(edgeStatus(states.get(item.fromNode), states.get(item.toNode)));
+          }
+        }
+        if (statuses.length) return aggregateEdgeStatus(statuses).status;
+      }
+      return edge.status ?? 'waiting';
+    });
+  }
+  const states = new Map();
+  for (const [id, box] of layout?.boxes ?? []) {
+    if (box?.node) states.set(id, entityState(box.node, 'unknown'));
+  }
+  return edges.map(edge => {
+    if (states.has(edge.from) && states.has(edge.to)) {
+      return edgeStatus(states.get(edge.from), states.get(edge.to));
+    }
+    return edge.status ?? 'waiting';
+  });
+}
+
+function wireRasterFor(layout, top, bottom, statuses = []) {
   const cached = sharedWireRaster;
+  const statusSignature = statuses.join(',');
   if (cached && cached.top === top && cached.bottom === bottom &&
+    cached.statusSignature === statusSignature &&
     (cached.layout === layout || sameWireGeometry(cached.layout, layout))) {
     wireRasterHits++;
     cached.layout = layout;
@@ -256,8 +337,8 @@ function wireRasterFor(layout, top, bottom) {
     return cached.raster;
   }
   wireRasterBuilds++;
-  const raster = buildWireRaster(layout, top, bottom);
-  sharedWireRaster = { layout, top, bottom, raster };
+  const raster = buildWireRaster(layout, top, bottom, statuses);
+  sharedWireRaster = { layout, top, bottom, raster, statusSignature };
   return raster;
 }
 
@@ -355,13 +436,40 @@ function hasDownwardExit(points) {
   return points.length > 1 && points[1].x === points[0].x && points[1].y > points[0].y;
 }
 
-function flowCells(points) {
-  const cells = [];
-  for (const cell of cellsAlong(points)) {
-    const last = cells.at(-1);
-    if (last && last.x === cell.x && last.y === cell.y) continue;
-    cells.push({ x: cell.x, y: cell.y, distance: cells.length });
+function edgePathCells(points) {
+  const byCell = new Map();
+  const order = [];
+  const add = (x, y, bits) => {
+    const key = `${x},${y}`;
+    let cell = byCell.get(key);
+    if (!cell) {
+      cell = { x, y, bits: 0 };
+      byCell.set(key, cell);
+      order.push(cell);
+    }
+    cell.bits |= bits;
+  };
+  for (let index = 0; index < points.length - 1; index++) {
+    const a = points[index];
+    const b = points[index + 1];
+    if (a.x === b.x) {
+      if (a.y === b.y) continue;
+      const step = b.y > a.y ? 1 : -1;
+      add(a.x, a.y, b.y > a.y ? 2 : 1);
+      for (let y = a.y + step; y !== b.y; y += step) add(a.x, y, 3);
+      add(b.x, b.y, b.y > a.y ? 1 : 2);
+    } else if (a.y === b.y) {
+      const step = b.x > a.x ? 1 : -1;
+      add(a.x, a.y, b.x > a.x ? 8 : 4);
+      for (let x = a.x + step; x !== b.x; x += step) add(x, a.y, 12);
+      add(b.x, b.y, b.x > a.x ? 4 : 8);
+    }
   }
+  return order;
+}
+
+function flowCells(points) {
+  const cells = edgePathCells(points).map((cell, distance) => ({ ...cell, distance }));
   // Count the allocation where it happens, not where the caller intends to
   // cache it: a regression that walks a wire per frame then shows up here.
   flowCellAllocations += cells.length;
@@ -668,6 +776,15 @@ export function graphLayoutKey(run, width, { folded = new Set(), perspective = '
 
 export function computeLayout(run, width, { folded = new Set(), perspective = 'task', foldedStations = new Set(), scene } = {}) {
   if (perspective === 'agent') return computeAgentLayout(run, width, { foldedStations, scene });
+  const nodeStates = new Map((run?.nodes ?? []).map(node => [node.id, entityState(node, 'unknown')]));
+  const statusedEdges = (run?.edges ?? []).map(edge => {
+    const aggregate = aggregateEdgeStatus([edgeStatus(nodeStates.get(edge.from), nodeStates.get(edge.to))]);
+    return {
+      ...edge,
+      status: aggregate.status,
+      ...(aggregate.statusCounts ? { statusCounts: aggregate.statusCounts } : {}),
+    };
+  });
   const logicalRows = layers(run);
   const maxLayer = Math.max(1, ...logicalRows.map(layer => layer.length));
   const { gap, columns, boxWidth, baseX } = gridMetrics(width, maxLayer);
@@ -758,7 +875,7 @@ export function computeLayout(run, width, { folded = new Set(), perspective = 't
     if (right <= left || bottom <= top) continue;
     for (let row = top; row < bottom; row++) mask.fill(1, row * width + left, row * width + right);
   }
-  const { edges, fallbackEdges, unroutedEdges } = routeEdges(run.edges, boxes, { width, height, mask });
+  const { edges, fallbackEdges, unroutedEdges } = routeEdges(statusedEdges, boxes, { width, height, mask });
   return {
     width,
     height,
@@ -837,17 +954,17 @@ export function graphLayoutMatches(layout, run, width, folded = new Set(), { per
   return layout.key === graphLayoutKey(run, width, { folded, perspective, foldedStations });
 }
 
+// 中文说明：流光带只沿每条边自身 from→to 路径移动；交叉/交汇处仅高亮当前归属臂，禁止跨线串亮和箱体发光。
 function drawWire(canvas, layout, { time, motion, palette, top = 0, bottom = layout.height }) {
   const from = Math.max(0, Math.min(layout.height, Math.floor(top)));
   const to = Math.max(from, Math.min(layout.height, Math.ceil(bottom)));
-  const raster = wireRasterFor(layout, from, to);
+  const statuses = resolveEdgeStatuses(layout);
+  const raster = wireRasterFor(layout, from, to, statuses);
 
-  // Only the shimmer band changes between frames. The flow array is cleared
-  // when the raster is reused and refilled with this frame's intensities.
+  // Only the shimmer band changes between frames. The flow arrays are cleared
+  // and refilled per frame; ownership keeps each band on its own edge/arm.
   if (motion) {
     layout.edges.forEach((edge, index) => {
-      // The flow cells were built with the raster and share its geometry
-      // cache key; a per-frame walk would reallocate them on every scene.
       const cells = raster.flowCells[index];
       const total = cells.length;
       if (total < 2) {
@@ -858,26 +975,20 @@ function drawWire(canvas, layout, { time, motion, palette, top = 0, bottom = lay
       const start = Math.max(0, band.start);
       const end = Math.min(total - 1, band.end);
       const window = Math.max(0, end - start + 1);
-      // Skipped = the whole wire outside the closed distance window. Every
-      // cached cell is therefore either skipped or evaluated once.
       shimmerCellsSkipped += total - window;
       for (let cellIndex = start; cellIndex <= end; cellIndex++) {
         shimmerCellsEvaluated++;
         const cell = cells[cellIndex];
         const intensity = wireShimmerIntensity(cell.distance, total, time);
-        // The window edges evaluate to exactly 0; skip them so raster.flow is
-        // only called for cells that can change a pixel.
         if (!intensity) {
           shimmerZeroCells++;
           continue;
         }
-        raster.flow(cell.x, cell.y, intensity);
+        raster.flow(cell.x, cell.y, intensity, index + 1, cell.bits, cell.distance);
       }
     });
   }
 
-  const base = palette.borderHot;
-  const headColor = palette.text;
   for (let y = from; y < to; y++) {
     const row = (y - from) * raster.width;
     for (let x = 0; x < raster.width; x++) {
@@ -888,17 +999,27 @@ function drawWire(canvas, layout, { time, motion, palette, top = 0, bottom = lay
       if (!bits && !arrow) continue;
       const flow = raster.flowAmounts[index];
       const lit = motion && flow > 0.02;
-      const glow = lit ? 0.9 * flow : 0;
-      // A crossing is two independent edges meeting, not a junction. Keep the
-      // vertical arm so the glyph cannot imply a dependency.
       const glyphBits = raster.crossing(index) ? bits & 3 : bits;
-      canvas.put(x, y, arrow ? '▼' : WIRE_GLYPHS[glyphBits] ?? ' ', {
-        fg: arrow
-          ? mix(palette.accent, headColor, glow)
-          : lit ? mix(base, headColor, glow) : base,
-        dim: !arrow && (!lit || flow < 0.2),
-        bold: lit && flow >= 0.6,
-      });
+      if (lit) {
+        const owner = raster.flowEdges[index];
+        const ownerStatus = statuses[owner - 1] ?? 'waiting';
+        const ownerArrow = arrow && raster.arrowOwners[index] === owner;
+        const ownerBits = raster.flowLocalBits[index] || glyphBits;
+        const glyph = ownerArrow ? edgeMarker(ownerStatus) : (WIRE_GLYPHS[ownerBits] ?? ' ');
+        const edgeTotal = Math.max(1, raster.flowCells[owner - 1]?.length ?? 1);
+        const color = rainbowColor(raster.flowDistances[index], edgeTotal, palette.accent, palette.accent2, {
+          shift: time / 900,
+        });
+        canvas.put(x, y, glyph, {
+          fg: color, bold: flow >= 0.6, dim: ownerArrow ? false : flow < 0.2,
+        });
+      } else if (arrow) {
+        const status = EDGE_STATUS_BY_CODE[raster.arrowStatuses[index]] || 'waiting';
+        canvas.put(x, y, edgeMarker(status), { fg: edgeStatusColor(palette, status) });
+      } else {
+        const status = EDGE_STATUS_BY_CODE[raster.cellStatuses[index]] || 'waiting';
+        canvas.put(x, y, WIRE_GLYPHS[glyphBits] ?? ' ', { fg: edgeStatusColor(palette, status), dim: true });
+      }
     }
   }
 }

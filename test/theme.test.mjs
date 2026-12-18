@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  contrastRatio, createTheme, mix, palettes, paletteAt, paletteFor, paletteNames,
-  normalizeThemeName, parseHex, relativeLuminance, rgbToAnsi256, statusColor,
+  contrastRatio, createTheme, gradientCells, mix, palettes, paletteAt, paletteFor, paletteNames,
+  normalizeThemeName, parseHex, rainbowColor, relativeLuminance, rgbToAnsi256, statusColor,
   terminalAppearance, themeNames,
 } from '../src/theme.mjs';
 
@@ -18,6 +18,23 @@ const TOKENS = [
   'accent', 'accent2', 'accent3', 'running', 'completed', 'failed', 'blocked',
   'pending', 'paused', 'skipped', 'selection', 'white', 'black', 'warn', 'good', 'bad',
 ];
+
+test('rainbowColor is the shared position/wave gradient used by the title', () => {
+  const palette = paletteFor('dark');
+  const parts = gradientCells('DAG STUDIO', palette.accent, palette.accent2, { shift: 1.25 });
+  parts.forEach((part, index) => {
+    assert.equal(part.color, rainbowColor(index, parts.length, palette.accent, palette.accent2, { shift: 1.25 }));
+  });
+  assert.equal(rainbowColor(0, 1, palette.accent, palette.accent2), mix(palette.accent, palette.accent2, 0));
+  assert.notEqual(
+    rainbowColor(2, 6, palette.accent, palette.accent2, { shift: 0 }),
+    rainbowColor(2, 6, palette.accent, palette.accent2, { shift: 1.25 }),
+  );
+  assert.notEqual(
+    rainbowColor(2, 6, palette.accent, palette.accent2, { shift: 0 }),
+    rainbowColor(2, 6, palette.accent3, palette.completed, { shift: 0 }),
+  );
+});
 
 test('the theme list matches the OmO built-ins with system first', () => {
   assert.deepEqual(themeNames, ['system', 'dark', 'grok-day', 'grok-night', 'light']);

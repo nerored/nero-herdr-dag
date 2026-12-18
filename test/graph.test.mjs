@@ -9,7 +9,7 @@ import {
 } from '../src/graph.mjs';
 import { normalizeSnapshot } from '../src/model.mjs';
 import { buildAgentScene, graphScene } from '../src/graph-scene.mjs';
-import { paletteAt } from '../src/theme.mjs';
+import { paletteAt, rainbowColor } from '../src/theme.mjs';
 import { makeSnapshot } from './helpers.mjs';
 
 const palette = paletteAt(0);
@@ -662,6 +662,7 @@ test('edge animation recolors wire glyphs without dot markers', () => {
   const off = renderLayout(layout, { motion: false, time: 0 });
   const on = renderLayout(layout, { motion: true, time: 750 });
   const wire = new Set(Object.values(WIRE_GLYPHS));
+  const markers = new Set(['×', '◌', '▽', '▼', '✓', '◆']);
   const inBox = (x, y) => [...layout.boxes.values()].some(box =>
     x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h);
   let live = 0;
@@ -676,7 +677,7 @@ test('edge animation recolors wire glyphs without dot markers', () => {
       assert.notEqual(after.ch, '·', `motion-on dot at ${x},${y}`);
       assert.equal(after.ch, before.ch, `flow must keep the wire glyph at ${x},${y}`);
       if (before.ch === ' ') continue;
-      assert.ok(wire.has(before.ch) || before.ch === '▼', `unexpected wire glyph ${JSON.stringify(before.ch)} at ${x},${y}`);
+      assert.ok(wire.has(before.ch) || markers.has(before.ch), `unexpected wire glyph ${JSON.stringify(before.ch)} at ${x},${y}`);
       assert.equal(before.flags & BOLD, 0, `motion-off wire is not bold at ${x},${y}`);
       if (!(after.flags & DIM)) live++;
     }
@@ -842,4 +843,178 @@ test('a false wire crossing is painted as a pass-under, not a junction', () => {
 
   assert.equal(canvas.cells[23][30].ch, '┼');
   assert.equal(canvas.cells[57][30].ch, '┼');
+});
+
+function freeWireLayout(width, height, edges) {
+  return {
+    width, height, perspective: 'task', boxes: new Map(),
+    edges: edges.map(edge => ({ fallback: false, unrouted: false, length: 0, ...edge })),
+    capped: false, hiddenNodes: 0, fallbackEdges: 0, unroutedEdges: 0, key: 'free-wire-test',
+  };
+}
+
+function drawFreeWires(layout, { motion = true, time = 0 } = {}) {
+  const canvas = new Canvas(layout.width, layout.height, { fg: palette.text, bg: palette.panel });
+  drawGraph(canvas, layout, {
+    time, motion, palette, selectedId: undefined, folded: new Set(),
+    now: 1_000_000, connected: true, language: 'en',
+  });
+  return canvas;
+}
+
+const peakTime = (total, distance) => ((distance + 10) / (total + 20)) * 2000;
+
+test('rainbow wire highlight advances only from source to target along its own path', () => {
+  resetWireRaster();
+  const total = 22;
+  const layout = freeWireLayout(30, 30, [{
+    from: 's', to: 't', status: 'passed',
+    points: [{ x: 10, y: 1 }, { x: 10, y: 22 }],
+  }]);
+  const d1 = 4; const d2 = 14;
+  const t1 = peakTime(total, d1); const t2 = peakTime(total, d2);
+  const off = drawFreeWires(layout, { motion: false, time: t1 });
+  const offLater = drawFreeWires(layout, { motion: false, time: t2 });
+  const on1 = drawFreeWires(layout, { motion: true, time: t1 });
+  const on2 = drawFreeWires(layout, { motion: true, time: t2 });
+  const lit1 = on1.cells[1 + d1][10];
+  const lit2 = on2.cells[1 + d2][10];
+  assert.equal(lit1.ch, '│');
+  assert.equal(lit1.fg, rainbowColor(d1, total, palette.accent, palette.accent2, { shift: t1 / 900 }));
+  assert.equal(lit1.flags & DIM, 0);
+  assert.equal(lit2.ch, '│');
+  assert.equal(lit2.fg, rainbowColor(d2, total, palette.accent, palette.accent2, { shift: t2 / 900 }));
+  assert.equal(on1.cells[1 + d2][10].fg, palette.completed, 'target-side cell is not lit at t1');
+  assert.equal(on2.cells[1 + d1][10].fg, palette.completed, 'source-side cell is no longer lit at t2');
+  assert.equal(off.cells[1 + d1][10].fg, palette.completed, 'motion-off keeps status base color');
+  assert.notEqual(off.cells[1 + d1][10].flags & DIM, 0, 'motion-off base wire stays dim');
+  assert.deepEqual(off.cells, offLater.cells, 'motion-off frames are frozen across time');
+  assert.notDeepEqual(on1.cells, off.cells, 'live highlight differs from frozen wire');
+  assert.equal(off.cells[22][10].ch, '✓');
+  assert.equal(off.cells[22][10].fg, palette.completed);
+
+  const reverseTotal = 23;
+  const reverse = freeWireLayout(30, 20, [{
+    from: 'right', to: 'left', status: 'passed',
+    points: [{ x: 24, y: 10 }, { x: 2, y: 10 }],
+  }]);
+  const reverseTime = peakTime(reverseTotal, 6);
+  const reverseCanvas = drawFreeWires(reverse, { motion: true, time: reverseTime });
+  const reverseLit = reverseCanvas.cells[10][24 - 6];
+  assert.equal(reverseLit.ch, '─');
+  assert.equal(reverseLit.fg, rainbowColor(6, reverseTotal, palette.accent, palette.accent2, { shift: reverseTime / 900 }));
+});
+
+test('a rainbow highlight at a crossing paints only the active owner arm', () => {
+  resetWireRaster();
+  const layout = freeWireLayout(30, 45, [
+    { from: 'v', to: 'v2', status: 'passed', points: [{ x: 10, y: 1 }, { x: 10, y: 41 }] },
+    { from: 'h', to: 'h2', status: 'passed', points: [{ x: 2, y: 10 }, { x: 26, y: 10 }] },
+  ]);
+  const time = 800;
+  const canvas = drawFreeWires(layout, { motion: true, time });
+  const crossing = canvas.cells[10][10];
+  assert.equal(crossing.ch, '─', 'active horizontal edge owns the crossing glyph');
+  assert.equal(crossing.fg, rainbowColor(8, 25, palette.accent, palette.accent2, { shift: time / 900 }));
+  assert.equal(crossing.flags & DIM, 0);
+  const above = canvas.cells[9][10];
+  assert.equal(above.ch, '│');
+  assert.notEqual(above.flags & DIM, 0, 'the unrelated vertical edge is not lit at the crossing time');
+  assert.equal(above.fg, palette.completed);
+});
+
+test('edge markers reveal status and refresh when rebound node state changes', () => {
+  resetWireRaster();
+  const run = makeSnapshot({ runs: [{
+    id: 'edge-status-render', name: 'edge status render', status: 'running',
+    nodes: [
+      { id: 'w1', state: 'pending' }, { id: 'w2', state: 'pending' },
+      { id: 'b1', state: 'blocked' }, { id: 'b2', state: 'completed' },
+      { id: 'f1', state: 'failed' }, { id: 'f2', state: 'pending' },
+      { id: 'r1', state: 'running' }, { id: 'r2', state: 'pending' },
+      { id: 'p1', state: 'completed' }, { id: 'p2', state: 'skipped' },
+    ],
+    edges: [
+      { from: 'w1', to: 'w2' }, { from: 'b1', to: 'b2' }, { from: 'f1', to: 'f2' },
+      { from: 'r1', to: 'r2' }, { from: 'p1', to: 'p2' },
+    ],
+  }] }).runs[0];
+  const layout = computeLayout(run, 100);
+  const expected = new Map([
+    ['w1', ['waiting', '▽', palette.pending]],
+    ['b1', ['blocked', '◌', palette.blocked]],
+    ['f1', ['failed', '×', palette.failed]],
+    ['r1', ['running', '▼', palette.running]],
+    ['p1', ['passed', '✓', palette.completed]],
+  ]);
+  const canvas = renderLayout(layout);
+  for (const [from, [status, marker, color]] of expected) {
+    const edge = layout.edges.find(candidate => candidate.from === from);
+    assert.ok(edge, `${from} edge exists`);
+    assert.equal(edge.status, status);
+    const end = edge.points.at(-1);
+    const cell = canvas.cell(end.x, end.y);
+    assert.equal(cell.ch, marker, `${status} marker`);
+    assert.equal(cell.fg, color, `${status} color`);
+  }
+
+  const tight = computeLayout(tightRun(), 35);
+  const tightEnd = tight.edges[0].points.at(-1);
+  const before = renderLayout(tight);
+  assert.equal(before.cell(tightEnd.x, tightEnd.y).ch, '▽');
+  const buildsBefore = wireRasterStats().builds;
+  const failed = {
+    ...tight,
+    boxes: new Map([...tight.boxes].map(([id, box]) => [id,
+      box.node?.id === 'a' ? { ...box, node: { ...box.node, state: 'failed' } } : box])),
+  };
+  const after = renderLayout(failed);
+  assert.equal(after.cell(tightEnd.x, tightEnd.y).ch, '×');
+  assert.equal(after.cell(tightEnd.x, tightEnd.y).fg, palette.failed);
+  assert.equal(wireRasterStats().builds, buildsBefore + 1, 'status changes rebuild the wire raster');
+
+  const mixedRun = makeSnapshot({ runs: [{
+    id: 'mixed-handoff', name: 'mixed handoff', status: 'running',
+    nodes: [
+      { id: 'a1', state: 'running', agent: 'alice' },
+      { id: 'a2', state: 'completed', agent: 'alice' },
+      { id: 'b1', state: 'blocked', agent: 'bob' },
+      { id: 'b2', state: 'completed', agent: 'bob' },
+    ],
+    edges: [{ from: 'a1', to: 'b1' }, { from: 'a2', to: 'b2' }],
+  }] }).runs[0];
+  const agentLayout = computeLayout(mixedRun, 80, { perspective: 'agent' });
+  const mixedEdge = agentLayout.edges.find(edge => edge.status === 'mixed');
+  assert.ok(mixedEdge, 'mixed station handoff exists');
+  const mixedCanvas = renderLayout(agentLayout);
+  const mixedEnd = mixedEdge.points.at(-1);
+  assert.equal(mixedCanvas.cell(mixedEnd.x, mixedEnd.y).ch, '◆');
+  assert.equal(mixedCanvas.cell(mixedEnd.x, mixedEnd.y).fg, palette.borderHot);
+});
+
+test('wire highlight never paints node boxes and follows a bent path in order', () => {
+  resetWireRaster();
+  const tight = computeLayout(tightRun(), 35);
+  const off = renderLayout(tight, { motion: false, time: 500 });
+  const on = renderLayout(tight, { motion: true, time: 750 });
+  for (const box of tight.boxes.values()) {
+    for (let y = box.y; y < box.y + box.h; y++) {
+      for (let x = box.x; x < box.x + box.w; x++) {
+        assert.deepEqual(on.cell(x, y), off.cell(x, y), `wire highlight stays out of node box at ${x},${y}`);
+      }
+    }
+  }
+  const total = 21;
+  const layout = freeWireLayout(30, 16, [{
+    from: 's', to: 't', status: 'passed',
+    points: [{ x: 3, y: 1 }, { x: 3, y: 6 }, { x: 12, y: 6 }, { x: 12, y: 12 }],
+  }]);
+  const distance = 10;
+  const time = peakTime(total, distance);
+  const canvas = drawFreeWires(layout, { motion: true, time });
+  const cell = canvas.cells[6][8];
+  assert.equal(cell.ch, '─');
+  assert.equal(cell.fg, rainbowColor(distance, total, palette.accent, palette.accent2, { shift: time / 900 }));
+  assert.equal(canvas.cells[2][3].fg, palette.completed);
+  assert.equal(canvas.cells[11][12].fg, palette.completed);
 });

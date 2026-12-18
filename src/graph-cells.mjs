@@ -6,6 +6,10 @@ import { statusLabel, t } from './i18n.mjs';
 // 中文说明：卡片高度按宽度与折叠档位固定（任务 7/5/3，站点 8/6/3）；颜文字/旋转器只在
 // 有动画且连接新鲜时推进；进度扫光只用于 0<百分比<100。
 export const KAOMOJI_TIERS = Object.freeze({ compact: 9, full: 14 });
+const HANDOFF_STATUS_ORDER = Object.freeze(['failed', 'blocked', 'running', 'waiting', 'passed']);
+const HANDOFF_STATUS_MARKERS = Object.freeze({
+  failed: '×', blocked: '◌', running: '▼', waiting: '▽', passed: '✓',
+});
 export const KAOMOJI_INTERVAL_MS = Object.freeze({
   running: 360, waiting: 600, blocked: 600, failed: 340, completed: 480,
 });
@@ -191,7 +195,15 @@ export function paintStationCell(canvas, box, station, displayedNode, options = 
     Number.isFinite(node?.toolCalls) ? `${node.toolCalls}⚙` : '',
     node?.taskId ?? (node?.description !== undefined ? node?.id : '') ?? '',
   ].filter(Boolean).join(' · ') || t(options.language, 'notLinked');
-  const bottom = secondary || (handoffTotal > 0 ? `${t(options.language, 'graphStationHandoffCounts', { out: station.outCount ?? 0, in: station.inCount ?? 0 })}${station.internalEdgeCount ? ` · ${station.internalEdgeCount}↔` : ''}` : telemetry);
+  let bottom = secondary || (handoffTotal > 0 ? `${t(options.language, 'graphStationHandoffCounts', { out: station.outCount ?? 0, in: station.inCount ?? 0 })}${station.internalEdgeCount ? ` · ${station.internalEdgeCount}↔` : ''}` : telemetry);
+  // 中文说明：选中工作站时，在有空间的情况下追加混合交接的分状态计数。
+  if (selected && station?.mixedHandoff) {
+    const summary = HANDOFF_STATUS_ORDER
+      .filter(status => (station.handoffStatusCounts?.[status] ?? 0) > 0)
+      .map(status => `${HANDOFF_STATUS_MARKERS[status]}${station.handoffStatusCounts[status]}`)
+      .join(' ');
+    if (summary && width(bottom + ' · ' + summary) <= inner) bottom += ` · ${summary}`;
+  }
   if (box.h >= 8) writeRow(canvas, box, 6, bottom, { fg: palette.faint, bg: statusBg(options, selected) });
   if (box.h === 6) {
     const activity = activityLine(node, options); writeRow(canvas, box, 4, activity.text, { fg: activity.color, bg: statusBg(options, selected) });

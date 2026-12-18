@@ -1,4 +1,4 @@
-import { entityState, isBlockedState, isFailedState, TERMINAL, UNASSIGNED_KEY } from './model.mjs';
+import { aggregateEdgeStatus, edgeStatus, entityState, isBlockedState, isFailedState, TERMINAL, UNASSIGNED_KEY } from './model.mjs';
 import { nodeMatchesFilter } from './cockpit.mjs';
 
 const WAITING_ORDER = new Map([['paused', 0], ['blocked', 1], ['scheduled', 2], ['pending', 3], ['unknown', 4]]);
@@ -272,8 +272,10 @@ export function buildAgentScene(run) {
     return { perspective: 'agent', runId: run.id, stations: virtualStations(run), handoffs: [] };
   }
   const stationsByKey = new Map();
+  const nodeStates = new Map();
   const nodes = Array.isArray(run?.nodes) ? run.nodes : [];
   nodes.forEach((node, index) => {
+    nodeStates.set(node.id, entityState(node, 'unknown'));
     const identity = agentIdentity(node);
     let station = stationsByKey.get(identity.key);
     if (!station) {
@@ -300,6 +302,7 @@ export function buildAgentScene(run) {
     station.inCount = 0;
     station.outCount = 0;
     station.internalEdgeCount = 0;
+    station.mixedHandoff = false;
   }
   const handoffs = new Map();
   for (const edge of run?.edges ?? []) {
@@ -315,6 +318,24 @@ export function buildAgentScene(run) {
     }
     handoff.count += 1;
     handoff.edges.push({ fromNode: edge.from, toNode: edge.to });
+  }
+  // 中文说明：交接线状态由底层节点边聚合；混合状态保留分状态计数，避免误报成单一状态。
+  for (const handoff of handoffs.values()) {
+    const statuses = handoff.edges.map(({ fromNode, toNode }) =>
+      edgeStatus(nodeStates.get(fromNode), nodeStates.get(toNode)));
+    const aggregate = aggregateEdgeStatus(statuses);
+    handoff.status = aggregate.status;
+    if (!aggregate.statusCounts) continue;
+    handoff.statusCounts = aggregate.statusCounts;
+    for (const key of [handoff.from, handoff.to]) {
+      const station = stationsByKey.get(key);
+      if (!station) continue;
+      station.mixedHandoff = true;
+      station.handoffStatusCounts ??= {};
+      for (const status of statuses) {
+        station.handoffStatusCounts[status] = (station.handoffStatusCounts[status] ?? 0) + 1;
+      }
+    }
   }
   return {
     perspective: 'agent',

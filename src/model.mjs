@@ -25,6 +25,32 @@ const BLOCKED_STATES = new Set(['blocked', 'paused']);
 export const isFailedState = state => FAILED_STATES.has(state);
 export const isUnsuccessfulState = state => UNSUCCESSFUL_STATES.has(state);
 export const isBlockedState = state => BLOCKED_STATES.has(state);
+
+// Edge states reuse the recorded endpoint vocabulary. `passed` is the
+// completed/skipped pair; failed/blocked/running take precedence over waiting.
+// 中文说明：有向边状态复用端点已记录状态；通过=两端 completed/skipped，失败/阻塞/运行优先于等待。
+export const EDGE_STATUS_ORDER = Object.freeze(['failed', 'blocked', 'running', 'waiting', 'passed']);
+const EDGE_FAILED_STATES = new Set([...FAILED_STATES, 'cancelled', 'interrupted']);
+const EDGE_PASSED_STATES = new Set(['completed', 'skipped']);
+export function edgeStatus(fromState, toState) {
+  const states = [fromState, toState];
+  if (states.some(state => EDGE_FAILED_STATES.has(state))) return 'failed';
+  if (states.some(state => isBlockedState(state))) return 'blocked';
+  if (states.some(state => state === 'running')) return 'running';
+  if (states.every(state => EDGE_PASSED_STATES.has(state))) return 'passed';
+  return 'waiting';
+}
+export function aggregateEdgeStatus(statuses) {
+  const list = Array.isArray(statuses) ? statuses : [];
+  const counts = {};
+  for (const status of list) counts[status] = (counts[status] ?? 0) + 1;
+  const present = EDGE_STATUS_ORDER.filter(status => counts[status] > 0);
+  if (!present.length) return { status: 'waiting' };
+  if (present.length === 1) return { status: present[0] };
+  const statusCounts = {};
+  for (const status of present) statusCounts[status] = counts[status];
+  return { status: 'mixed', statusCounts };
+}
 // Stations without an agent identity share this collision-free key across the
 // graph scene, station cards, and roster nameplates.
 export const UNASSIGNED_KEY = JSON.stringify(['unassigned']);

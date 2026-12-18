@@ -5,7 +5,7 @@ import {
   activitySummary, compareNavigationTasks, deriveRunStatus, elapsedLabel, elapsedMs, entityState, findRunningTarget,
   layers, modeFor, nodeActivity, nodeForTask, normalizeChild, normalizeRun, normalizeSnapshot, normalizeTask, orderRuns,
   runStats, navTasks, orphanNavTasks, standaloneTasks, FAILED_STATES, UNASSIGNED_KEY, UNSUCCESSFUL_STATES,
-  isFailedState, isUnsuccessfulState, isVirtualRun, linkedTaskIdsForRun, STATUSES,
+  edgeStatus, aggregateEdgeStatus, isFailedState, isUnsuccessfulState, isVirtualRun, linkedTaskIdsForRun, STATUSES,
 } from '../src/model.mjs';
 import { withOrphanRun } from '../src/orphan-run.mjs';
 import { messages, statusLabel } from '../src/i18n.mjs';
@@ -22,6 +22,32 @@ test('shared entity state resolver and unassigned station key have one definitio
   assert.equal(entityState(undefined, 'unknown'), 'unknown');
   assert.equal(entityState({ state: 'pending' }, 'fallback'), 'pending');
   assert.equal(UNASSIGNED_KEY, JSON.stringify(['unassigned']));
+});
+
+test('edge status derives truthful precedence and mixed station counts', () => {
+  assert.equal(edgeStatus('pending', 'pending'), 'waiting');
+  assert.equal(edgeStatus('scheduled', 'scheduled'), 'waiting');
+  assert.equal(edgeStatus('completed', 'pending'), 'waiting');
+  assert.equal(edgeStatus('unknown', undefined), 'waiting');
+  assert.equal(edgeStatus('running', 'pending'), 'running');
+  assert.equal(edgeStatus('pending', 'running'), 'running');
+  assert.equal(edgeStatus('blocked', 'running'), 'blocked');
+  assert.equal(edgeStatus('completed', 'paused'), 'blocked');
+  assert.equal(edgeStatus('failed', 'blocked'), 'failed');
+  assert.equal(edgeStatus('completed', 'interrupted'), 'failed');
+  assert.equal(edgeStatus('cancelled', 'completed'), 'failed');
+  assert.equal(edgeStatus('lost', 'pending'), 'failed');
+  assert.equal(edgeStatus('completed', 'completed'), 'passed');
+  assert.equal(edgeStatus('skipped', 'completed'), 'passed');
+  assert.equal(edgeStatus('completed', 'running'), 'running');
+  assert.deepEqual(aggregateEdgeStatus(['passed', 'failed', 'passed']), {
+    status: 'mixed', statusCounts: { failed: 1, passed: 2 },
+  });
+  assert.deepEqual(aggregateEdgeStatus(['blocked', 'passed', 'blocked']), {
+    status: 'mixed', statusCounts: { blocked: 2, passed: 1 },
+  });
+  assert.deepEqual(aggregateEdgeStatus(['waiting', 'waiting']), { status: 'waiting' });
+  assert.deepEqual(aggregateEdgeStatus([]), { status: 'waiting' });
 });
 
 test('canonical selectors exclude linked children and preserve navigation order', () => {

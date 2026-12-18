@@ -76,6 +76,36 @@ test('aggregate state covers failure, running, blocked, terminal and unknown rul
   assert.equal(buildAgentScene({ nodes: [node('u', 'unknown', 'u')], edges: [] }).stations[0].aggregateState, 'unknown');
 });
 
+test('handoffs derive edge status and preserve mixed counts without changing direction', () => {
+  const run = { id: 'edge-status', nodes: [
+    node('a1', 'running', 'alice'),
+    node('a2', 'completed', 'alice'),
+    node('b1', 'blocked', 'bob'),
+    node('b2', 'completed', 'bob'),
+    node('e1', 'skipped', 'erin'),
+  ], edges: [
+    { from: 'a1', to: 'b1' },
+    { from: 'a2', to: 'b2' },
+    { from: 'a2', to: 'e1' },
+    { from: 'a1', to: 'a2' },
+  ] };
+  const scene = buildAgentScene(run);
+  const byAgent = name => scene.stations.find(station => station.agent === name);
+  const alice = byAgent('alice'); const bob = byAgent('bob'); const erin = byAgent('erin');
+  const mixed = scene.handoffs.find(edge => edge.from === alice.key && edge.to === bob.key);
+  assert.equal(mixed.count, 2);
+  assert.equal(mixed.status, 'mixed');
+  assert.deepEqual(mixed.statusCounts, { blocked: 1, passed: 1 });
+  assert.deepEqual(mixed.edges, [{ fromNode: 'a1', toNode: 'b1' }, { fromNode: 'a2', toNode: 'b2' }]);
+  const passed = scene.handoffs.find(edge => edge.from === alice.key && edge.to === erin.key);
+  assert.equal(passed.status, 'passed');
+  assert.equal(passed.statusCounts, undefined);
+  assert.equal(alice.mixedHandoff, true);
+  assert.deepEqual(alice.handoffStatusCounts, { blocked: 1, passed: 1 });
+  assert.equal(erin.mixedHandoff, false);
+  assert.equal(alice.internalEdgeCount, 1);
+});
+
 test('primary selection, handoffs, opposite directions, cycles and overlays are deterministic', () => {
   const run = { id: 'cycle', nodes: [
     node('a1', 'running', 'a', { startedAt: '2026-01-01T00:00:00Z', taskId: 'ta' }),

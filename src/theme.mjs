@@ -322,11 +322,21 @@ export function statusIcon(status) {
   }[status] ?? '○';
 }
 
+// Shared gradient position rule: title text, wire highlights and the selected
+// station ring all sample this same wave instead of duplicating phase math.
+// 中文说明：统一彩虹渐变采样公式，标题/连线高光/选中工作站环共用。
+export function rainbowColor(position, span, from, to, { shift = 0 } = {}) {
+  const safeSpan = Number.isFinite(span) ? span : 1;
+  const index = Number.isFinite(position) ? position : 0;
+  const t = safeSpan <= 1 ? 0 : index / (safeSpan - 1);
+  const wave = (Math.sin((index * 0.55) + shift) * 0.5 + 0.5) * 0.18;
+  return mix(from, to, Math.min(1, Math.max(0, t + wave - 0.09)));
+}
+
 export function gradientCells(text, from, to, { shift = 0 } = {}) {
   const parts = segments(text);
-  return parts.map((part, index) => {
-    const t = parts.length <= 1 ? 0 : index / (parts.length - 1);
-    const wave = (Math.sin((index * 0.55) + shift) * 0.5 + 0.5) * 0.18;
-    return { text: part, color: mix(from, to, Math.min(1, Math.max(0, t + wave - 0.09))) };
-  });
+  return parts.map((part, index) => ({
+    text: part,
+    color: rainbowColor(index, parts.length, from, to, { shift }),
+  }));
 }

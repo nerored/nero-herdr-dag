@@ -493,3 +493,19 @@ test('station missing evidence and selected nameplate preserve honest state', ()
   const selected = paintStation({ agent: 'worker', aggregateState: 'pending', members: [{ node: { label: 'wait', state: 'pending' } }] }, { label: 'wait', state: 'pending' }, { selected: true, motion: false });
   assert.equal(selected.cell(3, 0).bg, palette.selection);
 });
+
+test('selected station bottom row shows mixed handoff status counts when width permits', () => {
+  const run = { id: 'mixed-station', nodes: [
+    { id: 'a1', state: 'failed', agent: 'alice' },
+    { id: 'a2', state: 'completed', agent: 'alice' },
+    { id: 'b1', state: 'blocked', agent: 'bob' },
+    { id: 'b2', state: 'completed', agent: 'bob' },
+  ], edges: [{ from: 'a1', to: 'b1' }, { from: 'a2', to: 'b2' }] };
+  const scene = buildAgentScene(run);
+  const alice = scene.stations.find(station => station.agent === 'alice');
+  assert.equal(alice.mixedHandoff, true);
+  assert.deepEqual(alice.handoffStatusCounts, { failed: 1, passed: 1 });
+  const canvas = paintStation(alice, alice.primaryNode.node, { selected: true, motion: false }, 34, 8);
+  const bottom = rowText(canvas, 6);
+  assert.match(bottom, /\+1 · ×1 ✓1/);
+});
