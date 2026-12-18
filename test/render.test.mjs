@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DemoEngine } from '../src/demo.mjs';
-import { Canvas } from '../src/canvas.mjs';
+import { BOLD, Canvas, DIM } from '../src/canvas.mjs';
 import { createFrameBuffers, graphCanvasFor } from '../src/frame-primitives.mjs';
 import { normalizeSnapshot, modeFor } from '../src/model.mjs';
 import { diagnosisFor } from '../src/diagnosis.mjs';
@@ -238,6 +238,25 @@ test('focused long badge keeps the warning marker in the DAG graph header', () =
     assert.equal(result.hitboxes.stations.size, 0);
     assert.match(result.text, /⚠|GRAPH/);
   }
+});
+
+test('Agent wide selected station ring carries a visible moving rainbow band', () => {
+  const agentUi = { ...ui, viewLayer: 'agent', focus: 'agents', selectedNodeId: 'api', motion: true };
+  const first = renderApp(snapshot, agentUi, { width: 120, height: 40, time: 0, now, palette, theme });
+  const later = renderApp(snapshot, agentUi, { width: 120, height: 40, time: 1000, now, palette, theme });
+  const rect = first.hitboxes.stations.get(JSON.stringify(['agent', 'forge']));
+  assert.ok(rect, 'selected forge station rect exists');
+  assert.equal((first.canvas.cell(rect.x, rect.y).flags & BOLD) !== 0, true, 'ring starts with the bold band at top-left');
+  assert.equal((later.canvas.cell(rect.x, rect.y).flags & DIM) !== 0, true, 'band moves away from top-left by 1s');
+  let moved = 0;
+  for (let y = rect.y; y < rect.y + rect.h; y += 1) {
+    for (let x = rect.x; x < rect.x + rect.w; x += 1) {
+      const a = first.canvas.cell(x, y);
+      const b = later.canvas.cell(x, y);
+      if (a.ch === b.ch && a.bg === b.bg && a.fg !== b.fg) moved += 1;
+    }
+  }
+  assert.ok(moved > 0, 'rendered selected ring colors change over time');
 });
 
 test('agent selection, filtering, and badge units are rendered explicitly', () => {

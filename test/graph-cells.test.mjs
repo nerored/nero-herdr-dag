@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Canvas } from '../src/canvas.mjs';
+import { BOLD, Canvas, DIM } from '../src/canvas.mjs';
 import { createTheme, paletteFor, rainbowColor } from '../src/theme.mjs';
 import { width } from '../src/text.mjs';
 import { DemoEngine } from '../src/demo.mjs';
@@ -207,8 +207,9 @@ test('non-running selected task keeps steady border while selected stations use 
   paintStationCell(station, { x: 0, y: 0, w: 24, h: 6 }, { key: JSON.stringify(['agent', 'worker']), agent: 'worker', aggregateState: 'completed', members: [{ node: { label: 'done', state: 'completed' } }] }, { label: 'done', state: 'completed' }, { palette, selected: true, motion: true, connected: true, fresh: true, time: 180 });
   const perimeter = 2 * (24 + 6) - 4;
   assert.equal(station.cell(0, 0).ch, '╭');
-  assert.equal(station.cell(0, 0).fg, rainbowColor(0, perimeter, palette.accent3, palette.completed, { shift: Math.PI / 2 + 180 / 900 }));
+  assert.equal(station.cell(0, 0).fg, rainbowColor(0, perimeter, palette.accent3, palette.completed, { shift: Math.PI / 2 }));
   assert.notEqual(station.cell(0, 0).fg, palette.borderHot);
+  assert.ok((station.cell(0, 0).flags & DIM) !== 0, 'the moving band has left the top-left at t=180');
 });
 
 test('task-only station members drive the running pulse and displayed task label', () => {
@@ -220,7 +221,9 @@ test('task-only station members drive the running pulse and displayed task label
   };
   const first = paintStation(station, task, { selected: true, motion: true, connected: true, fresh: true, time: 0 }, 34, 8);
   const later = paintStation(station, task, { selected: true, motion: true, connected: true, fresh: true, time: 360 }, 34, 8);
-  assert.notEqual(first.cell(0, 0).fg, later.cell(0, 0).fg, 'a running task-only member animates the border');
+  assert.notDeepEqual(first.cells, later.cells, 'selected station ring animates around the border');
+  assert.ok((first.cell(0, 0).flags & BOLD) !== 0, 'band starts bold at the top-left');
+  assert.ok((later.cell(0, 0).flags & DIM) !== 0, 'band moves away from the top-left');
   assert.match(rowText(first, 3), /Alpha task/);
   assert.match(rowText(first, 3), /40%/);
 });
@@ -558,9 +561,18 @@ test('selected station draws a single-line rainbow ring with distinct wire color
   assert.ok(new Set(borderPalette).size > 1, 'ring has multiple colors around perimeter');
 
   const live0 = paintStation(station, station.members[0].node, { selected: true, motion: true, connected: true, fresh: true, time: 0 }, box.w, box.h);
-  const live450 = paintStation(station, station.members[0].node, { selected: true, motion: true, connected: true, fresh: true, time: 450 }, box.w, box.h);
-  assert.notEqual(live0.cell(0, 0).fg, live450.cell(0, 0).fg, 'selection ring cycles with time');
-  assert.equal(live0.cell(0, 0).fg, rainbowColor(0, ring.length, palette.accent3, palette.completed, { shift: phase }));
+  const live1000 = paintStation(station, station.members[0].node, { selected: true, motion: true, connected: true, fresh: true, time: 1000 }, box.w, box.h);
+  const boldIndices = canvas => ring
+    .map((cell, index) => ({ index, cell: canvas.cell(cell.x, cell.y) }))
+    .filter(({ cell }) => (cell.flags & BOLD) !== 0)
+    .map(({ index }) => index);
+  const bold0 = boldIndices(live0);
+  const bold1000 = boldIndices(live1000);
+  assert.ok(bold0.length > 0 && bold1000.length > 0, 'selection ring highlights a moving band');
+  assert.ok(bold0.some(index => index < 10), 'band starts near the top-left at t=0');
+  assert.ok(bold1000.some(index => index >= 25 && index <= 40), 'band advances clockwise to the bottom-right by t=1000');
+  assert.ok((live0.cell(ring[40].x, ring[40].y).flags & DIM) !== 0, 'non-highlighted ring cells are dim');
+  assert.notDeepEqual(live0.cells, live1000.cells, 'selection ring visibly animates around the perimeter');
   const frozenLater = paintStation(station, station.members[0].node, { selected: true, motion: false, time: 450 }, box.w, box.h);
   assert.deepEqual(frozenLater.cells, frozen.cells, 'motion-off ring freezes at fixed phase');
   for (const gates of [

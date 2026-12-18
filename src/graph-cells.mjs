@@ -1,5 +1,5 @@
 import { activitySummary, entityState, isBlockedState, isFailedState, nodeActivity, percentFor, TERMINAL, UNASSIGNED_KEY } from './model.mjs';
-import { pulse, rainbowColor, statusColor, statusIcon } from './theme.mjs';
+import { mix, pulse, rainbowColor, statusColor, statusIcon } from './theme.mjs';
 import { agentLabel, compactAge, fit, modelLabel, percentBar, sparkline, width } from './text.mjs';
 import { statusLabel, t } from './i18n.mjs';
 
@@ -11,6 +11,8 @@ const HANDOFF_STATUS_MARKERS = Object.freeze({
   failed: '×', blocked: '◌', running: '▼', waiting: '▽', passed: '✓',
 });
 const STATION_RING_PHASE = Math.PI / 2;
+const STATION_RING_SWEEP_MS = 2000;
+const STATION_RING_BAND = 5;
 export const KAOMOJI_INTERVAL_MS = Object.freeze({
   running: 360, waiting: 600, blocked: 600, failed: 340, completed: 480,
 });
@@ -117,11 +119,30 @@ function paintStationRing(canvas, box, options) {
   canvas.fill(x, y, w, h, { bg, fg: palette.text });
   if (w < 2 || h < 2) return;
   const perimeter = 2 * (w + h) - 4;
-  const shift = (animating(options) ? (options.time ?? 0) / 900 : 0) + STATION_RING_PHASE;
-  const put = (px, py, ch, index) => canvas.put(px, py, ch, {
-    fg: rainbowColor(index, perimeter, palette.accent3, palette.completed, { shift }),
-    bg,
-  });
+  const moving = animating(options);
+  const time = moving ? (options.time ?? 0) : 0;
+  const sweep = moving ? ((time % STATION_RING_SWEEP_MS) / STATION_RING_SWEEP_MS) * perimeter : -1;
+  const bright = palette.white || palette.text || palette.borderHot;
+  const put = (px, py, ch, index) => {
+    const base = rainbowColor(index, perimeter, palette.accent3, palette.completed, { shift: STATION_RING_PHASE });
+    if (!moving) {
+      canvas.put(px, py, ch, { fg: base, bg });
+      return;
+    }
+    let delta = index - sweep;
+    if (delta > perimeter / 2) delta -= perimeter;
+    if (delta < -perimeter / 2) delta += perimeter;
+    const distance = Math.abs(delta);
+    if (distance < STATION_RING_BAND) {
+      const glow = 0.5 * (1 + Math.cos(Math.PI * distance / STATION_RING_BAND));
+      canvas.put(px, py, ch, {
+        fg: bright ? mix(base, bright, glow * 0.65) : base,
+        bg, bold: glow >= 0.35, dim: glow < 0.15,
+      });
+      return;
+    }
+    canvas.put(px, py, ch, { fg: base, bg, dim: true });
+  };
   let index = 0;
   for (let dx = 0; dx < w; dx += 1, index += 1) {
     put(x + dx, y, dx === 0 ? '╭' : dx === w - 1 ? '╮' : '─', index);
