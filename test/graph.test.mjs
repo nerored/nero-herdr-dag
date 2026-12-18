@@ -868,7 +868,7 @@ test('rainbow wire highlight advances only from source to target along its own p
   resetWireRaster();
   const total = 22;
   const layout = freeWireLayout(30, 30, [{
-    from: 's', to: 't', status: 'passed',
+    from: 's', to: 't', status: 'running',
     points: [{ x: 10, y: 1 }, { x: 10, y: 22 }],
   }]);
   const d1 = 4; const d2 = 14;
@@ -884,18 +884,18 @@ test('rainbow wire highlight advances only from source to target along its own p
   assert.equal(lit1.flags & DIM, 0);
   assert.equal(lit2.ch, '│');
   assert.equal(lit2.fg, rainbowColor(d2, total, palette.accent, palette.accent2, { shift: t2 / 900 }));
-  assert.equal(on1.cells[1 + d2][10].fg, palette.completed, 'target-side cell is not lit at t1');
-  assert.equal(on2.cells[1 + d1][10].fg, palette.completed, 'source-side cell is no longer lit at t2');
-  assert.equal(off.cells[1 + d1][10].fg, palette.completed, 'motion-off keeps status base color');
+  assert.equal(on1.cells[1 + d2][10].fg, palette.running, 'target-side cell is not lit at t1');
+  assert.equal(on2.cells[1 + d1][10].fg, palette.running, 'source-side cell is no longer lit at t2');
+  assert.equal(off.cells[1 + d1][10].fg, palette.running, 'motion-off keeps status base color');
   assert.notEqual(off.cells[1 + d1][10].flags & DIM, 0, 'motion-off base wire stays dim');
   assert.deepEqual(off.cells, offLater.cells, 'motion-off frames are frozen across time');
   assert.notDeepEqual(on1.cells, off.cells, 'live highlight differs from frozen wire');
-  assert.equal(off.cells[22][10].ch, '✓');
-  assert.equal(off.cells[22][10].fg, palette.completed);
+  assert.equal(off.cells[22][10].ch, '▼');
+  assert.equal(off.cells[22][10].fg, palette.running);
 
   const reverseTotal = 23;
   const reverse = freeWireLayout(30, 20, [{
-    from: 'right', to: 'left', status: 'passed',
+    from: 'right', to: 'left', status: 'running',
     points: [{ x: 24, y: 10 }, { x: 2, y: 10 }],
   }]);
   const reverseTime = peakTime(reverseTotal, 6);
@@ -908,8 +908,8 @@ test('rainbow wire highlight advances only from source to target along its own p
 test('a rainbow highlight at a crossing paints only the active owner arm', () => {
   resetWireRaster();
   const layout = freeWireLayout(30, 45, [
-    { from: 'v', to: 'v2', status: 'passed', points: [{ x: 10, y: 1 }, { x: 10, y: 41 }] },
-    { from: 'h', to: 'h2', status: 'passed', points: [{ x: 2, y: 10 }, { x: 26, y: 10 }] },
+    { from: 'v', to: 'v2', status: 'running', points: [{ x: 10, y: 1 }, { x: 10, y: 41 }] },
+    { from: 'h', to: 'h2', status: 'running', points: [{ x: 2, y: 10 }, { x: 26, y: 10 }] },
   ]);
   const time = 800;
   const canvas = drawFreeWires(layout, { motion: true, time });
@@ -920,7 +920,7 @@ test('a rainbow highlight at a crossing paints only the active owner arm', () =>
   const above = canvas.cells[9][10];
   assert.equal(above.ch, '│');
   assert.notEqual(above.flags & DIM, 0, 'the unrelated vertical edge is not lit at the crossing time');
-  assert.equal(above.fg, palette.completed);
+  assert.equal(above.fg, palette.running);
 });
 
 test('edge markers reveal status and refresh when rebound node state changes', () => {
@@ -1006,7 +1006,7 @@ test('wire highlight never paints node boxes and follows a bent path in order', 
   }
   const total = 21;
   const layout = freeWireLayout(30, 16, [{
-    from: 's', to: 't', status: 'passed',
+    from: 's', to: 't', status: 'running',
     points: [{ x: 3, y: 1 }, { x: 3, y: 6 }, { x: 12, y: 6 }, { x: 12, y: 12 }],
   }]);
   const distance = 10;
@@ -1015,6 +1015,26 @@ test('wire highlight never paints node boxes and follows a bent path in order', 
   const cell = canvas.cells[6][8];
   assert.equal(cell.ch, '─');
   assert.equal(cell.fg, rainbowColor(distance, total, palette.accent, palette.accent2, { shift: time / 900 }));
-  assert.equal(canvas.cells[2][3].fg, palette.completed);
-  assert.equal(canvas.cells[11][12].fg, palette.completed);
+  assert.equal(canvas.cells[2][3].fg, palette.running);
+  assert.equal(canvas.cells[11][12].fg, palette.running);
+});
+
+test('completed-to-completed edges emit no moving rainbow highlight', () => {
+  resetWireRaster();
+  const run = makeSnapshot({ runs: [{
+    id: 'finished', name: 'finished', status: 'completed',
+    nodes: [{ id: 'a', label: 'a', state: 'completed' }, { id: 'b', label: 'b', state: 'completed' }],
+    edges: [{ from: 'a', to: 'b' }],
+  }] }).runs[0];
+  const layout = computeLayout(run, 80);
+  const edge = layout.edges.find(candidate => candidate.from === 'a' && candidate.to === 'b');
+  assert.equal(edge.status, 'passed');
+  const first = renderLayout(layout, { motion: true, time: 0 });
+  const later = renderLayout(layout, { motion: true, time: 1000 });
+  assert.deepEqual(first.cells, later.cells, 'passed edge emits no time-varying highlight');
+  const end = edge.points.at(-1);
+  assert.equal(first.cell(end.x, end.y).ch, '✓');
+  assert.equal(first.cell(end.x, end.y).fg, palette.completed);
+  const active = renderLayout(layout, { motion: false, time: 0 });
+  assert.deepEqual(first.cells, active.cells, 'passed edge frame matches frozen motion-off frame');
 });

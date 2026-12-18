@@ -971,6 +971,11 @@ function drawWire(canvas, layout, { time, motion, palette, top = 0, bottom = lay
         shimmerCellsSkipped += total;
         return;
       }
+      // 中文说明：两端已完成的连线只保留静态状态色和 ✓ 标记，不再发射移动高光。
+      if (statuses[index] === 'passed') {
+        shimmerCellsSkipped += total;
+        return;
+      }
       const band = wireShimmerBand(total, time);
       const start = Math.max(0, band.start);
       const end = Math.min(total - 1, band.end);
