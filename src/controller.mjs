@@ -3,6 +3,7 @@ import { readdir, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { readJson, writeJson } from './storage.mjs';
 import { pruneExpiredSnapshots, retentionDaysFromEnv } from './retention.mjs';
+import { readEnv } from './env.mjs';
 import { shellCommand } from './herdr.mjs';
 import { clean } from './text.mjs';
 import { modeFor, normalizeRun, TERMINAL } from './model.mjs';
@@ -164,7 +165,7 @@ export class DagPane {
     sessionId, parentPane, socket, stateDir, cwd, node, viewer, herdr,
     // Herdr's split ratio is the source pane's share; 2/3 leaves the viewer pane at 1/3.
     notify = () => {}, taskStateDir, taskStateDirs, retentionDays, streamDelay = 250, runScanDelay = 250, ratio = 2 / 3, sessionFile,
-    translate, installGeneration, generationFile,
+    translate, installGeneration, generationFile, heartbeatDelay,
   }) {
     Object.assign(this, {
       sessionId, parentPane, stateDir, cwd, node, viewer, herdr, notify, ratio, sessionFile, runScanDelay,
@@ -194,8 +195,14 @@ export class DagPane {
     this.runWatchers = new Map();
     this.runRescanTimer = undefined;
     this.streamDelay = streamDelay;
+    // 中文说明：在线 controller 的心跳间隔取 STALE 阈值的一半（至少 250ms），
+    // 长时间无事件的活跃会话因此不会被 viewer 误判过期；controller 停止后会自然过期。
+    this.heartbeatDelay = Number.isFinite(Number(heartbeatDelay)) && Number(heartbeatDelay) > 0
+      ? Math.max(1, Math.floor(Number(heartbeatDelay)))
+      : Math.max(250, Math.floor(readEnv().staleAfterMs / 2));
     this.queue = Promise.resolve();
     this.rateTimer = undefined;
+    this.heartbeatTimer = undefined;
     this.runs = [];
     this.tasks = [];
     this.streams = new Map();
@@ -640,6 +647,16 @@ export class DagPane {
       }
       await this.restoreRuns();
       await this.save(true);
+      if (!this.heartbeatTimer && !this.stopped) {
+        this.heartbeatTimer = setInterval(() => {
+          if (this.stopped) return;
+          this.enqueue(async () => {
+            if (this.stopped) return;
+            await this.save(true, false, false);
+          }).catch(() => {});
+        }, this.heartbeatDelay);
+        this.heartbeatTimer.unref?.();
+      }
       if (!this.stopped && (this.runs.length || this.tasks.length)) await this.ensure(false);
     });
   }
@@ -757,6 +774,8 @@ export class DagPane {
     this.streamTimer = undefined;
     clearInterval(this.rateTimer);
     this.rateTimer = undefined;
+    clearInterval(this.heartbeatTimer);
+    this.heartbeatTimer = undefined;
     clearTimeout(this.runRescanTimer);
     this.runRescanTimer = undefined;
     for (const watcher of this.runWatchers.values()) watcher.stop();

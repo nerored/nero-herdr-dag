@@ -530,7 +530,10 @@ pane without rerunning `/dag-studio`.
 A connected capture older than `OMO_HERDR_DAG_STUDIO_STALE_MS` renders
 `▲ STALE` in the header and the source section, and its elapsed clock stops at
 the capture time instead of growing. Below 48 columns the header keeps the age
-as a compact unit (`8h`). An unreadable source store stays visible under
+as a compact unit (`8h`). While the controller is running it heartbeats a live
+snapshot's capture time at half the stale threshold (at least 250 ms), so a
+quiet but live session stays fresh; a stopped or stalled controller still ages
+into `▲ STALE`. An unreadable source store stays visible under
 `SOURCE` with its counts, root, scan age, and error; retry counts name
 their provenance (`derived from turns`, `recorded from failed turns`, or
 `not recorded`); token rates distinguish `(instant)`, `(average (lifetime))`,
@@ -703,8 +706,8 @@ Modules are grouped by role. Every module in `src/` is listed once below.
   watch, and retries a dead watch with backoff.
 - `src/viewer-runtime.mjs` owns terminal setup and restore, frame pacing and
   timers, the pager, and close ordering.
-- `src/controller.mjs` serializes events into snapshots and manages the Herdr
-  pane.
+- `src/controller.mjs` serializes events into snapshots, heartbeats live
+  snapshots, and manages the Herdr pane.
 - `src/omo.mjs` resolves the OmO agent directory and project key, reads the OmO
   theme, and loads the `<settings-dir>/cache/terminal-theme.json` light/dark
   appearance cache, falling back to `COLORFGBG`.

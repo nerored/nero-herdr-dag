@@ -204,7 +204,7 @@ OmO 扩展入口：源码为 `extension.mjs`，安装后为 `<agent-dir>/extensi
 | 工作站颜文字 | 固定 9/14 列显示宽度，按聚合状态选择中文/Tieba-QQ 帧表（running 360ms，failed 340ms，completed 480ms，waiting/blocked 600ms），帧切换不移动边框 |
 | 状态提示 | 显示在 footer 右侧，5s 后消失，不覆盖面板内容 |
 
-在设置菜单关闭 Animation（或使用 `--no-motion`）后保留静态状态图标与完整信息。图谱动画与工作站颜文字共用统一运动门控：`ui.motion !== false`、快照处于活跃状态且未过期时播放；`--no-motion`、已保存、断开或过期快照冻结在首帧。
+在设置菜单关闭 Animation（或使用 `--no-motion`）后保留静态状态图标与完整信息。图谱动画与工作站颜文字共用统一运动门控：`ui.motion !== false`、快照处于活跃状态且未过期时播放；`--no-motion`、已保存、断开或过期快照冻结在首帧。controller 运行期间每半个 STALE 阈值（至少 250ms，默认 30s）写一次在线快照心跳，使长时间无新事件的活跃会话不会被误判过期而冻结动画；controller 停止或卡死后仍按阈值转为过期。
 
 ## 5. 假数据场景
 
@@ -439,7 +439,7 @@ src/derived-cache.mjs     按快照/run/task 身份记忆化逐帧派生（navTa
 src/viewer.mjs            选项/依赖接线、draw/main（含图层焦点与滚动）、公共 API 与 CLI
 src/viewer-source.mjs     状态文件有界读取、监听安装与退避重试
 src/viewer-runtime.mjs    终端初始化/恢复、帧节奏与定时器、pager、关闭顺序
-src/controller.mjs        事件串行队列、快照写入、pane 生命周期（split ratio = 2/3）
+src/controller.mjs        事件串行队列、快照写入与在线心跳、pane 生命周期（split ratio = 2/3）
 src/omo.mjs               OmO agent 目录、project key、主题读取，以及 `<settings-dir>/cache/terminal-theme.json` 明暗外观缓存（缺失时回退 `COLORFGBG`）
 src/config.mjs            语言/主题配置读取与串行原子保存（~/.config/nero-herdr-dag/config.json）、STALE 阈值
 src/env.mjs               studio 设置/路径、`PAGER`、agent-dir 与 `PATH` 查找的共享解析入口（`PAGER` 由 clipboard 经 readEnv 校验；`NO_COLOR`、`COLORFGBG`、`COLORTERM`、`TERM`、`WT_SESSION` 与 home 缩短由读取模块处理）

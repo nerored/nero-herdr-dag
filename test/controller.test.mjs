@@ -1348,3 +1348,29 @@ test('controller warning coalescing never grows past its cap', async t => {
   assert.equal(controller.warnings.has('warning-0'), false, 'the oldest key was evicted');
   assert.equal(controller.warnings.has('warning-299'), true);
 });
+
+test('a live controller heartbeats its snapshot so a quiet session never goes stale', async t => {
+  const mock = fixture();
+  const { controller } = await setup(t, mock.herdr, { heartbeatDelay: 20 });
+  await controller.start();
+  const first = await readJson(controller.stateFile);
+  assert.equal(first.connected, true);
+  assert.equal(first.mode, 'live');
+  let later = first;
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 20));
+    later = await readJson(controller.stateFile);
+    if (later.updatedAt !== first.updatedAt) break;
+  }
+  assert.notEqual(later.updatedAt, first.updatedAt, 'heartbeat refreshes capturedAt without task or DAG events');
+  assert.equal(later.connected, true);
+  assert.equal(later.mode, 'live');
+  assert.equal(later.provenance.capturedAt, later.updatedAt);
+  await controller.stop();
+  const stopped = await readJson(controller.stateFile);
+  assert.equal(stopped.connected, false);
+  await new Promise(resolve => setTimeout(resolve, 100));
+  const after = await readJson(controller.stateFile);
+  assert.equal(after.updatedAt, stopped.updatedAt, 'heartbeat stops with the controller');
+});

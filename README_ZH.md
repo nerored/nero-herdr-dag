@@ -310,7 +310,9 @@ duty 界面（RUNS、CELLS、可选孤立 TASKS 和主体详情）。放大或�
 
 连接状态的快照超过 `OMO_HERDR_DAG_STUDIO_STALE_MS` 后，header 和来源区块会显示
 `▲ STALE`，已用时间冻结在采集时刻而不再增长；窄于 48 列时 header 保留紧凑年龄
-（如 `8h`）。不可读的来源存储会持续显示在 `来源` 下，并列出计数、根目录、
+（如 `8h`）。controller 运行期间会按过期阈值的一半（至少 250ms）为在线快照写入
+心跳刷新采集时间，所以安静但仍在线的会话保持新鲜；只有停止或卡住的 controller 才会
+进入 `▲ STALE`。不可读的来源存储会持续显示在 `来源` 下，并列出计数、根目录、
 扫描时间和错误；重试次数会标明来源（`derived from turns`、`recorded from failed turns`
 或 `not recorded`）；token 速率区分为 `(instant)`、`(average (lifetime))`、`(constant)`、
 `(tick-sampled)` 和 `(history)`。
@@ -432,7 +434,7 @@ hydration、受跟踪的 `.view.json` 写入，以及 viewer 的分图层 UI 字
   监听做退避重试。
 - `src/viewer-runtime.mjs`：负责终端初始化与恢复、帧节奏与定时器、pager 和
   关闭顺序。
-- `src/controller.mjs`：事件串行队列、快照写入、Herdr pane 生命周期。
+- `src/controller.mjs`：事件串行队列、快照写入与在线心跳、Herdr pane 生命周期。
 - `src/omo.mjs`：解析 OmO agent 目录和项目键，读取 OmO 主题以及 `<settings-dir>/cache/terminal-theme.json` 明暗外观缓存（缺失时回退 `COLORFGBG`）。
 - `src/config.mjs`：读取并原子保存语言与主题，解析过期阈值。
 - `src/env.mjs`：集中解析 studio 设置/路径、`PAGER`、agent-dir 与 `PATH` 查找；`PAGER` 由 `clipboard.mjs` 经 `readEnv` 校验解析；`NO_COLOR`、`COLORFGBG`、`COLORTERM`、`TERM`、`WT_SESSION` 等终端变量和 home 显示缩短仍由读取它们的模块处理。
