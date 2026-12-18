@@ -32,12 +32,9 @@ export function stationRingColor(index, perimeter, palette, { phase = 0 } = {}) 
   return mix(stops[left], stops[right], frac) || stops[left];
 }
 
-// 中文说明：选中工作站保留协调背景块：命名主题混合 panel+selection；system 用 panelAlt+selection，
-// 不再整块 selection，也不去掉背景色块。
+// 中文说明：选中工作站暂不铺任何额外背景色块，始终沿用普通面板底色（system 即透明终端底色）。
 export function stationSelectionBg(palette) {
-  const base = palette?.panel || palette?.panelAlt || palette?.bg || palette?.selection;
-  if (!base) return '';
-  return mix(base, palette.selection, 0.5) || palette.selection;
+  return palette?.panel ?? '';
 }
 export const KAOMOJI_INTERVAL_MS = Object.freeze({
   running: 360, waiting: 600, blocked: 600, failed: 340, completed: 480,

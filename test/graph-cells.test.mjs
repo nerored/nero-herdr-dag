@@ -501,9 +501,8 @@ test('station missing evidence and selected nameplate preserve honest state', ()
   assert.match(output, /agent not recorded/);
   assert.doesNotMatch(output, /developer|available|happy/);
   const selected = paintStation({ agent: 'worker', aggregateState: 'pending', members: [{ node: { label: 'wait', state: 'pending' } }] }, { label: 'wait', state: 'pending' }, { selected: true, motion: false });
-  assert.equal(selected.cell(3, 0).bg, stationSelectionBg(palette), 'system selected station keeps a coordinated tinted background block');
-  assert.notEqual(selected.cell(3, 0).bg, '');
-  assert.notEqual(selected.cell(3, 0).bg, palette.selection);
+  assert.equal(selected.cell(3, 0).bg, palette.panel, 'selected station uses the normal panel background');
+  assert.equal(selected.cell(3, 0).bg, '');
 });
 
 test('selected station bottom row shows mixed handoff status counts when width permits', () => {
@@ -618,8 +617,8 @@ test('selected station draws a single-line rainbow ring with distinct wire color
     assert.equal(canvas.cell(0, 0).fg, stationRingColor(0, ring.length, named, { phase: 0 }), `${name} ring color`);
     const expectedBg = stationSelectionBg(named);
     assert.equal(canvas.cell(0, 0).bg, expectedBg, `${name} selected station background`);
-    assert.notEqual(expectedBg, '');
-    assert.notEqual(canvas.cell(0, 0).bg, named.selection, `${name} avoids a full selection block`);
+    assert.equal(expectedBg, named.panel, `${name} selected station keeps its normal panel surface`);
+    assert.notEqual(canvas.cell(0, 0).bg, named.selection, `${name} draws no selected background block`);
     assert.ok((canvas.cell(0, 0).flags & BOLD) !== 0, `${name} selected station border is bold`);
   }
 });

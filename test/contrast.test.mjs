@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mix, palettes } from '../src/theme.mjs';
+import { palettes } from '../src/theme.mjs';
 
 const hex = value => {
   const match = /^#([0-9a-f]{6})$/i.exec(String(value ?? ''));
@@ -53,10 +53,10 @@ test('every theme keeps readable text, metadata, accent, and status contrasts', 
   assert.deepEqual(failures, []);
 });
 
-test('selected station blended surface keeps readable text, metadata and status colors', () => {
+test('station panel surface keeps readable text, metadata and status colors', () => {
   const failures = [];
   for (const [name, palette] of Object.entries(palettes)) {
-    const surface = mix(palette.panel, palette.selection, 0.5);
+    const surface = palette.panel;
     const checks = [
       ['text', palette.text, 4.5], ['dim', palette.dim, 3], ['faint', palette.faint, 3],
       ['accent', palette.accent, 3], ['running', palette.running, 3], ['completed', palette.completed, 3],
