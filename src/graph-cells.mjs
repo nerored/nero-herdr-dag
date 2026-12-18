@@ -12,13 +12,32 @@ const HANDOFF_STATUS_MARKERS = Object.freeze({
 });
 export const STATION_RING_CYCLE_MS = 1600;
 
-// 中文说明：整圈边框共用一条绕周长的循环渐变；pattern 沿 perimeter 顺序（顺时针）流动。
+// 中文说明：选中工作站使用真正的 7 彩高亮彩虹色带（红橙黄绿青蓝紫），深色主题用亮色、浅色主题用更清晰的高饱和色。
+const RAINBOW_DARK = Object.freeze(['#ff5f5f', '#ff9f43', '#ffe45c', '#4ade80', '#38bdf8', '#5b8cff', '#b06cff']);
+const RAINBOW_LIGHT = Object.freeze(['#e02424', '#ea580c', '#ca8a04', '#16a34a', '#0891b2', '#2563eb', '#7c3aed']);
+export function stationRainbowStops(palette) {
+  return palette?.appearance === 'light' ? RAINBOW_LIGHT : RAINBOW_DARK;
+}
+
+// 中文说明：整圈边框共用一条绕周长的 7 彩循环渐变；pattern 沿 perimeter 顺时针流动。
 export function stationRingColor(index, perimeter, palette, { phase = 0 } = {}) {
-  if (!(perimeter > 0)) return mix(palette.accent3, palette.completed, 0);
-  const position = ((index / perimeter) - phase) % 1;
-  const wrapped = position < 0 ? position + 1 : position;
-  const blend = 0.5 - 0.5 * Math.cos(wrapped * Math.PI * 2);
-  return mix(palette.accent3, palette.completed, blend);
+  const stops = stationRainbowStops(palette);
+  if (!(perimeter > 0)) return stops[0];
+  let position = ((index / perimeter) - phase) % 1;
+  if (position < 0) position += 1;
+  const scaled = position * stops.length;
+  const left = Math.floor(scaled) % stops.length;
+  const right = (left + 1) % stops.length;
+  const frac = scaled - Math.floor(scaled);
+  return mix(stops[left], stops[right], frac) || stops[left];
+}
+
+// 中文说明：选中工作站保留协调背景块：命名主题混合 panel+selection；system 用 panelAlt+selection，
+// 不再整块 selection，也不去掉背景色块。
+export function stationSelectionBg(palette) {
+  const base = palette?.panel || palette?.panelAlt || palette?.bg || palette?.selection;
+  if (!base) return '';
+  return mix(base, palette.selection, 0.5) || palette.selection;
 }
 export const KAOMOJI_INTERVAL_MS = Object.freeze({
   running: 360, waiting: 600, blocked: 600, failed: 340, completed: 480,
@@ -65,12 +84,8 @@ function animating(options) { return options.motion !== false && options.connect
 function nodePercent(node) { return percentFor(node); }
 function percentText(node) { const value = nodePercent(node); return value === undefined ? '—' : `${Math.round(value)}%`; }
 function statusBg(options, selected) { return selected ? paletteOf(options).selection : paletteOf(options).panel; }
-// 中文说明：工作站选中底色不用整块 selection：命名主题把它与 panel 对半混合，system 保持透明终端底色。
 function stationBg(options, selected) {
-  if (!selected) return statusBg(options, false);
-  const palette = paletteOf(options);
-  if (!palette.panel) return '';
-  return mix(palette.panel, palette.selection, 0.5) || palette.selection;
+  return selected ? stationSelectionBg(paletteOf(options)) : statusBg(options, false);
 }
 
 function completionEvidence(node, options) {
@@ -124,7 +139,7 @@ function border(canvas, box, color, selected, options, animate = false) {
   canvas.box(box.x, box.y, box.w, box.h, { border: animated ? pulse(color, (options.time ?? 0) / 360) : color, bg: statusBg(options, selected), double: selected });
 }
 
-// 中文说明：选中工作站使用单线彩虹环，与连线高光共用采样算法但使用独立色系与相位。
+// 中文说明：选中工作站使用加粗的重线单线彩虹环，整圈高亮多色渐变，与连线高光色系区分。
 function paintStationRing(canvas, box, options) {
   const palette = paletteOf(options);
   const { x, y, w, h } = box;
@@ -135,20 +150,20 @@ function paintStationRing(canvas, box, options) {
   const perimeter = 2 * (w + h) - 4;
   const phase = animating(options) ? (options.time ?? 0) / STATION_RING_CYCLE_MS : 0;
   const put = (px, py, ch, index) => canvas.put(px, py, ch, {
-    fg: stationRingColor(index, perimeter, palette, { phase }), bg,
+    fg: stationRingColor(index, perimeter, palette, { phase }), bg, bold: true,
   });
   let index = 0;
   for (let dx = 0; dx < w; dx += 1, index += 1) {
-    put(x + dx, y, dx === 0 ? '╭' : dx === w - 1 ? '╮' : '─', index);
+    put(x + dx, y, dx === 0 ? '┏' : dx === w - 1 ? '┓' : '━', index);
   }
   for (let dy = 1; dy < h; dy += 1, index += 1) {
-    put(x + w - 1, y + dy, dy === h - 1 ? '╯' : '│', index);
+    put(x + w - 1, y + dy, dy === h - 1 ? '┛' : '┃', index);
   }
   for (let dx = w - 2; dx >= 0; dx -= 1, index += 1) {
-    put(x + dx, y + h - 1, dx === 0 ? '╰' : '─', index);
+    put(x + dx, y + h - 1, dx === 0 ? '┗' : '━', index);
   }
   for (let dy = h - 2; dy >= 1; dy -= 1, index += 1) {
-    put(x, y + dy, '│', index);
+    put(x, y + dy, '┃', index);
   }
 }
 

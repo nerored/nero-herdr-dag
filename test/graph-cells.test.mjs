@@ -1,14 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BOLD, Canvas, DIM } from '../src/canvas.mjs';
-import { createTheme, mix, paletteFor, rainbowColor } from '../src/theme.mjs';
+import { createTheme, paletteFor, rainbowColor } from '../src/theme.mjs';
 import { width } from '../src/text.mjs';
 import { DemoEngine } from '../src/demo.mjs';
 import { activitySummary, normalizeSnapshot } from '../src/model.mjs';
 import { buildAgentScene } from '../src/graph-scene.mjs';
 import {
   KAOMOJI_FRAMES, KAOMOJI_TIERS, KAOMOJI_INTERVAL_MS, STATION_RING_CYCLE_MS,
-  kaomojiFrame, kaomojiStateFor, paintStationCell, paintTaskCell, stationCardHeight, stationRingColor, taskCardHeight,
+  kaomojiFrame, kaomojiStateFor, paintStationCell, paintTaskCell, stationCardHeight,
+  stationRainbowStops, stationRingColor, stationSelectionBg, taskCardHeight,
 } from '../src/graph-cells.mjs';
 
 const palette = paletteFor('system');
@@ -206,10 +207,11 @@ test('non-running selected task keeps steady border while selected stations use 
   const station = new Canvas(24, 6, { fg: palette.text, bg: palette.panel });
   paintStationCell(station, { x: 0, y: 0, w: 24, h: 6 }, { key: JSON.stringify(['agent', 'worker']), agent: 'worker', aggregateState: 'completed', members: [{ node: { label: 'done', state: 'completed' } }] }, { label: 'done', state: 'completed' }, { palette, selected: true, motion: true, connected: true, fresh: true, time: 180 });
   const perimeter = 2 * (24 + 6) - 4;
-  assert.equal(station.cell(0, 0).ch, '╭');
+  assert.equal(station.cell(0, 0).ch, '┏');
   assert.equal(station.cell(0, 0).fg, stationRingColor(0, perimeter, palette, { phase: 180 / STATION_RING_CYCLE_MS }));
   assert.notEqual(station.cell(0, 0).fg, palette.borderHot);
-  assert.equal(station.cell(0, 0).flags & (BOLD | DIM), 0, 'whole ring gradient is neither a bold band nor dimmed');
+  assert.ok((station.cell(0, 0).flags & BOLD) !== 0, 'selected station border is bold');
+  assert.equal(station.cell(0, 0).flags & DIM, 0);
 });
 
 test('task-only station members drive the running pulse and displayed task label', () => {
@@ -222,8 +224,10 @@ test('task-only station members drive the running pulse and displayed task label
   const first = paintStation(station, task, { selected: true, motion: true, connected: true, fresh: true, time: 0 }, 34, 8);
   const later = paintStation(station, task, { selected: true, motion: true, connected: true, fresh: true, time: 360 }, 34, 8);
   assert.notDeepEqual(first.cells, later.cells, 'selected station ring gradient animates around the border');
-  assert.equal(first.cell(0, 0).flags & (BOLD | DIM), 0);
-  assert.equal(later.cell(0, 0).flags & (BOLD | DIM), 0);
+  assert.ok((first.cell(0, 0).flags & BOLD) !== 0);
+  assert.ok((later.cell(0, 0).flags & BOLD) !== 0);
+  assert.equal(first.cell(0, 0).flags & DIM, 0);
+  assert.equal(later.cell(0, 0).flags & DIM, 0);
   assert.match(rowText(first, 3), /Alpha task/);
   assert.match(rowText(first, 3), /40%/);
 });
@@ -264,7 +268,7 @@ test('system palette preserves transparent page backgrounds and selected surface
     const station = paintStation({ agent: 'worker', aggregateState: 'pending', members: [{ node: { label: 'bg', state: 'pending' } }] }, { label: 'bg', state: 'pending' }, { selected, motion: false });
     const cells = [...task.cells.flat(), ...station.cells.flat()];
     for (const cell of cells) {
-      if (selected) assert.ok(cell.bg === '' || cell.bg === palette.selection);
+      if (selected) assert.ok(cell.bg === '' || cell.bg === palette.selection || cell.bg === stationSelectionBg(palette));
       else assert.equal(cell.bg, '');
       assert.notEqual(cell.bg, '#000000');
     }
@@ -350,7 +354,7 @@ test('station rows include recorded evidence, handoffs, telemetry, and selected 
   const canvas = paintStation(station, station.members[0].node, { selected: true, motion: false }, 34, 8);
   assert.match(rowText(canvas, 2), /architect.*model-x/);
   assert.match(rowText(canvas, 6), /2.*3/);
-  assert.equal(canvas.cell(0, 0).ch, '╭'); assert.match(rowText(canvas, 1), /▶/);
+  assert.equal(canvas.cell(0, 0).ch, '┏'); assert.match(rowText(canvas, 1), /▶/);
   const fallback = paintStation({ agent: 'worker', aggregateState: 'pending', members: [{ node: { label: 'wait', state: 'pending' } }] }, { label: 'wait', state: 'pending' }, { motion: false }, 34, 8);
   assert.match(rowText(fallback, 2), /agent not recorded/);
 });
@@ -497,7 +501,9 @@ test('station missing evidence and selected nameplate preserve honest state', ()
   assert.match(output, /agent not recorded/);
   assert.doesNotMatch(output, /developer|available|happy/);
   const selected = paintStation({ agent: 'worker', aggregateState: 'pending', members: [{ node: { label: 'wait', state: 'pending' } }] }, { label: 'wait', state: 'pending' }, { selected: true, motion: false });
-  assert.equal(selected.cell(3, 0).bg, '', 'system selected station keeps the transparent terminal background');
+  assert.equal(selected.cell(3, 0).bg, stationSelectionBg(palette), 'system selected station keeps a coordinated tinted background block');
+  assert.notEqual(selected.cell(3, 0).bg, '');
+  assert.notEqual(selected.cell(3, 0).bg, palette.selection);
 });
 
 test('selected station bottom row shows mixed handoff status counts when width permits', () => {
@@ -519,16 +525,16 @@ test('selected station bottom row shows mixed handoff status counts when width p
 function stationRing(box) {
   const cells = [];
   for (let dx = 0; dx < box.w; dx += 1) {
-    cells.push({ x: box.x + dx, y: box.y, ch: dx === 0 ? '╭' : dx === box.w - 1 ? '╮' : '─' });
+    cells.push({ x: box.x + dx, y: box.y, ch: dx === 0 ? '┏' : dx === box.w - 1 ? '┓' : '━' });
   }
   for (let dy = 1; dy < box.h; dy += 1) {
-    cells.push({ x: box.x + box.w - 1, y: box.y + dy, ch: dy === box.h - 1 ? '╯' : '│' });
+    cells.push({ x: box.x + box.w - 1, y: box.y + dy, ch: dy === box.h - 1 ? '┛' : '┃' });
   }
   for (let dx = box.w - 2; dx >= 0; dx -= 1) {
-    cells.push({ x: box.x + dx, y: box.y + box.h - 1, ch: dx === 0 ? '╰' : '─' });
+    cells.push({ x: box.x + dx, y: box.y + box.h - 1, ch: dx === 0 ? '┗' : '━' });
   }
   for (let dy = box.h - 2; dy >= 1; dy -= 1) {
-    cells.push({ x: box.x, y: box.y + dy, ch: '│' });
+    cells.push({ x: box.x, y: box.y + dy, ch: '┃' });
   }
   return cells;
 }
@@ -540,24 +546,28 @@ test('selected station draws a single-line rainbow ring with distinct wire color
   const borderPalette = ring.map((_, index) => stationRingColor(index, ring.length, palette, { phase: 0 }));
   const wirePalette = ring.map((_, index) => rainbowColor(index, ring.length, palette.accent, palette.accent2, { shift: 0 }));
   assert.notDeepEqual(borderPalette, wirePalette, 'station ring stops differ from wire highlight stops');
+  assert.equal(stationRainbowStops(palette).length, 7, 'selected ring uses a true 7-color rainbow');
+  assert.equal(new Set(stationRainbowStops(palette)).size, 7);
   const frozen = paintStation(station, station.members[0].node, { selected: true, motion: false }, box.w, box.h);
   let borderCells = 0;
   for (const [index, cell] of ring.entries()) {
     const actual = frozen.cell(cell.x, cell.y);
-    if (['─', '│', '╭', '╮', '╰', '╯'].includes(actual.ch)) {
+    if (['━', '┃', '┏', '┓', '┗', '┛'].includes(actual.ch)) {
       borderCells += 1;
       assert.equal(actual.ch, cell.ch, `selected station glyph at perimeter ${index}`);
       assert.equal(actual.fg, borderPalette[index], `selected station ring color at perimeter ${index}`);
-      assert.equal(actual.bg, '', 'system selected station ring keeps the transparent terminal background');
+      assert.equal(actual.bg, stationSelectionBg(palette));
+      assert.ok((actual.flags & BOLD) !== 0, 'selected station ring is bold');
+      assert.equal(actual.flags & DIM, 0);
     }
   }
   assert.ok(borderCells > ring.length / 2, 'rainbow ring paints all four sides around content');
-  assert.equal(frozen.cell(0, 0).ch, '╭');
-  assert.equal(frozen.cell(23, 0).ch, '╮');
-  assert.equal(frozen.cell(0, 7).ch, '╰');
-  assert.equal(frozen.cell(23, 7).ch, '╯');
+  assert.equal(frozen.cell(0, 0).ch, '┏');
+  assert.equal(frozen.cell(23, 0).ch, '┓');
+  assert.equal(frozen.cell(0, 7).ch, '┗');
+  assert.equal(frozen.cell(23, 7).ch, '┛');
   assert.doesNotMatch(frozen.toString(theme), /╔|╗|╚|╝|═|║/);
-  assert.ok(new Set(borderPalette).size > 1, 'ring has multiple colors around perimeter');
+  assert.ok(new Set(borderPalette).size >= 7, 'ring shows the full 7-color rainbow around its perimeter');
 
   const live0 = paintStation(station, station.members[0].node, { selected: true, motion: true, connected: true, fresh: true, time: 0 }, box.w, box.h);
   const live1000 = paintStation(station, station.members[0].node, { selected: true, motion: true, connected: true, fresh: true, time: 1000 }, box.w, box.h);
@@ -566,10 +576,11 @@ test('selected station draws a single-line rainbow ring with distinct wire color
   for (const [index, cell] of ring.entries()) {
     const before = live0.cell(cell.x, cell.y);
     const after = live1000.cell(cell.x, cell.y);
-    if (['─', '│', '╭', '╮', '╰', '╯'].includes(before.ch)) {
+    if (['━', '┃', '┏', '┓', '┗', '┛'].includes(before.ch)) {
       assert.equal(before.fg, stationRingColor(index, ring.length, palette, { phase: 0 }));
       assert.equal(after.fg, stationRingColor(index, ring.length, palette, { phase: phaseAt(1000) }));
-      assert.equal(after.flags & (BOLD | DIM), 0, 'whole border stays evenly weighted during its gradient cycle');
+      assert.ok((after.flags & BOLD) !== 0, 'whole bold border cycles its gradient');
+      assert.equal(after.flags & DIM, 0);
       if (before.fg !== after.fg) changed += 1;
     }
   }
@@ -603,10 +614,12 @@ test('selected station draws a single-line rainbow ring with distinct wire color
     paintStationCell(canvas, { x: 0, y: 0, w: 24, h: 8 }, station, station.members[0].node, {
       palette: named, language: 'en', selected: true, motion: false,
     });
-    assert.equal(canvas.cell(0, 0).ch, '╭', `${name} selected station ring corner`);
+    assert.equal(canvas.cell(0, 0).ch, '┏', `${name} selected station heavy border ring corner`);
     assert.equal(canvas.cell(0, 0).fg, stationRingColor(0, ring.length, named, { phase: 0 }), `${name} ring color`);
-    const expectedBg = name === 'system' ? '' : mix(named.panel, named.selection, 0.5);
+    const expectedBg = stationSelectionBg(named);
     assert.equal(canvas.cell(0, 0).bg, expectedBg, `${name} selected station background`);
-    if (name !== 'system') assert.notEqual(canvas.cell(0, 0).bg, named.selection, `${name} avoids a full selection block`);
+    assert.notEqual(expectedBg, '');
+    assert.notEqual(canvas.cell(0, 0).bg, named.selection, `${name} avoids a full selection block`);
+    assert.ok((canvas.cell(0, 0).flags & BOLD) !== 0, `${name} selected station border is bold`);
   }
 });

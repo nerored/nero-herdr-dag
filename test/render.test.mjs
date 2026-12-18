@@ -246,8 +246,9 @@ test('Agent wide selected station ring carries a visible moving rainbow band', (
   const later = renderApp(snapshot, agentUi, { width: 120, height: 40, time: 1000, now, palette, theme });
   const rect = first.hitboxes.stations.get(JSON.stringify(['agent', 'forge']));
   assert.ok(rect, 'selected forge station rect exists');
-  assert.equal(first.canvas.cell(rect.x, rect.y).flags & (BOLD | DIM), 0, 'whole border stays evenly weighted');
-  assert.equal(later.canvas.cell(rect.x, rect.y).flags & (BOLD | DIM), 0);
+  assert.ok((first.canvas.cell(rect.x, rect.y).flags & BOLD) !== 0, 'selected station ring is bold');
+  assert.equal(first.canvas.cell(rect.x, rect.y).flags & DIM, 0);
+  assert.ok((later.canvas.cell(rect.x, rect.y).flags & BOLD) !== 0);
   assert.notEqual(first.canvas.cell(rect.x, rect.y).fg, later.canvas.cell(rect.x, rect.y).fg, 'top-left ring color changes by 1s');
   let moved = 0;
   for (let y = rect.y; y < rect.y + rect.h; y += 1) {
@@ -276,7 +277,7 @@ test('agent selection, filtering, and badge units are rendered explicitly', () =
   assert.ok(selected);
   const region = result.text.split('\n').slice(selected.y, selected.y + selected.h).join('\n');
   assert.match(region, /▶/);
-  assert.match(region, /╭|╮/, 'selected station uses a single-line rounded ring');
+  assert.match(region, /┏|┓/, 'selected station uses a bold heavy single-line rainbow ring');
   assert.doesNotMatch(region, /╔|╗|╚|╝|═|║/, 'selected station no longer uses a double-line border');
   const taskRegion = regionText(result, result.layout.taskList);
   assert.match(taskRegion, /▸ ~/, 'selected non-matching task row carries literal selected and filter markers under NO_COLOR');
