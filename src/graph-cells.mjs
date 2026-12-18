@@ -1,5 +1,5 @@
 import { activitySummary, entityState, isBlockedState, isFailedState, nodeActivity, percentFor, TERMINAL, UNASSIGNED_KEY } from './model.mjs';
-import { pulse, statusColor, statusIcon } from './theme.mjs';
+import { pulse, rainbowColor, statusColor, statusIcon } from './theme.mjs';
 import { agentLabel, compactAge, fit, modelLabel, percentBar, sparkline, width } from './text.mjs';
 import { statusLabel, t } from './i18n.mjs';
 
@@ -10,6 +10,7 @@ const HANDOFF_STATUS_ORDER = Object.freeze(['failed', 'blocked', 'running', 'wai
 const HANDOFF_STATUS_MARKERS = Object.freeze({
   failed: '×', blocked: '◌', running: '▼', waiting: '▽', passed: '✓',
 });
+const STATION_RING_PHASE = Math.PI / 2;
 export const KAOMOJI_INTERVAL_MS = Object.freeze({
   running: 360, waiting: 600, blocked: 600, failed: 340, completed: 480,
 });
@@ -107,6 +108,35 @@ function border(canvas, box, color, selected, options, animate = false) {
   canvas.box(box.x, box.y, box.w, box.h, { border: animated ? pulse(color, (options.time ?? 0) / 360) : color, bg: statusBg(options, selected), double: selected });
 }
 
+// 中文说明：选中工作站使用单线彩虹环，与连线高光共用采样算法但使用独立色系与相位。
+function paintStationRing(canvas, box, options) {
+  const palette = paletteOf(options);
+  const { x, y, w, h } = box;
+  if (w < 1 || h < 1) return;
+  const bg = statusBg(options, true);
+  canvas.fill(x, y, w, h, { bg, fg: palette.text });
+  if (w < 2 || h < 2) return;
+  const perimeter = 2 * (w + h) - 4;
+  const shift = (animating(options) ? (options.time ?? 0) / 900 : 0) + STATION_RING_PHASE;
+  const put = (px, py, ch, index) => canvas.put(px, py, ch, {
+    fg: rainbowColor(index, perimeter, palette.accent3, palette.completed, { shift }),
+    bg,
+  });
+  let index = 0;
+  for (let dx = 0; dx < w; dx += 1, index += 1) {
+    put(x + dx, y, dx === 0 ? '╭' : dx === w - 1 ? '╮' : '─', index);
+  }
+  for (let dy = 1; dy < h; dy += 1, index += 1) {
+    put(x + w - 1, y + dy, dy === h - 1 ? '╯' : '│', index);
+  }
+  for (let dx = w - 2; dx >= 0; dx -= 1, index += 1) {
+    put(x + dx, y + h - 1, dx === 0 ? '╰' : '─', index);
+  }
+  for (let dy = h - 2; dy >= 1; dy -= 1, index += 1) {
+    put(x, y + dy, '│', index);
+  }
+}
+
 export function paintTaskCell(canvas, box, node, options = {}) {
   const palette = paletteOf(options); const state = stateOf(node); const selected = Boolean(options.selected);
   border(canvas, box, selected ? palette.borderHot : statusColor(palette, state), selected, options, state === 'running');
@@ -147,7 +177,8 @@ export function paintStationCell(canvas, box, station, displayedNode, options = 
   const full = box.w >= 28; const tier = full ? 'full' : 'compact';
   const face = kaomojiFrame({ state, tier, time: options.time, motion: animating(options), connected: true });
   const anyRunning = station?.members?.some(member => stateOf(member?.node ?? member?.task) === 'running');
-  border(canvas, box, selected ? palette.borderHot : statusColor(palette, state), selected, options, anyRunning);
+  if (selected) paintStationRing(canvas, box, options);
+  else border(canvas, box, statusColor(palette, state), false, options, anyRunning);
   const name = station?.key === UNASSIGNED_KEY ? `? ${t(options.language, 'graphUnassignedAgent')}` : `@${station?.agent ?? t(options.language, 'graphUnassignedAgent')}`;
   const nameplateRoom = Math.max(1, box.w - 6);
   const compactFace = kaomojiFrame({ state, tier: 'compact', time: options.time, motion: animating(options), connected: true });

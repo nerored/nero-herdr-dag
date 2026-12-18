@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Canvas } from '../src/canvas.mjs';
-import { createTheme, paletteFor } from '../src/theme.mjs';
+import { createTheme, paletteFor, rainbowColor } from '../src/theme.mjs';
 import { width } from '../src/text.mjs';
 import { DemoEngine } from '../src/demo.mjs';
 import { activitySummary, normalizeSnapshot } from '../src/model.mjs';
@@ -199,13 +199,16 @@ test('compact station h6 uses only four inner rows and preserves its bottom bord
   assert.match(rowText(canvas, 4), /no live a/);
 });
 
-test('non-running selected task and station borders stay steady while running ones pulse', () => {
+test('non-running selected task keeps steady border while selected stations use a rainbow ring', () => {
   const task = new Canvas(24, 7, { fg: palette.text, bg: palette.panel });
   paintTaskCell(task, { x: 0, y: 0, w: 24, h: 7 }, { label: 'done', state: 'completed' }, { palette, selected: true, motion: true, connected: true, fresh: true, time: 180 });
   assert.equal(task.cell(0, 0).fg, palette.borderHot);
   const station = new Canvas(24, 6, { fg: palette.text, bg: palette.panel });
   paintStationCell(station, { x: 0, y: 0, w: 24, h: 6 }, { key: JSON.stringify(['agent', 'worker']), agent: 'worker', aggregateState: 'completed', members: [{ node: { label: 'done', state: 'completed' } }] }, { label: 'done', state: 'completed' }, { palette, selected: true, motion: true, connected: true, fresh: true, time: 180 });
-  assert.equal(station.cell(0, 0).fg, palette.borderHot);
+  const perimeter = 2 * (24 + 6) - 4;
+  assert.equal(station.cell(0, 0).ch, '╭');
+  assert.equal(station.cell(0, 0).fg, rainbowColor(0, perimeter, palette.accent3, palette.completed, { shift: Math.PI / 2 + 180 / 900 }));
+  assert.notEqual(station.cell(0, 0).fg, palette.borderHot);
 });
 
 test('task-only station members drive the running pulse and displayed task label', () => {
@@ -344,7 +347,7 @@ test('station rows include recorded evidence, handoffs, telemetry, and selected 
   const canvas = paintStation(station, station.members[0].node, { selected: true, motion: false }, 34, 8);
   assert.match(rowText(canvas, 2), /architect.*model-x/);
   assert.match(rowText(canvas, 6), /2.*3/);
-  assert.equal(canvas.cell(0, 0).ch, '╔'); assert.match(rowText(canvas, 1), /▶/);
+  assert.equal(canvas.cell(0, 0).ch, '╭'); assert.match(rowText(canvas, 1), /▶/);
   const fallback = paintStation({ agent: 'worker', aggregateState: 'pending', members: [{ node: { label: 'wait', state: 'pending' } }] }, { label: 'wait', state: 'pending' }, { motion: false }, 34, 8);
   assert.match(rowText(fallback, 2), /agent not recorded/);
 });
@@ -508,4 +511,86 @@ test('selected station bottom row shows mixed handoff status counts when width p
   const canvas = paintStation(alice, alice.primaryNode.node, { selected: true, motion: false }, 34, 8);
   const bottom = rowText(canvas, 6);
   assert.match(bottom, /\+1 · ×1 ✓1/);
+});
+
+function stationRing(box) {
+  const cells = [];
+  for (let dx = 0; dx < box.w; dx += 1) {
+    cells.push({ x: box.x + dx, y: box.y, ch: dx === 0 ? '╭' : dx === box.w - 1 ? '╮' : '─' });
+  }
+  for (let dy = 1; dy < box.h; dy += 1) {
+    cells.push({ x: box.x + box.w - 1, y: box.y + dy, ch: dy === box.h - 1 ? '╯' : '│' });
+  }
+  for (let dx = box.w - 2; dx >= 0; dx -= 1) {
+    cells.push({ x: box.x + dx, y: box.y + box.h - 1, ch: dx === 0 ? '╰' : '─' });
+  }
+  for (let dy = box.h - 2; dy >= 1; dy -= 1) {
+    cells.push({ x: box.x, y: box.y + dy, ch: '│' });
+  }
+  return cells;
+}
+
+test('selected station draws a single-line rainbow ring with distinct wire colors', () => {
+  const station = { agent: 'worker', aggregateState: 'running', members: [{ node: { label: 'run', state: 'running', percent: 50 } }] };
+  const box = { x: 0, y: 0, w: 24, h: 8 };
+  const ring = stationRing(box);
+  const phase = Math.PI / 2;
+  const borderPalette = ring.map((_, index) => rainbowColor(index, ring.length, palette.accent3, palette.completed, { shift: phase }));
+  const wirePalette = ring.map((_, index) => rainbowColor(index, ring.length, palette.accent, palette.accent2, { shift: phase }));
+  assert.notDeepEqual(borderPalette, wirePalette, 'station ring stops differ from wire highlight stops');
+  const frozen = paintStation(station, station.members[0].node, { selected: true, motion: false }, box.w, box.h);
+  let borderCells = 0;
+  for (const [index, cell] of ring.entries()) {
+    const actual = frozen.cell(cell.x, cell.y);
+    if (['─', '│', '╭', '╮', '╰', '╯'].includes(actual.ch)) {
+      borderCells += 1;
+      assert.equal(actual.ch, cell.ch, `selected station glyph at perimeter ${index}`);
+      assert.equal(actual.fg, borderPalette[index], `selected station ring color at perimeter ${index}`);
+      assert.equal(actual.bg, palette.selection);
+    }
+  }
+  assert.ok(borderCells > ring.length / 2, 'rainbow ring paints all four sides around content');
+  assert.equal(frozen.cell(0, 0).ch, '╭');
+  assert.equal(frozen.cell(23, 0).ch, '╮');
+  assert.equal(frozen.cell(0, 7).ch, '╰');
+  assert.equal(frozen.cell(23, 7).ch, '╯');
+  assert.doesNotMatch(frozen.toString(theme), /╔|╗|╚|╝|═|║/);
+  assert.ok(new Set(borderPalette).size > 1, 'ring has multiple colors around perimeter');
+
+  const live0 = paintStation(station, station.members[0].node, { selected: true, motion: true, connected: true, fresh: true, time: 0 }, box.w, box.h);
+  const live450 = paintStation(station, station.members[0].node, { selected: true, motion: true, connected: true, fresh: true, time: 450 }, box.w, box.h);
+  assert.notEqual(live0.cell(0, 0).fg, live450.cell(0, 0).fg, 'selection ring cycles with time');
+  assert.equal(live0.cell(0, 0).fg, rainbowColor(0, ring.length, palette.accent3, palette.completed, { shift: phase }));
+  const frozenLater = paintStation(station, station.members[0].node, { selected: true, motion: false, time: 450 }, box.w, box.h);
+  assert.deepEqual(frozenLater.cells, frozen.cells, 'motion-off ring freezes at fixed phase');
+  for (const gates of [
+    { motion: true, connected: false, fresh: true },
+    { motion: true, connected: true, fresh: false },
+    { motion: false, connected: true, fresh: true },
+  ]) {
+    const first = paintStation(station, station.members[0].node, { selected: true, ...gates, time: 0 }, box.w, box.h);
+    const later = paintStation(station, station.members[0].node, { selected: true, ...gates, time: 450 }, box.w, box.h);
+    assert.deepEqual(first.cells, later.cells, 'closed motion gates freeze the ring and content');
+  }
+
+  const unselected = paintStation(station, station.members[0].node, { selected: false, motion: false }, box.w, box.h);
+  assert.equal(unselected.cell(0, 0).ch, '╭');
+  assert.equal(unselected.cell(0, 0).fg, palette.running);
+  const taskCanvas = new Canvas(24, 7, { fg: palette.text, bg: palette.panel });
+  paintTaskCell(taskCanvas, { x: 0, y: 0, w: 24, h: 7 }, { label: 'done', state: 'completed' }, { palette, selected: true, motion: false });
+  assert.equal(taskCanvas.cell(0, 0).ch, '╔');
+  assert.equal(taskCanvas.cell(23, 0).ch, '╗');
+  assert.equal(taskCanvas.cell(0, 6).ch, '╚');
+  assert.equal(taskCanvas.cell(23, 6).ch, '╝');
+  assert.doesNotThrow(() => paintStation(station, station.members[0].node, { selected: true, motion: false }, 1, 1));
+  for (const name of ['dark', 'grok-day', 'grok-night', 'light', 'system']) {
+    const named = paletteFor(name);
+    const canvas = new Canvas(24, 8, { fg: named.text, bg: named.panel });
+    paintStationCell(canvas, { x: 0, y: 0, w: 24, h: 8 }, station, station.members[0].node, {
+      palette: named, language: 'en', selected: true, motion: false,
+    });
+    assert.equal(canvas.cell(0, 0).ch, '╭', `${name} selected station ring corner`);
+    assert.equal(canvas.cell(0, 0).fg, rainbowColor(0, ring.length, named.accent3, named.completed, { shift: phase }), `${name} ring color`);
+    assert.equal(canvas.cell(0, 0).bg, named.selection, `${name} selection background`);
+  }
 });

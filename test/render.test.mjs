@@ -256,7 +256,8 @@ test('agent selection, filtering, and badge units are rendered explicitly', () =
   assert.ok(selected);
   const region = result.text.split('\n').slice(selected.y, selected.y + selected.h).join('\n');
   assert.match(region, /▶/);
-  assert.match(region, /╔|╗/);
+  assert.match(region, /╭|╮/, 'selected station uses a single-line rounded ring');
+  assert.doesNotMatch(region, /╔|╗|╚|╝|═|║/, 'selected station no longer uses a double-line border');
   const taskRegion = regionText(result, result.layout.taskList);
   assert.match(taskRegion, /▸ ~/, 'selected non-matching task row carries literal selected and filter markers under NO_COLOR');
   assert.equal(result.text.includes('\x1b['), false, 'NO_COLOR frame carries no ANSI');
