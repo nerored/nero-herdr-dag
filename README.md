@@ -250,7 +250,15 @@ rendering; only `viewLayer` selects a layer.
   agent/model/category-or-plan-role evidence is shown, and nothing is
   fabricated. Station placement is cycle-safe and never calls the task
   topological layering, so cyclic handoffs render safely. `S` hides or restores
-  the left rail.
+  the left rail. Handoff wire status aggregates the underlying node-edge
+  statuses (uniform or `mixed`), and any failed endpoint station forces every
+  incident handoff to `failed`; status markers (`✓`/`×`/`◌`/`▽`/`▼`/`◆`) sit on the
+  wire body while the target end paints only a direction arrow
+  (`↑`/`↓`/`←`/`→`), so they cannot be read as station badges. A failed
+  station's first row shows failed/total and the failed member (for example
+  `× Failed 1/6 · herdr`), its bottom row shows internal-edge failures
+  (`+5 · ↔5(×1)`), and the failed member is preferred as the station's primary
+  display.
 - **Narrow stack (<112 columns)** — a one-line `RUNS` strip, an `AGENTS` roster
   with one-line station rows (kaomoji, `@agent`, aggregate status, task count,
   primary task label, status icon and percent; the roster uses the 14-column

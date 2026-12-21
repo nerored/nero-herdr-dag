@@ -53,12 +53,14 @@ function dateFor(node, terminal) {
   return undefined;
 }
 
+// 中文说明：失败成员优先成为工作站主显示（即使在运行中或其它终态成员之后），让失败站在卡片上直接给出失败任务。
 function primaryRank(member) {
   const node = member.node ?? member.task;
   const state = entityState(node, 'unknown');
-  if (state === 'running') return [0, -(dateFor(node, false) ?? -Infinity), member.index];
-  if (TERMINAL.has(state)) return [1, -(dateFor(node, true) ?? -Infinity), member.index];
-  return [2, WAITING_ORDER.get(state) ?? WAITING_ORDER.get('unknown'), member.index];
+  if (isFailedState(state)) return [0, -(dateFor(node, true) ?? -Infinity), member.index];
+  if (state === 'running') return [1, -(dateFor(node, false) ?? -Infinity), member.index];
+  if (TERMINAL.has(state)) return [2, -(dateFor(node, true) ?? -Infinity), member.index];
+  return [3, WAITING_ORDER.get(state) ?? WAITING_ORDER.get('unknown'), member.index];
 }
 
 function comparePrimary(a, b) {
@@ -136,6 +138,7 @@ function virtualStations(run) {
       running: entities.filter(entity => entityState(entity) === 'running').length,
     };
     station.inCount = 0; station.outCount = 0; station.internalEdgeCount = 0;
+    station.internalFailedCount = 0;
   }
   return stations;
 }
@@ -267,6 +270,12 @@ export function stationTaskRows(run, stationKey, {
   return entry.rows;
 }
 
+// 中文说明：站间交接线状态：任一端工作站聚合失败时整条交接视为失败；否则按底层节点边状态聚合（全同或 mixed）。
+export function stationHandoffStatus(statuses, fromStation, toStation) {
+  if (fromStation?.aggregateState === 'failed' || toStation?.aggregateState === 'failed') return 'failed';
+  return aggregateEdgeStatus(statuses).status;
+}
+
 export function buildAgentScene(run) {
   if (run?.virtual?.kind === 'orphans') {
     return { perspective: 'agent', runId: run.id, stations: virtualStations(run), handoffs: [] };
@@ -302,6 +311,7 @@ export function buildAgentScene(run) {
     station.inCount = 0;
     station.outCount = 0;
     station.internalEdgeCount = 0;
+    station.internalFailedCount = 0;
     station.mixedHandoff = false;
   }
   const handoffs = new Map();
@@ -309,7 +319,11 @@ export function buildAgentScene(run) {
     const from = stationForNode.get(edge.from); const to = stationForNode.get(edge.to);
     if (!from || !to) continue;
     from.outCount += 1; to.inCount += 1;
-    if (from === to) { from.internalEdgeCount += 1; continue; }
+    if (from === to) {
+      from.internalEdgeCount += 1;
+      if (edgeStatus(nodeStates.get(edge.from), nodeStates.get(edge.to)) === 'failed') from.internalFailedCount += 1;
+      continue;
+    }
     const key = JSON.stringify([from.key, to.key]);
     let handoff = handoffs.get(key);
     if (!handoff) {
@@ -319,12 +333,12 @@ export function buildAgentScene(run) {
     handoff.count += 1;
     handoff.edges.push({ fromNode: edge.from, toNode: edge.to });
   }
-  // 中文说明：交接线状态由底层节点边聚合；混合状态保留分状态计数，避免误报成单一状态。
+  // 中文说明：交接线状态由底层节点边聚合；任一端工作站失败时整条交接判为失败；混合状态保留分状态计数，避免误报成单一状态。
   for (const handoff of handoffs.values()) {
     const statuses = handoff.edges.map(({ fromNode, toNode }) =>
       edgeStatus(nodeStates.get(fromNode), nodeStates.get(toNode)));
     const aggregate = aggregateEdgeStatus(statuses);
-    handoff.status = aggregate.status;
+    handoff.status = stationHandoffStatus(statuses, stationsByKey.get(handoff.from), stationsByKey.get(handoff.to));
     if (!aggregate.statusCounts) continue;
     handoff.statusCounts = aggregate.statusCounts;
     for (const key of [handoff.from, handoff.to]) {

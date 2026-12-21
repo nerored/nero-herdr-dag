@@ -1,5 +1,5 @@
 import { aggregateEdgeStatus, edgeStatus, entityState, layers } from './model.mjs';
-import { graphScene, sceneSignature } from './graph-scene.mjs';
+import { graphScene, sceneSignature, stationHandoffStatus } from './graph-scene.mjs';
 import { rainbowColor } from './theme.mjs';
 import { paintTaskCell, taskCardHeight, stationCardHeight } from './graph-cells.mjs';
 
@@ -10,8 +10,8 @@ const WIRE_GLYPHS = {
   12: '─', 13: '┴', 14: '┬', 15: '┼',
 };
 
-// Higher code = worse base status at shared cells/junctions; the target-end
-// marker stays single-cell so status survives NO_COLOR output.
+// Higher code = worse base status at shared cells/junctions; the status marker
+// and direction arrow stay single-cell so status and direction survive NO_COLOR output.
 // 中文说明：连线状态按失败/阻塞/运行/等待/通过/混合显示；交叉或交汇处取最差基础状态，
 // 高亮只归当前流光所属边。
 const EDGE_STATUS_CODES = Object.freeze({ passed: 1, waiting: 2, mixed: 3, running: 4, blocked: 5, failed: 6 });
@@ -27,6 +27,16 @@ function edgeStatusColor(palette, status) {
   return palette[EDGE_STATUS_COLOR_KEYS[status] ?? 'borderHot'] ?? palette.borderHot;
 }
 function edgeMarker(status) { return EDGE_STATUS_MARKERS[status] ?? EDGE_STATUS_MARKERS.waiting; }
+// 中文说明：目标端只画进入卡片的方向箭头；连线状态由线身中段的 ✓/×/◌/▽/▼/◆ 标记与颜色表达，
+// 避免把状态勾画在卡片正下方被误读为工作站徽章。
+const EDGE_DIRECTION_ARROWS = Object.freeze({ up: '↑', down: '↓', left: '←', right: '→' });
+function edgeDirectionArrow(from, to) {
+  if (to.y < from.y) return EDGE_DIRECTION_ARROWS.up;
+  if (to.y > from.y) return EDGE_DIRECTION_ARROWS.down;
+  if (to.x > from.x) return EDGE_DIRECTION_ARROWS.right;
+  if (to.x < from.x) return EDGE_DIRECTION_ARROWS.left;
+  return EDGE_DIRECTION_ARROWS.down;
+}
 
 // A state file can describe thousands of layers, and layout runs
 // synchronously in the render path. Bound the canvas height so the per-frame
@@ -98,6 +108,10 @@ class WireRaster {
     this.arrowFlags = new Uint8Array(size);
     this.arrowStatuses = new Uint8Array(size);
     this.arrowOwners = new Uint32Array(size);
+    this.arrowGlyphs = new Uint16Array(size);
+    this.markerFlags = new Uint8Array(size);
+    this.markerStatuses = new Uint8Array(size);
+    this.markerOwners = new Uint32Array(size);
     this.cellStatuses = new Uint8Array(size);
     this.flowAmounts = new Float32Array(size);
     this.flowEdges = new Uint32Array(size);
@@ -182,7 +196,7 @@ class WireRaster {
     }
   }
 
-  arrow(x, y, edge = 0, statusCode = 0) {
+  arrow(x, y, edge = 0, statusCode = 0, glyph = EDGE_DIRECTION_ARROWS.down) {
     if (!this.inBounds(x, y)) return;
     const index = this.index(x, y);
     this.arrowFlags[index] = 1;
@@ -190,6 +204,18 @@ class WireRaster {
     if (statusCode > existing || (statusCode === existing && (!this.arrowOwners[index] || edge < this.arrowOwners[index]))) {
       this.arrowStatuses[index] = statusCode;
       this.arrowOwners[index] = edge;
+      this.arrowGlyphs[index] = glyph.codePointAt(0);
+    }
+  }
+
+  marker(x, y, edge = 0, statusCode = 0) {
+    if (!this.inBounds(x, y)) return;
+    const index = this.index(x, y);
+    this.markerFlags[index] = 1;
+    const existing = this.markerStatuses[index];
+    if (statusCode > existing || (statusCode === existing && (!this.markerOwners[index] || edge < this.markerOwners[index]))) {
+      this.markerStatuses[index] = statusCode;
+      this.markerOwners[index] = edge;
     }
   }
 
@@ -220,10 +246,51 @@ class WireRaster {
   }
 }
 
+// 中文说明：状态标记选在连线自身的直线中段（优先未被占用的格子，避开箭头/转角/交叉），
+// 让标记与线连成一体；目标端只画方向箭头。
+function wireMarkerCell(raster, cells, claimed) {
+  const middle = (cells.length - 1) / 2;
+  let available;
+  let fallback;
+  for (let offset = 1; offset < cells.length - 1; offset += 1) {
+    const cell = cells[offset];
+    if (cell.bits !== 3 && cell.bits !== 12) continue;
+    if (!raster.inBounds(cell.x, cell.y)) continue;
+    const index = raster.index(cell.x, cell.y);
+    if (raster.bits[index] !== cell.bits || raster.arrowFlags[index]) continue;
+    const key = cell.y * raster.width + cell.x;
+    const distance = Math.abs(offset - middle);
+    const candidate = { cell, key, distance, offset };
+    if (!fallback || distance < fallback.distance || (distance === fallback.distance && offset < fallback.offset)) fallback = candidate;
+    if (claimed.has(key)) continue;
+    if (!available || distance < available.distance || (distance === available.distance && offset < available.offset)) available = candidate;
+  }
+  return available ?? fallback;
+}
+
+function markWireMarkers(raster, layout, statuses, claimed) {
+  layout.edges.forEach((edge, index) => {
+    if (edge.unrouted || edge.fallback || !Array.isArray(edge.points) || edge.points.length < 2) return;
+    const cells = raster.flowCells[index];
+    if (!cells || cells.length < 3) return;
+    const choice = wireMarkerCell(raster, cells, claimed);
+    if (!choice) return;
+    // 中文说明：标记本身及其四邻格标为已占用，避免共享走廊上的相邻标记挤成一对。
+    for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      if (raster.inBounds(choice.cell.x + dx, choice.cell.y + dy)) {
+        claimed.add((choice.cell.y + dy) * raster.width + choice.cell.x + dx);
+      }
+    }
+    const status = statuses[index] ?? edge.status ?? 'waiting';
+    raster.marker(choice.cell.x, choice.cell.y, index + 1, edgeStatusCode(status));
+  });
+}
+
 // Build the static half of the raster. Fallback edges stay unmarked exactly as
 // before: an arrow on a stub would promise a route the router refused.
 function buildWireRaster(layout, top, bottom, statuses = []) {
   const raster = new WireRaster(layout.width, layout.height, top, bottom - top);
+  const claimed = new Set();
   layout.edges.forEach((edge, index) => {
     if (edge.unrouted || !Array.isArray(edge.points) || edge.points.length < 2) {
       raster.flowCells.push([]);
@@ -234,11 +301,20 @@ function buildWireRaster(layout, top, bottom, statuses = []) {
     raster.path(edge.points, index + 1, statusCode);
     // The flow cells share the raster's geometry lifetime: a reused raster
     // never walks a wire again just to animate it.
-    raster.flowCells.push(flowCells(edge.points));
+    const cells = flowCells(edge.points);
+    raster.flowCells.push(cells);
     if (edge.fallback) return;
     const end = edge.points.at(-1);
-    raster.arrow(end.x, end.y, index + 1, statusCode);
+    if (!raster.inBounds(end.x, end.y)) return;
+    claimed.add(end.y * raster.width + end.x);
+    // 中文说明：两格短线上没有线身中点，退化为旧行为（终点画状态标记）。
+    if (cells.length <= 2) {
+      raster.marker(end.x, end.y, index + 1, statusCode);
+      return;
+    }
+    raster.arrow(end.x, end.y, index + 1, statusCode, edgeDirectionArrow(edge.points.at(-2), end));
   });
+  markWireMarkers(raster, layout, statuses, claimed);
   for (const box of layout.boxes.values()) raster.cover(box);
   flowCellCached = raster.flowCells.reduce((total, cells) => total + cells.length, 0);
   return raster;
@@ -291,10 +367,13 @@ let shimmerZeroCells = 0;
 function resolveEdgeStatuses(layout) {
   const edges = layout?.edges ?? [];
   if (layout?.perspective === 'agent') {
+    const stations = new Map();
     const states = new Map();
     for (const box of layout.boxes?.values?.() ?? []) {
       const station = box?.station;
       if (!station?.members) continue;
+      const stationKey = box.stationKey ?? station.key;
+      if (stationKey != null) stations.set(stationKey, station);
       for (const member of station.members) {
         const id = member.nodeId ?? member.node?.id;
         if (id != null) states.set(id, entityState(member.node ?? member.task, 'unknown'));
@@ -308,7 +387,7 @@ function resolveEdgeStatuses(layout) {
             statuses.push(edgeStatus(states.get(item.fromNode), states.get(item.toNode)));
           }
         }
-        if (statuses.length) return aggregateEdgeStatus(statuses).status;
+        if (statuses.length) return stationHandoffStatus(statuses, stations.get(edge.from), stations.get(edge.to));
       }
       return edge.status ?? 'waiting';
     });
@@ -1001,7 +1080,8 @@ function drawWire(canvas, layout, { time, motion, palette, top = 0, bottom = lay
       if (raster.covered[index]) continue;
       const bits = raster.bits[index];
       const arrow = raster.arrowFlags[index];
-      if (!bits && !arrow) continue;
+      const marker = raster.markerFlags[index];
+      if (!bits && !arrow && !marker) continue;
       const flow = raster.flowAmounts[index];
       const lit = motion && flow > 0.02;
       const glyphBits = raster.crossing(index) ? bits & 3 : bits;
@@ -1009,17 +1089,24 @@ function drawWire(canvas, layout, { time, motion, palette, top = 0, bottom = lay
         const owner = raster.flowEdges[index];
         const ownerStatus = statuses[owner - 1] ?? 'waiting';
         const ownerArrow = arrow && raster.arrowOwners[index] === owner;
+        const ownerMarker = marker && raster.markerOwners[index] === owner;
         const ownerBits = raster.flowLocalBits[index] || glyphBits;
-        const glyph = ownerArrow ? edgeMarker(ownerStatus) : (WIRE_GLYPHS[ownerBits] ?? ' ');
+        const arrowGlyph = String.fromCodePoint(raster.arrowGlyphs[index] || 0x2193);
+        const glyph = ownerArrow ? arrowGlyph
+          : ownerMarker ? edgeMarker(ownerStatus)
+            : (WIRE_GLYPHS[ownerBits] ?? ' ');
         const edgeTotal = Math.max(1, raster.flowCells[owner - 1]?.length ?? 1);
         const color = rainbowColor(raster.flowDistances[index], edgeTotal, palette.accent, palette.accent2, {
           shift: time / 900,
         });
         canvas.put(x, y, glyph, {
-          fg: color, bold: flow >= 0.6, dim: ownerArrow ? false : flow < 0.2,
+          fg: color, bold: flow >= 0.6, dim: (ownerArrow || ownerMarker) ? false : flow < 0.2,
         });
       } else if (arrow) {
         const status = EDGE_STATUS_BY_CODE[raster.arrowStatuses[index]] || 'waiting';
+        canvas.put(x, y, String.fromCodePoint(raster.arrowGlyphs[index] || 0x2193), { fg: edgeStatusColor(palette, status) });
+      } else if (marker) {
+        const status = EDGE_STATUS_BY_CODE[raster.markerStatuses[index]] || 'waiting';
         canvas.put(x, y, edgeMarker(status), { fg: edgeStatusColor(palette, status) });
       } else {
         const status = EDGE_STATUS_BY_CODE[raster.cellStatuses[index]] || 'waiting';

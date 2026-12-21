@@ -106,6 +106,43 @@ test('handoffs derive edge status and preserve mixed counts without changing dir
   assert.equal(alice.internalEdgeCount, 1);
 });
 
+test('failed station forces incident handoffs failed and keeps internal failure details', () => {
+  const run = { id: 'failed-station', nodes: [
+    node('d1', 'completed', 'deep', { completedAt: '2026-01-01T03:00:00Z' }),
+    node('u1', 'completed', 'high', { completedAt: '2026-01-01T01:00:00Z' }),
+    node('u2', 'failed', 'high', { completedAt: '2026-01-01T02:00:00Z' }),
+    node('u3', 'skipped', 'high', { completedAt: '2026-01-01T03:30:00Z' }),
+  ], edges: [
+    { from: 'd1', to: 'u3' }, { from: 'u1', to: 'u3' }, { from: 'u3', to: 'd1' }, { from: 'u2', to: 'u3' },
+  ] };
+  const scene = buildAgentScene(run);
+  const deep = scene.stations.find(station => station.agent === 'deep');
+  const high = scene.stations.find(station => station.agent === 'high');
+  assert.equal(high.aggregateState, 'failed');
+  assert.equal(high.internalEdgeCount, 2);
+  assert.equal(high.internalFailedCount, 1);
+  assert.equal(high.primaryNode.nodeId, 'u2', 'failed member becomes the station primary display');
+  assert.equal(deep.primaryNode.nodeId, 'd1');
+  assert.equal(deep.internalFailedCount, 0);
+  assert.deepEqual(scene.handoffs.map(handoff => [handoff.from, handoff.to, handoff.status]), [
+    [deep.key, high.key, 'failed'],
+    [high.key, deep.key, 'failed'],
+  ], 'both directions of a failed station handoff are failed');
+  const healthy = buildAgentScene({ id: 'healthy', nodes: [
+    node('x', 'completed', 'alpha'), node('y', 'skipped', 'beta'),
+  ], edges: [{ from: 'x', to: 'y' }] });
+  assert.equal(healthy.handoffs[0].status, 'passed', 'healthy cross-station handoffs stay passed');
+  const mixed = buildAgentScene({ id: 'mixed-failed', nodes: [
+    node('a1', 'failed', 'alice'), node('a2', 'completed', 'alice'),
+    node('b1', 'blocked', 'bob'), node('b2', 'completed', 'bob'),
+  ], edges: [{ from: 'a1', to: 'b1' }, { from: 'a2', to: 'b2' }] });
+  const alice = mixed.stations.find(station => station.agent === 'alice');
+  assert.equal(mixed.handoffs[0].status, 'failed');
+  assert.deepEqual(mixed.handoffs[0].statusCounts, { failed: 1, passed: 1 });
+  assert.equal(alice.mixedHandoff, true);
+  assert.deepEqual(alice.handoffStatusCounts, { failed: 1, passed: 1 });
+});
+
 test('primary selection, handoffs, opposite directions, cycles and overlays are deterministic', () => {
   const run = { id: 'cycle', nodes: [
     node('a1', 'running', 'a', { startedAt: '2026-01-01T00:00:00Z', taskId: 'ta' }),

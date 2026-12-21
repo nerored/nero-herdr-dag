@@ -506,6 +506,26 @@ test('station missing evidence and selected nameplate preserve honest state', ()
   assert.equal(selected.cell(3, 0).bg, '');
 });
 
+test('failed station row shows failed ratio and member, and internal failures on the bottom row', () => {
+  const run = { id: 'failed-card', nodes: [
+    { id: 'a', label: 'alpha', state: 'completed', agent: 'worker' },
+    { id: 'bad', label: 'herdr', state: 'failed', agent: 'worker', error: 'task was cancelled' },
+    { id: 'skip', label: 'test-contract', state: 'skipped', agent: 'worker' },
+  ], edges: [{ from: 'bad', to: 'skip' }] };
+  const scene = buildAgentScene(run);
+  const station = scene.stations[0];
+  const node = station.primaryNode.node;
+  assert.equal(node.id, 'bad', 'failed member is the primary display');
+  const en = paintStation(station, node, { motion: false }, 34, 8);
+  assert.match(rowText(en, 1), /Failed 1\/3 · herdr/);
+  assert.match(rowText(en, 6), /\+2 · ↔1\(×1\)/);
+  const zh = new Canvas(34, 8, { fg: palette.text, bg: palette.panel });
+  paintStationCell(zh, { x: 0, y: 0, w: 34, h: 8 }, station, node, { palette, language: 'zh', motion: false });
+  assert.match(rowText(zh, 1), /失败 1\/3 · herdr/);
+  const compact = paintStation(station, node, { motion: false }, 22, 6);
+  assert.match(rowText(compact, 1), /Failed 1\/3/);
+});
+
 test('selected station bottom row shows mixed handoff status counts when width permits', () => {
   const run = { id: 'mixed-station', nodes: [
     { id: 'a1', state: 'failed', agent: 'alice' },
@@ -514,6 +534,7 @@ test('selected station bottom row shows mixed handoff status counts when width p
     { id: 'b2', state: 'completed', agent: 'bob' },
   ], edges: [{ from: 'a1', to: 'b1' }, { from: 'a2', to: 'b2' }] };
   const scene = buildAgentScene(run);
+  assert.equal(scene.handoffs[0].status, 'failed', 'failed station overrides the mixed handoff status');
   const alice = scene.stations.find(station => station.agent === 'alice');
   assert.equal(alice.mixedHandoff, true);
   assert.deepEqual(alice.handoffStatusCounts, { failed: 1, passed: 1 });

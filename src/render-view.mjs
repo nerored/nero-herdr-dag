@@ -636,16 +636,18 @@ export function renderGraphViewport(canvas, rect, {
   const folded = ui.folded ?? new Set();
   let layout;
   try {
-    layout = !ui.graphFocus && graphLayout
+    const computed = !ui.graphFocus && graphLayout
       && graphLayoutMatches(graphLayout, context.graphRun, contentW, folded, {
         perspective, foldedStations: context.foldedStations, scene: context.scene,
       })
-      ? bindGraphLayout(graphLayout, context.graphRun, {
-        perspective, scene: context.scene, overlay: context.overlay,
-      })
+      ? graphLayout
       : computeLayout(context.graphRun, contentW, {
         folded, perspective, foldedStations: context.foldedStations, scene: context.scene,
       });
+    // 中文说明：新算出的布局也绑定当前 scene/overlay，让 paintCards 与 resolveEdgeStatuses 都拿到最新的站点对象。
+    layout = bindGraphLayout(computed, context.graphRun, {
+      perspective, scene: context.scene, overlay: context.overlay,
+    });
   } catch (error) {
     if (onLayoutError) {
       const badge = graphBadgeText(run, null, { language, baseText: badgeBase });

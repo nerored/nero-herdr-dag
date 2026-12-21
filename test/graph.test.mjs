@@ -227,6 +227,12 @@ function cellsAlong(points) {
   return cells;
 }
 
+const directionGlyphs = new Set(['↑', '↓', '←', '→']);
+
+function findEdgeCell(canvas, edge, glyph) {
+  return cellsAlong(edge.points).find(cell => canvas.cells[cell.y][cell.x].ch === glyph);
+}
+
 test('a turned connector uses corner glyphs instead of four-way crosses', () => {
   const snapshot = makeSnapshot({ sessionId: 'wire-test', runs: [{
     id: 'wire', name: 'wire', status: 'running',
@@ -662,7 +668,7 @@ test('edge animation recolors wire glyphs without dot markers', () => {
   const off = renderLayout(layout, { motion: false, time: 0 });
   const on = renderLayout(layout, { motion: true, time: 750 });
   const wire = new Set(Object.values(WIRE_GLYPHS));
-  const markers = new Set(['×', '◌', '▽', '▼', '✓', '◆']);
+  const markers = new Set(['×', '◌', '▽', '▼', '✓', '◆', ...directionGlyphs]);
   const inBox = (x, y) => [...layout.boxes.values()].some(box =>
     x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h);
   let live = 0;
@@ -890,8 +896,10 @@ test('rainbow wire highlight advances only from source to target along its own p
   assert.notEqual(off.cells[1 + d1][10].flags & DIM, 0, 'motion-off base wire stays dim');
   assert.deepEqual(off.cells, offLater.cells, 'motion-off frames are frozen across time');
   assert.notDeepEqual(on1.cells, off.cells, 'live highlight differs from frozen wire');
-  assert.equal(off.cells[22][10].ch, '▼');
+  assert.equal(off.cells[22][10].ch, '↓');
   assert.equal(off.cells[22][10].fg, palette.running);
+  assert.equal(off.cells[11][10].ch, '▼', 'status marker sits at the wire midpoint');
+  assert.equal(off.cells[11][10].fg, palette.running);
 
   const reverseTotal = 23;
   const reverse = freeWireLayout(30, 20, [{
@@ -953,24 +961,36 @@ test('edge markers reveal status and refresh when rebound node state changes', (
     assert.ok(edge, `${from} edge exists`);
     assert.equal(edge.status, status);
     const end = edge.points.at(-1);
-    const cell = canvas.cell(end.x, end.y);
-    assert.equal(cell.ch, marker, `${status} marker`);
-    assert.equal(cell.fg, color, `${status} color`);
+    const arrow = canvas.cell(end.x, end.y);
+    assert.ok(directionGlyphs.has(arrow.ch), `${status} target end paints a direction arrow`);
+    assert.equal(arrow.fg, color, `${status} arrow color`);
+    const body = findEdgeCell(canvas, edge, marker);
+    assert.ok(body, `${status} body marker ${marker}`);
+    assert.notDeepEqual(body, end, `${status} body marker stays off the target end`);
+    assert.equal(canvas.cell(body.x, body.y).fg, color, `${status} color`);
   }
 
   const tight = computeLayout(tightRun(), 35);
-  const tightEnd = tight.edges[0].points.at(-1);
+  const tightEdge = tight.edges[0];
+  const tightEnd = tightEdge.points.at(-1);
   const before = renderLayout(tight);
-  assert.equal(before.cell(tightEnd.x, tightEnd.y).ch, '▽');
+  assert.equal(before.cell(tightEnd.x, tightEnd.y).ch, '↓');
+  assert.equal(before.cell(tightEnd.x, tightEnd.y).fg, palette.pending);
+  const beforeMarker = findEdgeCell(before, tightEdge, '▽');
+  assert.ok(beforeMarker);
+  assert.equal(before.cell(beforeMarker.x, beforeMarker.y).fg, palette.pending);
   const buildsBefore = wireRasterStats().builds;
   const failed = {
     ...tight,
     boxes: new Map([...tight.boxes].map(([id, box]) => [id,
       box.node?.id === 'a' ? { ...box, node: { ...box.node, state: 'failed' } } : box])),
   };
-  const after = renderLayout(failed);
-  assert.equal(after.cell(tightEnd.x, tightEnd.y).ch, '×');
-  assert.equal(after.cell(tightEnd.x, tightEnd.y).fg, palette.failed);
+  const afterRender = renderLayout(failed);
+  assert.equal(afterRender.cell(tightEnd.x, tightEnd.y).ch, '↓');
+  assert.equal(afterRender.cell(tightEnd.x, tightEnd.y).fg, palette.failed);
+  const afterMarker = findEdgeCell(afterRender, tightEdge, '×');
+  assert.ok(afterMarker);
+  assert.equal(afterRender.cell(afterMarker.x, afterMarker.y).fg, palette.failed);
   assert.equal(wireRasterStats().builds, buildsBefore + 1, 'status changes rebuild the wire raster');
 
   const mixedRun = makeSnapshot({ runs: [{
@@ -988,8 +1008,52 @@ test('edge markers reveal status and refresh when rebound node state changes', (
   assert.ok(mixedEdge, 'mixed station handoff exists');
   const mixedCanvas = renderLayout(agentLayout);
   const mixedEnd = mixedEdge.points.at(-1);
-  assert.equal(mixedCanvas.cell(mixedEnd.x, mixedEnd.y).ch, '◆');
+  assert.ok(directionGlyphs.has(mixedCanvas.cell(mixedEnd.x, mixedEnd.y).ch), 'mixed handoff end paints a direction arrow');
   assert.equal(mixedCanvas.cell(mixedEnd.x, mixedEnd.y).fg, palette.borderHot);
+  const mixedMarker = findEdgeCell(mixedCanvas, mixedEdge, '◆');
+  assert.ok(mixedMarker, 'mixed marker sits on the wire body');
+  assert.equal(mixedCanvas.cell(mixedMarker.x, mixedMarker.y).fg, palette.borderHot);
+
+  const failedStation = makeSnapshot({ runs: [{
+    id: 'failed-station-handoff', name: 'failed station handoff', status: 'failed',
+    nodes: [
+      { id: 'd1', label: 'lib-core', state: 'completed', agent: 'deep' },
+      { id: 'u1', label: 'docker', state: 'completed', agent: 'high' },
+      { id: 'u2', label: 'herdr', state: 'failed', agent: 'high' },
+      { id: 'u3', label: 'test-contract', state: 'skipped', agent: 'high' },
+    ],
+    edges: [{ from: 'd1', to: 'u3' }, { from: 'u1', to: 'u3' }, { from: 'u2', to: 'u3' }, { from: 'u3', to: 'd1' }],
+  }] }).runs[0];
+  const failedAgentLayout = computeLayout(failedStation, 80, { perspective: 'agent' });
+  assert.equal(failedAgentLayout.edges.length, 2);
+  assert.ok(failedAgentLayout.edges.every(edge => edge.status === 'failed'), 'failed station forces incident handoffs failed');
+  const failedAgentCanvas = renderLayout(failedAgentLayout);
+  for (const edge of failedAgentLayout.edges) {
+    const end = edge.points.at(-1);
+    const arrow = failedAgentCanvas.cell(end.x, end.y);
+    assert.ok(directionGlyphs.has(arrow.ch), 'target end paints a direction arrow, not a status glyph');
+    assert.equal(arrow.fg, palette.failed);
+    assert.equal(findEdgeCell(failedAgentCanvas, edge, '✓'), undefined, 'no passed checkmark remains on a failed station handoff');
+    const marker = findEdgeCell(failedAgentCanvas, edge, '×');
+    assert.ok(marker, 'failed marker sits on the wire body');
+    assert.equal(failedAgentCanvas.cell(marker.x, marker.y).fg, palette.failed);
+  }
+  const scene = graphScene(failedStation, 'agent');
+  const recoveredStations = new Map(scene.stations.map(station => [station.key, {
+    ...station,
+    aggregateState: 'completed',
+    members: station.members.map(member => ({ ...member, node: { ...member.node, state: 'completed' } })),
+  }]));
+  const recoveredLayout = {
+    ...failedAgentLayout,
+    boxes: new Map([...failedAgentLayout.boxes].map(([key, box]) => [key, { ...box, station: recoveredStations.get(key) }])),
+  };
+  const recoveredCanvas = renderLayout(recoveredLayout);
+  for (const edge of recoveredLayout.edges) {
+    const end = edge.points.at(-1);
+    assert.equal(recoveredCanvas.cell(end.x, end.y).fg, palette.completed, 'rebound station state recomputes wire status');
+    assert.ok(findEdgeCell(recoveredCanvas, edge, '✓'), 'passed marker returns when the station recovers');
+  }
 });
 
 test('wire highlight never paints node boxes and follows a bent path in order', () => {
@@ -1009,12 +1073,15 @@ test('wire highlight never paints node boxes and follows a bent path in order', 
     from: 's', to: 't', status: 'running',
     points: [{ x: 3, y: 1 }, { x: 3, y: 6 }, { x: 12, y: 6 }, { x: 12, y: 12 }],
   }]);
-  const distance = 10;
+  const distance = 9;
   const time = peakTime(total, distance);
   const canvas = drawFreeWires(layout, { motion: true, time });
-  const cell = canvas.cells[6][8];
+  const cell = canvas.cells[6][7];
   assert.equal(cell.ch, '─');
   assert.equal(cell.fg, rainbowColor(distance, total, palette.accent, palette.accent2, { shift: time / 900 }));
+  const marker = canvas.cells[6][8];
+  assert.equal(marker.ch, '▼', 'the body marker keeps its glyph when lit');
+  assert.equal(marker.fg, rainbowColor(10, total, palette.accent, palette.accent2, { shift: time / 900 }));
   assert.equal(canvas.cells[2][3].fg, palette.running);
   assert.equal(canvas.cells[11][12].fg, palette.running);
 });
@@ -1033,8 +1100,11 @@ test('completed-to-completed edges emit no moving rainbow highlight', () => {
   const later = renderLayout(layout, { motion: true, time: 1000 });
   assert.deepEqual(first.cells, later.cells, 'passed edge emits no time-varying highlight');
   const end = edge.points.at(-1);
-  assert.equal(first.cell(end.x, end.y).ch, '✓');
+  assert.equal(first.cell(end.x, end.y).ch, '↓');
   assert.equal(first.cell(end.x, end.y).fg, palette.completed);
+  const marker = findEdgeCell(first, edge, '✓');
+  assert.ok(marker, 'passed marker sits on the wire body');
+  assert.equal(first.cell(marker.x, marker.y).fg, palette.completed);
   const active = renderLayout(layout, { motion: false, time: 0 });
   assert.deepEqual(first.cells, active.cells, 'passed edge frame matches frozen motion-off frame');
 });

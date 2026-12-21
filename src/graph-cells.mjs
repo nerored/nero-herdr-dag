@@ -259,7 +259,16 @@ export function paintStationCell(canvas, box, station, displayedNode, options = 
     return canvas;
   }
   const taskCount = matched ? (matched.matched === 1 && matched.total === 1 ? t(options.language, 'graphStationTaskCount') : t(options.language, 'graphStationTasksCount', { count: matched.matched === matched.total ? matched.total : `${matched.matched}/${matched.total}` })) : (count === 1 ? t(options.language, 'graphStationTaskCount') : t(options.language, 'graphStationTasksCount', { count }));
-  writeRow(canvas, box, 1, `${selected ? '▶' : ' '} ${nodeIcon({ state }, options.time, animating(options))} ${statusLabel(options.language, state)} ${options.filtered ? '~' : ''}${taskCount}`, { fg: statusColor(palette, state), bg: stationBg(options, selected) });
+  // 中文说明：失败站首行直接给出失败数/总数与失败成员名，避免“失败 6 个任务”被读成“失败了 6 个任务”。
+  const members = station?.members ?? [];
+  const failedEntities = members
+    .map(member => member?.node ?? member?.task)
+    .filter(entity => entity && isFailedState(stateOf(entity)));
+  const failedCount = station?.triage?.failed ?? failedEntities.length;
+  const failedName = failedEntities[0]?.label ?? failedEntities[0]?.description ?? failedEntities[0]?.id ?? '';
+  const failedRatio = `${failedCount}/${matched?.total ?? count}`;
+  const failedDetail = failedCount > 0 ? `${failedRatio}${failedName ? ` · ${failedName}` : ''}` : '';
+  writeRow(canvas, box, 1, `${selected ? '▶' : ' '} ${nodeIcon({ state }, options.time, animating(options))} ${statusLabel(options.language, state)} ${options.filtered ? '~' : ''}${failedDetail || taskCount}`, { fg: statusColor(palette, state), bg: stationBg(options, selected) });
   const member = station?.members?.[0]?.node ?? station?.members?.[0]?.task; const evidence = member ? [member.category ?? member.task?.planRole, member.model && member.model.split('/').pop()].filter(Boolean).join(' · ') : '';
   writeRow(canvas, box, 2, `⌂ ${evidence || t(options.language, 'graphNoAgentRecorded')}`, { fg: palette.dim, bg: stationBg(options, selected) });
   const displayedState = stateOf(node);
@@ -277,13 +286,17 @@ export function paintStationCell(canvas, box, station, displayedNode, options = 
   if (box.h >= 8) { const activity = activityLine(node, options); writeRow(canvas, box, 5, activity.text, { fg: activity.color, bg: stationBg(options, selected) }); }
   const secondary = count > 1 ? `+${count - 1}` : '';
   const handoffTotal = (station?.outCount ?? 0) + (station?.inCount ?? 0) + (station?.internalEdgeCount ?? 0);
+  const internalFailed = station?.internalFailedCount ?? 0;
+  const internalFailure = internalFailed > 0 ? `(×${internalFailed})` : '';
   const telemetry = [
     Number.isFinite(node?.tokensIn) || Number.isFinite(node?.tokensOut) ? `${node?.tokensIn ?? '—'}/${node?.tokensOut ?? '—'} tok` : '',
     Number.isFinite(node?.turns) ? `${node.turns}t` : '',
     Number.isFinite(node?.toolCalls) ? `${node.toolCalls}⚙` : '',
     node?.taskId ?? (node?.description !== undefined ? node?.id : '') ?? '',
   ].filter(Boolean).join(' · ') || t(options.language, 'notLinked');
-  let bottom = secondary || (handoffTotal > 0 ? `${t(options.language, 'graphStationHandoffCounts', { out: station.outCount ?? 0, in: station.inCount ?? 0 })}${station.internalEdgeCount ? ` · ${station.internalEdgeCount}↔` : ''}` : telemetry);
+  let bottom = secondary || (handoffTotal > 0 ? `${t(options.language, 'graphStationHandoffCounts', { out: station.outCount ?? 0, in: station.inCount ?? 0 })}${station.internalEdgeCount ? ` · ${station.internalEdgeCount}↔${internalFailure}` : ''}` : telemetry);
+  // 中文说明：多任务站底部原只显示 +N；站内边存在失败时补上 ↔总数(×失败数)，让站内失败可见。
+  if (secondary && internalFailed > 0 && (station?.internalEdgeCount ?? 0) > 0) bottom += ` · ↔${station.internalEdgeCount}${internalFailure}`;
   // 中文说明：选中工作站时，在有空间的情况下追加混合交接的分状态计数。
   if (selected && station?.mixedHandoff) {
     const summary = HANDOFF_STATUS_ORDER
