@@ -58,7 +58,9 @@ test('kaomoji frames are padded to exact display-width slots and freeze', () => 
     for (let index = 0; index < frames.length; index += 1) {
       const frame = kaomojiFrame({ state, tier, time: index * KAOMOJI_INTERVAL_MS[state] });
       assert.equal(width(frame), KAOMOJI_TIERS[tier]);
-      assert.equal(width(kaomojiFrame({ state, tier, time: index * KAOMOJI_INTERVAL_MS[state] })), KAOMOJI_TIERS[tier]);
+      if (state === 'waiting' && tier === 'full') {
+        assert.equal(width(frame.trimEnd()), 9, `waiting face stays compact at frame ${index}`);
+      }
     }
     const interval = { running: 300, waiting: 600, blocked: 600, failed: 300, completed: 480 }[state];
     assert.equal(KAOMOJI_INTERVAL_MS[state], interval);
@@ -81,7 +83,7 @@ test('every kaomoji state cycles distinct faces inside the parentheses', () => {
   for (const state of Object.keys(KAOMOJI_FRAMES)) for (const tier of ['compact', 'full']) {
     const limit = KAOMOJI_TIERS[tier];
     const frames = KAOMOJI_FRAMES[state][tier];
-    assert.ok(frames.length >= 3, `${state} ${tier} has at least 3 frames`);
+    assert.equal(frames.length, 4, `${state} ${tier} has a four-frame cycle`);
     assert.equal(new Set(frames).size, frames.length, `${state} ${tier} frames are all distinct`);
     for (const frame of frames) assert.ok(width(frame) <= limit, `${state} ${tier} frame fits ${limit} columns: ${frame}`);
     const faces = frames.map(kaomojiFace);
@@ -323,7 +325,7 @@ test('width degradation keeps percent and face intact across folded and expanded
     if (w >= 10 && w < 22) assert.equal(width(rowText(station, 0)), w);
   }
   const foldedStation = paintStation({ agent: 'forge', aggregateState: 'running', members: [{ node: { label: 'build-api', state: 'running', percent: 27 } }] }, { label: 'build-api', state: 'running', percent: 27 }, { motion: false }, 22, 3);
-  assert.match(rowText(foldedStation, 0), /\(๑•̀ω•́๑\)/);
+  assert.match(rowText(foldedStation, 0), /\(๑•̀ω•́๑\)φ /);
 });
 
 test('station monitor and folded rows preserve full percent at compact widths', () => {

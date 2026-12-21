@@ -12,7 +12,7 @@
     "│  ✓ d║ ▸ ● build pipeline  1/3 · 54%                                              ║100% │",
     "╰─────║   ✓ docs refresh  1/1 · 100%                                               ║─────╯",
     "╭─ 代 ║ 节点 ───────────────────────────────────────────────────────────────────── ║─────╮",
-    "│   ( ║   ✓ intake  intake · st_intake                                             ║ 62% │",
+    "│   (๑║   ✓ intake  intake · st_intake                                             ║ 62% │",
     "│   ( ║   ● build-api  api · coder · provider/…                                    ║100% │",
     "│     ║   ○ test-suite  tests · st_tests                                           ║     │",
     "╰─────║   ✓ docs  docs · st_docs                                                   ║─────╯",

@@ -11,7 +11,7 @@
     "│                    │ │                                                     │ │                                       │",
     "│▸ ● build pipel…    │ │                                                     │ │ ▸  ● build the HTTP API 62%          █│",
     "│  ███── 52% · 2/5   │ │                                                     │ │   ██████████████░░░░░░░░░ Running 1/2█│",
-    "│  ✓ docs refresh    │ │ ┏━(๑•̀ω•́๑)   @forge━━━━━┓  ╭─(・ω・)   @review…───╮  │ │   ▶ bash running 3s                  █│",
+    "│  ✓ docs refresh    │ │ ┏━(๑•̀ω•́๑)φ  @forge━━━━━┓  ╭─(←_←)     @review…───╮  │ │   ▶ bash running 3s                  █│",
     "│  █████ 100% · 1/1  │ │ ┃▶ ● Running 4 tasks   ┃  │  ○ Pending 1 task    │  │ │   acme/atlas-code · 12345/6789 tok ·…█│",
     "│                    │ │ ┃⌂ agent not recorded  ┃  │⌂ agent not recorded  │  │ │    ✓ intake probe 100%               █│",
     "│                    │ │ ┃now ● build-api    62%┃  │wait ○ test-suite   0%│  │ │   █████████████████████ Completed 2/5█│",
