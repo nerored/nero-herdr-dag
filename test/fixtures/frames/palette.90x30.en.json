@@ -12,7 +12,7 @@
     "│  ✓ docs ref║ : type a command                                             ║       100% │",
     "╰────────────║ ▸ Open run summary                                           ║────────────╯",
     "╭─ AGENTS ───║   Find run, node, or task                                    ║────────────╮",
-    "│   (๑•̀ω•́๑)φ_║   Filter graph: failed                                       ║      ● 62% │",
+    "│   (๑•̀ω•́๑)✎_║   Filter graph: failed                                       ║      ● 62% │",
     "│   (。←_←。)║   Filter graph: blocked                                      ║     ○ 100% │",
     "│            ║   Filter graph: running                                      ║            │",
     "╰────────────║   Highlight the critical path                                ║────────────╯",

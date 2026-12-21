@@ -69,19 +69,19 @@ export function agentSelectionRainbowColor(index, span, palette, { phase = 0 } =
 export const KAOMOJI_INTERVAL_MS = Object.freeze({
   running: 300, waiting: 600, blocked: 600, failed: 300, completed: 480,
 });
-// 每态四帧，眼神或嘴形逐帧变化；等待表情的完整档只用 9 列，仍补齐到 14 列以对齐代理名。
+// 每态四帧，眼神或嘴形逐帧变化，动作字符（不同方向的笔/笔画、砖块纹理）也逐帧变化；等待表情的完整档只用 9 列，仍补齐到 14 列以对齐代理名。
 export const KAOMOJI_FRAMES = Object.freeze({
   running: Object.freeze({
-    compact: ['(๑•̀ω•́๑)φ', '(๑>_<๑)φ', '(๑•̀д•́๑)φ', '(๑⇀ω↼๑)φ'],
-    full: ['(๑•̀ω•́๑)φ_', '(๑>_<๑)φ__', '(๑•̀д•́๑)φ___', '(๑⇀ω↼๑)φ___✧'],
+    compact: ['(๑•̀ω•́๑)✎_', '(๑•̀o•́๑)✐~', '(๑•̀_•́๑)✏=', '(๑•̀д•́๑)✒✧'],
+    full: ['(๑•̀ω•́๑)✎_', '(๑•̀o•́๑)✐_~', '(๑•̀_•́๑)✏_=', '(๑•̀д•́๑)✒_~✧'],
   }),
   waiting: Object.freeze({
     compact: ['(←_←)', '(•_•)', '(→_→)', '(-ω-)'],
     full: ['(。←_←。)', '(。•_•。)', '(。→_→。)', '(。-ω-。)'],
   }),
   blocked: Object.freeze({
-    compact: ['(；¬_¬)', '(；>_<)', '(；T_T)', '(；-_-)'],
-    full: ['(；¬_¬)つ ▥', '(；>_<)つ▥', '(；T_T)つ ▥', '(；-_-)つ ▥'],
+    compact: ['(；¬_¬)▥', '(；>_<)▦', '(；T_T)▧', '(；-_-)▨'],
+    full: ['(；¬_¬)つ ▥', '(；>_<)つ▦', '(；T_T)つ ▧', '(；-_-)つ  ▨'],
   }),
   failed: Object.freeze({
     compact: ['(╯°□°)╯', '(ノ°Д°)ノ', '(╯>Д<)╯︵', '(つT_T)つ'],

@@ -602,13 +602,15 @@ test('narrow Agent contract matrix covers dimensions languages borders and seman
 });
 
 test('narrow Agent roster keeps 62% at 54x42 in en and zh with compact/full kaomoji by room', () => {
-  for (const [widthValue, height, face] of [[54, 42, '(๑•̀ω•́๑)φ '], [70, 24, '(๑•̀ω•́๑)φ '], [90, 30, '(๑•̀ω•́๑)φ_'], [111, 40, '(๑•̀ω•́๑)φ_']]) {
+  for (const [widthValue, height] of [[54, 42], [70, 24], [90, 30], [111, 40]]) {
+    const tier = widthValue >= 72 ? 'full' : 'compact';
+    const face = kaomojiFrame({ state: 'running', tier, motion: false });
     for (const language of ['en', 'zh']) {
       const frame = renderFixtureFrame('agent', language, widthValue, height);
       const agentsRect = frame.layout.agents;
       const row = frame.text.split('\n')[agentsRect.y + 1];
       assert.ok(row.includes('62%'), `${language} ${widthValue}x${height} roster keeps 62%: ${row}`);
-      assert.ok(row.includes(face), `${language} ${widthValue}x${height} roster uses expected kaomoji tier`);
+      assert.ok(row.includes(`${face} @forge`), `${language} ${widthValue}x${height} roster uses expected kaomoji tier`);
       if (widthValue === 54) {
         const content = visualSlice(row, agentsRect.x + 1, agentsRect.w - 3);
         assert.ok(content.endsWith('● 62%'), `${language} 54x42 roster right-aligns suffix: ${content}`);
@@ -751,7 +753,7 @@ test('narrow Agent motion renders live activity and spinner only on live frames'
   const liveAgentsText = rectText(live, live.layout.agents);
   assert.ok(liveTaskText.includes('▶ bash running 3s'), 'live activity mark rendered from real task activity');
   assert.ok(liveTaskText.includes(spinnerFrame(900, true)), 'live spinner rendered in task row');
-  assert.ok(liveAgentsText.includes('(๑⇀ω↼๑)φ___✧'), 'live roster shows the fourth running frame at 900 ms');
+  assert.ok(liveAgentsText.includes('(๑•̀д•́๑)✒_~✧'), 'live roster shows the fourth running frame at 900 ms');
   const saved = renderApp({ ...liveSnap, connected: false, mode: 'saved' }, ui, opts);
   const savedTaskText = rectText(saved, saved.layout.taskList);
   const savedAgentsText = rectText(saved, saved.layout.agents);
@@ -759,7 +761,7 @@ test('narrow Agent motion renders live activity and spinner only on live frames'
   assert.notEqual(savedAgentsText, liveAgentsText);
   assert.ok(!savedTaskText.includes('▶'), 'saved frame shows no live activity mark');
   assert.ok(!savedTaskText.includes(spinnerFrame(900, true)), 'saved frame shows no live spinner');
-  assert.ok(savedAgentsText.includes('(๑•̀ω•́๑)φ_'), 'saved roster freezes on the first running frame');
+  assert.ok(savedAgentsText.includes('(๑•̀ω•́๑)✎_'), 'saved roster freezes on the first running frame');
   assert.ok(savedTaskText.includes('no live activity'), 'saved frame states no live activity');
   assert.ok(live.text.length > 0);
 });

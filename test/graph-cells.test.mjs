@@ -91,6 +91,13 @@ test('every kaomoji state cycles distinct faces inside the parentheses', () => {
       const next = faces[(index + 1) % faces.length];
       assert.notEqual(faces[index], next, `${state} ${tier} face changes between frame ${index} and ${(index + 1) % faces.length}`);
     }
+    if (state === 'running' || state === 'blocked') {
+      const actions = frames.map(frame => frame.slice(Math.max(frame.indexOf(')'), frame.indexOf('）')) + 1));
+      for (let index = 0; index < actions.length; index += 1) {
+        const next = actions[(index + 1) % actions.length];
+        assert.notEqual(actions[index], next, `${state} ${tier} action changes between frame ${index} and ${(index + 1) % actions.length}`);
+      }
+    }
   }
 });
 
@@ -325,7 +332,7 @@ test('width degradation keeps percent and face intact across folded and expanded
     if (w >= 10 && w < 22) assert.equal(width(rowText(station, 0)), w);
   }
   const foldedStation = paintStation({ agent: 'forge', aggregateState: 'running', members: [{ node: { label: 'build-api', state: 'running', percent: 27 } }] }, { label: 'build-api', state: 'running', percent: 27 }, { motion: false }, 22, 3);
-  assert.match(rowText(foldedStation, 0), /\(๑•̀ω•́๑\)φ /);
+  assert.match(rowText(foldedStation, 0), /\(๑•̀ω•́๑\)✎_ @/);
 });
 
 test('station monitor and folded rows preserve full percent at compact widths', () => {
