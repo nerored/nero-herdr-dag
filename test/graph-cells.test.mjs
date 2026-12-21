@@ -60,12 +60,35 @@ test('kaomoji frames are padded to exact display-width slots and freeze', () => 
       assert.equal(width(frame), KAOMOJI_TIERS[tier]);
       assert.equal(width(kaomojiFrame({ state, tier, time: index * KAOMOJI_INTERVAL_MS[state] })), KAOMOJI_TIERS[tier]);
     }
-    const interval = { running: 360, waiting: 600, blocked: 600, failed: 340, completed: 480 }[state];
+    const interval = { running: 300, waiting: 600, blocked: 600, failed: 300, completed: 480 }[state];
     assert.equal(KAOMOJI_INTERVAL_MS[state], interval);
     assert.notEqual(kaomojiFrame({ state, tier, time: interval }), kaomojiFrame({ state, tier, time: 0 }));
     assert.equal(kaomojiFrame({ state, tier, time: interval * frames.length }), kaomojiFrame({ state, tier, time: 0 }));
     assert.equal(kaomojiFrame({ state, tier, time: 0, motion: false }), kaomojiFrame({ state, tier, time: interval, motion: false }));
     assert.equal(kaomojiFrame({ state, tier, time: 0, connected: false }), kaomojiFrame({ state, tier, time: interval, connected: false }));
+  }
+});
+
+function kaomojiFace(frame) {
+  const start = Math.max(frame.indexOf('('), frame.indexOf('（'));
+  if (start < 0) return frame;
+  const rest = frame.slice(start + 1);
+  const ends = [rest.indexOf(')'), rest.indexOf('）')].filter(index => index >= 0);
+  return ends.length ? rest.slice(0, Math.min(...ends)) : rest;
+}
+
+test('every kaomoji state cycles distinct faces inside the parentheses', () => {
+  for (const state of Object.keys(KAOMOJI_FRAMES)) for (const tier of ['compact', 'full']) {
+    const limit = KAOMOJI_TIERS[tier];
+    const frames = KAOMOJI_FRAMES[state][tier];
+    assert.ok(frames.length >= 3, `${state} ${tier} has at least 3 frames`);
+    assert.equal(new Set(frames).size, frames.length, `${state} ${tier} frames are all distinct`);
+    for (const frame of frames) assert.ok(width(frame) <= limit, `${state} ${tier} frame fits ${limit} columns: ${frame}`);
+    const faces = frames.map(kaomojiFace);
+    for (let index = 0; index < faces.length; index += 1) {
+      const next = faces[(index + 1) % faces.length];
+      assert.notEqual(faces[index], next, `${state} ${tier} face changes between frame ${index} and ${(index + 1) % faces.length}`);
+    }
   }
 });
 

@@ -241,7 +241,8 @@ rendering; only `viewLayer` selects a layer.
   done/total), the center `AGENTS` workstation workspace, and a right inspector
   split into `AGENT TASKS` above `DETAILS`. The workspace keeps the station
   grid, deterministic nameplates, fixed-display-width animated Chinese/Tieba-QQ
-  kaomoji (compact 9-column and full 14-column tiers), concrete task monitors
+  kaomoji (compact 9-column and full 14-column tiers; each state cycles four
+  frames with a different face inside the parentheses), concrete task monitors
   (`now`/`last`/`wait`/`seen`, status glyph, label, percent, progress,
   activity/error), task count, secondary-task strip, and directed handoff wires
   (ordered-pair dedupe, opposite directions preserved, internal-edge counts,

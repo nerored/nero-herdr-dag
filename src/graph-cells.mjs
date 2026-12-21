@@ -67,14 +67,31 @@ export function agentSelectionRainbowColor(index, span, palette, { phase = 0 } =
   return stationRingColor(index, span, palette, { phase });
 }
 export const KAOMOJI_INTERVAL_MS = Object.freeze({
-  running: 360, waiting: 600, blocked: 600, failed: 340, completed: 480,
+  running: 300, waiting: 600, blocked: 600, failed: 300, completed: 480,
 });
+// 中文说明：每个状态 4 帧，括号内的表情逐帧变化（眼/嘴），动作后缀只作辅助；
+// 紧凑档 <= 9 列、完整档 <= 14 列，首帧保持不变以稳定静止画面和 golden 帧。
 export const KAOMOJI_FRAMES = Object.freeze({
-  running: Object.freeze({ compact: ['(๑•̀ω•́๑)', '(๑•̀ω•́๑)ﾉ', '(๑•̀ω•́๑)✧'], full: ['(｀・ω・´)', '(｀・ω・´)ノ', '(｀・ω・´)ゞ'] }),
-  waiting: Object.freeze({ compact: ['(・ω・)', '(・_・)'], full: ['(。・ω・。)', '(。・_・。)'] }),
-  blocked: Object.freeze({ compact: ['(つд⊂)', '(つ﹏⊂)'], full: ['(つд⊂)', '(つ﹏⊂)'] }),
-  failed: Object.freeze({ compact: ['(╯°□°)╯', '(╯°□°)╯︵', '(╯°□°)╯'], full: ['(╯°□°）╯︵┴─┴', '(╯°□°）╯︵ ┻━┻', '(╯°□°）╯︵┴─┴'] }),
-  completed: Object.freeze({ compact: ['(๑˃̵ᴗ˂̵)و', '(๑˃̵ᴗ˂̵)و✧'], full: ['(๑˃̵ᴗ˂̵)و', '(๑˃̵ᴗ˂̵)و✧'] }),
+  running: Object.freeze({
+    compact: ['(๑•̀ω•́๑)', '(๑•̀o•́๑)', '(๑•̀_•́๑)ﾉ', '(๑•̀д•́๑)✧'],
+    full: ['(｀・ω・´)', '(｀・o・´)', '(｀・_・´)ノ', '(｀・д・´)ゞ'],
+  }),
+  waiting: Object.freeze({
+    compact: ['(・ω・)', '(-ω-)', '(・_・)', '(・o・)'],
+    full: ['(。・ω・。)', '(。-ω-。)', '(。・_・。)', '(。・o・。)'],
+  }),
+  blocked: Object.freeze({
+    compact: ['(つд⊂)', '(つ﹏⊂)', '(つω⊂)', '(つo⊂)'],
+    full: ['(つд⊂)', '(つ﹏⊂)', '(つω⊂)', '(つo⊂)'],
+  }),
+  failed: Object.freeze({
+    compact: ['(╯°□°)╯', '(╯‵□′)╯', '(╯°Д°)╯︵', '(╯‵Д′)╯︵'],
+    full: ['(╯°□°）╯︵┴─┴', '(╯‵□′）╯︵┴─┴', '(╯°Д°）╯︵ ┻━┻', '(╯‵Д′）╯︵ ┻━┻'],
+  }),
+  completed: Object.freeze({
+    compact: ['(๑˃̵ᴗ˂̵)و', '(๑˃̵▽˂̵)و', '(๑˃̵ᴗ˂̵)و✧', '(๑˃̵▽˂̵)و✧'],
+    full: ['(๑˃̵ᴗ˂̵)و', '(๑˃̵▽˂̵)و', '(๑˃̵ᴗ˂̵)و✧', '(๑˃̵▽˂̵)و✧'],
+  }),
 });
 
 export function taskCardHeight(boxWidth, folded) { return folded ? 3 : (boxWidth >= 22 ? 7 : 5); }
