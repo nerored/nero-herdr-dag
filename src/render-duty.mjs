@@ -26,7 +26,9 @@ import {
 } from './render-view.mjs';
 import { scrollbarGeometry } from './scroll.mjs';
 import { statusColor, statusIcon } from './theme.mjs';
-import { agentLabel, clamp, fit, modelLabel, width as textWidth, wrap } from './text.mjs';
+import {
+  agentLabel, clamp, fit, modelLabel, suspensionReasonLabel, width as textWidth, wrap,
+} from './text.mjs';
 
 function selectionStatus(selection) {
   if (selection?.showTask) return entityState(selection.task, 'pending');
@@ -71,7 +73,8 @@ function dutyBody(canvas, full, snapshot, ui, {
     : `${subjectLabel} · ${subjectId}`;
   const unlinked = Boolean(ui.selectedTaskUnlinked || (showTask && !node));
   const elapsed = elapsedLabel(subject, {
-    now: viewNow, connected: isActiveSnapshot(snapshot), updatedAt: run?.updatedAt ?? snapshot.generatedAt,
+    now: viewNow, connected: isActiveSnapshot(snapshot),
+    updatedAt: (subject?.updatedAt ?? subject?.task?.updatedAt ?? run?.updatedAt) || snapshot.generatedAt,
   });
   const attempt = subject?.attempt ?? 1;
   const counts = progressCounts(snapshot, showTask ? task : node?.task, run);
@@ -84,9 +87,12 @@ function dutyBody(canvas, full, snapshot, ui, {
   const activity = isActiveSnapshot(snapshot)
     ? activitySummary(nodeActivity(subject), { now: viewNow, language })
     : null;
+  const suspendedText = status === 'suspended'
+    ? suspensionReasonLabel(language, subject?.suspensionReason) ?? t(language, 'noLiveActivity')
+    : undefined;
   const activityText = activity
     ? [activity.mark, activity.label, activity.text].filter(Boolean).join(' ')
-    : (status === 'running' ? t(language, 'waitingFirst') : t(language, 'noLiveActivity'));
+    : (status === 'running' ? t(language, 'waitingFirst') : suspendedText ?? t(language, 'noLiveActivity'));
   let errorText = subject?.error ?? diagnosis?.reason;
   let errorMissing = false;
   if (!errorText) {
@@ -203,7 +209,7 @@ function dutyBody(canvas, full, snapshot, ui, {
   y = detailLine(canvas, x, y, w, activity ? [
     [`${activity.mark} `, { fg: activity.stalled ? palette.warn : color, bold: true }],
     [activity.label, { fg: activity.stalled ? palette.warn : palette.text }],
-  ] : [[status === 'running' ? t(language, 'waitingFirst') : t(language, 'noLiveActivity'), { fg: palette.faint, dim: true }]], palette);
+  ] : [[status === 'running' ? t(language, 'waitingFirst') : suspendedText ?? t(language, 'noLiveActivity'), { fg: palette.faint, dim: true }]], palette);
   if (activity?.text) {
     for (const lineText of wrap(activity.text, w - 2).slice(0, 2)) {
       y = detailLine(canvas, x + 2, y, w - 2, [[lineText, { fg: palette.dim }]], palette);
@@ -279,7 +285,9 @@ function renderNarrowRunList(canvas, rect, snapshot, ui, currentRun, { palette, 
       const color = virtual ? palette.accent2 : statusColor(palette, status);
       const suffix = stats?.percentKnown
         ? `${stats.percent}%`
-        : t(language, 'runningCount', { count: stats?.counts.running ?? 0 });
+        : (stats?.counts.running ?? 0) === 0 && (stats?.counts.suspended ?? 0) > 0
+          ? t(language, 'suspendedCount', { count: stats.counts.suspended })
+          : t(language, 'runningCount', { count: stats?.counts.running ?? 0 });
       rich(canvas, rect.x + 2, row, Math.max(1, rect.w - 4), [
         [`${selected ? '▸' : ' '} `, { fg: selected ? palette.accent : palette.faint, bold: selected }],
         [`${virtual ? ' ' : statusIcon(status)} `, { fg: color, bold: true }],

@@ -368,6 +368,16 @@ function mergeChildMatches(left = [], right = []) {
   return merged;
 }
 
+// Residency/suspension gate fields describe the winning record only: a resumed
+// active record that omits them must not inherit an older parked gate.
+function alignSuspensionGate(merged, source) {
+  for (const field of ['residencyState', 'suspensionReason']) {
+    if (source?.[field] === undefined) delete merged[field];
+    else merged[field] = source[field];
+  }
+  return merged;
+}
+
 export class TaskData {
   constructor({ cwd = process.cwd(), sessionId, stateDir, stateDirs, env = process.env,
     notify = message => console.warn(message), onChange = () => {} } = {}) {
@@ -632,11 +642,11 @@ export class TaskData {
         // resolves to its persisted store; only the metrics come from live.
         source: previous.source,
         ...(previous.source !== 'live' && previous.raw ? { raw: previous.raw } : {}),
-        task: {
+        task: alignSuspensionGate({
           ...previous.task,
           ...task,
           provenance: reconcileOverlayProvenance(previous.task, task),
-        },
+        }, task),
       };
       const variants = mergeVariants(entry.source, previous.variants);
       if (variants.length) entry.variants = variants;
@@ -653,6 +663,7 @@ export class TaskData {
     const merged = { ...task };
     if (sameSource) {
       Object.assign(merged, { ...previous.task, ...task });
+      alignSuspensionGate(merged, task);
       if (TERMINAL.has(merged.status)) {
         delete merged.progress;
         delete merged.activity;

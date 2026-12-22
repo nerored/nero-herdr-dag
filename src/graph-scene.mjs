@@ -1,7 +1,7 @@
 import { aggregateEdgeStatus, edgeStatus, entityState, isBlockedState, isFailedState, TERMINAL, UNASSIGNED_KEY } from './model.mjs';
 import { nodeMatchesFilter } from './cockpit.mjs';
 
-const WAITING_ORDER = new Map([['paused', 0], ['blocked', 1], ['scheduled', 2], ['pending', 3], ['unknown', 4]]);
+const WAITING_ORDER = new Map([['paused', 0], ['suspended', 1], ['blocked', 2], ['scheduled', 3], ['pending', 4], ['unknown', 5]]);
 const sceneCache = new WeakMap();
 const rosterCache = new WeakMap();
 // Full-membership task rows per run and station. The value holds every member
@@ -75,6 +75,8 @@ function aggregateState(nodes) {
   const states = nodes.map(node => entityState(node, 'unknown'));
   if (states.some(isFailedState)) return 'failed';
   if (states.some(state => state === 'running')) return 'running';
+  if (states.some(state => state === 'blocked')) return 'blocked';
+  if (states.some(state => state === 'suspended')) return 'suspended';
   if (states.some(isBlockedState)) return 'blocked';
   if (states.some(state => state === 'interrupted')) return 'interrupted';
   if (states.length && states.every(state => TERMINAL.has(state))) {

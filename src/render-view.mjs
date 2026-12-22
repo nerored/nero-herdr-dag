@@ -152,7 +152,9 @@ export function agentRunRowView(run, { language = 'en' } = {}) {
   const state = run?.status ?? 'unknown';
   const percent = stats.percentKnown
     ? `${stats.percent}%`
-    : t(language, 'runningCount', { count: stats.counts?.running ?? 0 });
+    : (stats.counts?.running ?? 0) === 0 && (stats.counts?.suspended ?? 0) > 0
+      ? t(language, 'suspendedCount', { count: stats.counts.suspended })
+      : t(language, 'runningCount', { count: stats.counts?.running ?? 0 });
   return {
     id: run?.id,
     state,

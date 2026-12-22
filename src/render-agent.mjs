@@ -21,7 +21,9 @@ import {
   TERMINAL, activitySummary, entityState, incoming, isFailedState, isVirtualRun, nodeActivity,
   outgoing,
 } from './model.mjs';
-import { charWidth, fit, percentBar, segments, sparkline, width as textWidth } from './text.mjs';
+import {
+  charWidth, fit, percentBar, segments, sparkline, suspensionReasonLabel, width as textWidth,
+} from './text.mjs';
 
 const ROSTER_FULL_KAOMOJI_MIN_WIDTH = 72;
 const TASK_BAR_MIN_WIDTH = 4;
@@ -80,6 +82,10 @@ function activityText(row, opts) {
       parts.push(t(opts.language, 'ago', { time: compactAge(Math.max(0, opts.now - completed), opts.language) }));
     }
     return parts.join(' · ');
+  }
+  if (state === 'suspended') {
+    return suspensionReasonLabel(opts.language, entity.suspensionReason)
+      ?? t(opts.language, 'noLiveActivity');
   }
   const key = {
     blocked: 'waitingDependencies', paused: 'waitingDependencies',

@@ -300,6 +300,7 @@ export function rgbToAnsi256([r, g, b]) {
 
 export function statusColor(palette, status) {
   if (status === 'error') return palette.failed;
+  if (status === 'suspended') return palette.paused;
   if (status === 'interrupted' || status === 'lost' || status === 'unknown') return palette.dim;
   return palette[status] ?? palette.dim;
 }
@@ -311,6 +312,7 @@ export function statusIcon(status) {
     scheduled: '◷',
     running: '●',
     paused: 'Ⅱ',
+    suspended: '‖',
     completed: '✓',
     failed: '×',
     cancelled: '−',

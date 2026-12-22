@@ -1640,3 +1640,37 @@ test('TaskData snapshot caps accepted tasks at SNAPSHOT_LIMITS.tasks with one wa
   assert.equal(again.length, SNAPSHOT_LIMITS.tasks);
   assert.equal(messages.length, 1, 'the cap warning is reported once');
 });
+
+test('a parked host record derives suspended and a resumed record clears the gate', async t => {
+  const root = await tempStore(t, 'dag-suspended-');
+  const id = 'st_suspended_host';
+  const startedAt = '2026-12-21T06:33:43.723Z';
+  const suspendedAt = '2026-12-21T06:33:45.417Z';
+  await seed(root, {
+    [`${id}.json`]: record(id, {
+      status: 'running', residency_state: 'persisted_only', suspension_reason: 'session_quit',
+      started_at: startedAt, updated_at: suspendedAt, task_seq: 1,
+    }),
+  });
+  const data = new TaskData({
+    sessionId, stateDirs: [descriptor(root, 'in-project', 'repo store')], notify: () => {},
+  });
+  let [task] = await data.refresh();
+  assert.equal(task.status, 'suspended');
+  assert.equal(task.suspensionReason, 'session_quit');
+  assert.equal(task.residencyState, 'persisted_only');
+  assert.deepEqual(task.provenance.state, { kind: 'derived', from: 'suspension_reason' });
+
+  // A newer resident running record must drop the stale parked gate.
+  await seed(root, {
+    [`${id}.json`]: record(id, {
+      status: 'running', residency_state: 'resident',
+      started_at: startedAt, updated_at: '2026-12-21T07:00:00.000Z', task_seq: 2,
+    }),
+  });
+  [task] = await data.refresh();
+  assert.equal(task.status, 'running');
+  assert.equal(task.suspensionReason, undefined);
+  assert.equal(task.residencyState, 'resident');
+  assert.deepEqual(task.provenance.state, { kind: 'recorded', from: 'status' });
+});

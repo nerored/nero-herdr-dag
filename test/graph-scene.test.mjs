@@ -64,16 +64,25 @@ test('agent identity follows the full fallback chain with one normalization', ()
 });
 
 test('aggregate state covers failure, running, blocked, terminal and unknown rules', () => {
-  const statuses = ['pending', 'blocked', 'scheduled', 'running', 'paused', 'completed', 'failed', 'cancelled', 'skipped', 'error', 'interrupted', 'lost'];
+  const statuses = ['pending', 'blocked', 'scheduled', 'running', 'paused', 'suspended', 'completed', 'failed', 'cancelled', 'skipped', 'error', 'interrupted', 'lost'];
   for (const state of statuses) {
     const scene = buildAgentScene({ nodes: [node('n', state, `agent-${state}`)], edges: [] });
     const expected = ['failed', 'error', 'lost'].includes(state) ? 'failed'
-      : state === 'running' ? 'running' : ['blocked', 'paused'].includes(state) ? 'blocked'
-        : state === 'interrupted' ? 'interrupted' : ['completed', 'skipped'].includes(state) ? 'completed'
-          : ['cancelled'].includes(state) ? 'cancelled' : 'pending';
+      : state === 'running' ? 'running' : state === 'suspended' ? 'suspended'
+        : ['blocked', 'paused'].includes(state) ? 'blocked'
+          : state === 'interrupted' ? 'interrupted' : ['completed', 'skipped'].includes(state) ? 'completed'
+            : ['cancelled'].includes(state) ? 'cancelled' : 'pending';
     assert.equal(scene.stations[0].aggregateState, expected, state);
   }
   assert.equal(buildAgentScene({ nodes: [node('u', 'unknown', 'u')], edges: [] }).stations[0].aggregateState, 'unknown');
+  const mixed = buildAgentScene({
+    nodes: [node('p', 'paused', 'worker'), node('s', 'suspended', 'worker')], edges: [],
+  });
+  assert.equal(mixed.stations[0].aggregateState, 'suspended');
+  const blockedAndSuspended = buildAgentScene({
+    nodes: [node('b', 'blocked', 'worker'), node('s', 'suspended', 'worker')], edges: [],
+  });
+  assert.equal(blockedAndSuspended.stations[0].aggregateState, 'blocked');
 });
 
 test('handoffs derive edge status and preserve mixed counts without changing direction', () => {

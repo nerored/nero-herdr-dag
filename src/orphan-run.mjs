@@ -21,7 +21,7 @@ const projectionCache = new WeakMap();
 // are derived separately because there is no producer node record to inherit
 // them from.
 const NODE_EVIDENCE_FIELDS = Object.freeze([
-  'category', 'agent', 'model', 'progress', 'thinking', 'activity',
+  'category', 'agent', 'model', 'progress', 'thinking', 'activity', 'suspensionReason',
   'tokensIn', 'tokensOut', 'turns', 'toolCalls',
   'startedAt', 'completedAt', 'children', 'logs',
   'tokenRate', 'tokenRateKind', 'tokenRateHistory',

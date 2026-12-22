@@ -1,6 +1,6 @@
 import { activitySummary, entityState, isBlockedState, isFailedState, nodeActivity, percentFor, TERMINAL, UNASSIGNED_KEY } from './model.mjs';
 import { mix, pulse, statusColor, statusIcon } from './theme.mjs';
-import { agentLabel, compactAge, fit, modelLabel, percentBar, sparkline, width } from './text.mjs';
+import { agentLabel, compactAge, fit, modelLabel, percentBar, sparkline, suspensionReasonLabel, width } from './text.mjs';
 import { statusLabel, t } from './i18n.mjs';
 
 // 中文说明：卡片高度按宽度与折叠档位固定（任务 7/5/3，站点 8/6/3）；颜文字/旋转器只在
@@ -105,6 +105,7 @@ export function nodeIcon(node, time = 0, motion = true) {
 export function kaomojiStateFor(state) {
   if (isFailedState(state)) return 'failed';
   if (state === 'running') return 'running';
+  if (state === 'suspended') return 'waiting';
   if (state === 'completed' || state === 'skipped') return 'completed';
   if (state === 'cancelled' || state === 'interrupted') return 'blocked';
   if (isBlockedState(state)) return 'blocked';
@@ -152,6 +153,12 @@ function activityLine(node, options) {
   }
   if (state === 'completed') {
     return { text: completionEvidence(node, options), color: paletteOf(options).dim };
+  }
+  if (state === 'suspended') {
+    return {
+      text: suspensionReasonLabel(options.language, node?.suspensionReason) ?? t(options.language, 'noLiveActivity'),
+      color: paletteOf(options).dim,
+    };
   }
   const key = {
     blocked: 'waitingDependencies', paused: 'waitingDependencies', pending: 'queued', scheduled: 'queued',

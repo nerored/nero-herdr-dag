@@ -1201,7 +1201,7 @@ test('run ordering and empty-run statistics are stable', () => {
   assert.equal(stats.done, 0);
   assert.equal(stats.finished, 0);
   assert.deepEqual(stats.counts, {
-    running: 0, completed: 0, failed: 0, blocked: 0, paused: 0, pending: 0,
+    running: 0, completed: 0, failed: 0, blocked: 0, paused: 0, suspended: 0, pending: 0,
     scheduled: 0, cancelled: 0, skipped: 0, error: 0, interrupted: 0, lost: 0,
   });
 });
@@ -1453,4 +1453,52 @@ test('duplicate snapshot task ids keep the first task and warn deterministically
     { code: 'task-dropped', taskId: 'st_dup', reason: 'duplicate-id' },
     { code: 'task-dropped', taskId: 'st_dup', reason: 'duplicate-id' },
   ]);
+});
+
+test('parked host tasks derive suspended status, provenance, and frozen elapsed', () => {
+  const parked = normalizeTask({
+    task_id: 'st_parked', description: 'Advisory edge-case analysis', status: 'running',
+    residency_state: 'persisted_only', suspension_reason: 'session_quit',
+    started_at: '2026-12-21T06:33:43.723Z', updated_at: '2026-12-21T06:33:45.417Z',
+  }, { host: true });
+  assert.equal(parked.status, 'suspended');
+  assert.equal(parked.residencyState, 'persisted_only');
+  assert.equal(parked.suspensionReason, 'session_quit');
+  assert.deepEqual(parked.provenance.state, { kind: 'derived', from: 'suspension_reason' });
+  assert.equal(elapsedMs(parked, {
+    now: Date.parse('2026-12-22T10:00:00.000Z'), updatedAt: parked.updatedAt,
+  }), 1694);
+
+  // A non-resident residency alone marks the task dormant even without a reason.
+  const residencyOnly = normalizeTask({
+    id: 'st_parked_residency', status: 'running', residency_state: 'persisted_only',
+  });
+  assert.equal(residencyOnly.status, 'suspended');
+  assert.equal(residencyOnly.suspensionReason, undefined);
+  assert.deepEqual(residencyOnly.provenance.state, { kind: 'derived', from: 'residency_state' });
+
+  // Resident running stays recorded; terminal and operator-paused states win.
+  const live = normalizeTask({ id: 'st_live', status: 'running', residency_state: 'resident' });
+  assert.equal(live.status, 'running');
+  assert.deepEqual(live.provenance.state, { kind: 'recorded', from: 'status' });
+  const done = normalizeTask({
+    id: 'st_done', status: 'completed', residency_state: 'persisted_only', suspension_reason: 'session_quit',
+  });
+  assert.equal(done.status, 'completed');
+  assert.equal(done.suspensionReason, undefined);
+  assert.equal(normalizeTask({ id: 'st_paused', status: 'paused', suspension_reason: 'session_quit' }).status, 'paused');
+
+  // Re-normalizing a persisted suspended snapshot stays suspended.
+  const roundTrip = normalizeTask({ ...parked, id: parked.id });
+  assert.equal(roundTrip.status, 'suspended');
+  assert.equal(roundTrip.suspensionReason, 'session_quit');
+
+  assert.equal(deriveRunStatus([{ state: 'suspended' }]), 'suspended');
+  assert.equal(deriveRunStatus([{ state: 'suspended' }, { state: 'running' }]), 'running');
+  assert.equal(deriveRunStatus([{ state: 'suspended' }, { state: 'blocked' }]), 'blocked');
+  assert.equal(deriveRunStatus([{ state: 'suspended' }, { state: 'paused' }]), 'suspended');
+  assert.equal(statusLabel('zh', 'suspended'), '已挂起');
+  assert.equal(statusLabel('en', 'suspended'), 'Suspended');
+  assert.equal(statusIcon('suspended'), '‖');
+  assert.equal(statusColor(paletteFor('dark'), 'suspended'), paletteFor('dark').paused);
 });

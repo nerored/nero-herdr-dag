@@ -978,3 +978,36 @@ test('a virtual fold attempt never writes a view-side fold key', async () => {
   assert.deepEqual(Object.keys(saves[0].expanded), [JSON.stringify(['run_live', 'api'])]);
   assert.equal(view.expanded[virtualKey], undefined);
 });
+
+test('a parked orphan task renders suspended with its reason, never running', () => {
+  const raw = normalizeSnapshot({
+    version: 3, mode: 'live', connected: true, sessionId: 'parked-orphan',
+    updatedAt: '2026-12-22T10:00:00.000Z',
+    provenance: { origin: 'controller', capturedAt: '2026-12-22T10:00:00.000Z' },
+    runs: [],
+    tasks: [{
+      id: 'st_parked', description: 'Advisory edge-case analysis', status: 'running',
+      residency_state: 'persisted_only', suspension_reason: 'session_quit',
+      agent: 'ultrabrain', started_at: '2026-12-21T06:33:43.723Z', updated_at: '2026-12-21T06:33:45.417Z',
+    }],
+  });
+  const snapshot = withOrphanRun(raw);
+  const virtual = snapshot.runs.at(-1);
+  assert.equal(virtual.status, 'suspended');
+  const palette = paletteAt(0);
+  const theme = createTheme({ palette, color: false });
+  const frame = renderApp(snapshot, {
+    runIndex: 0, selectedRunId: virtual.id, focus: 'tasks', selectedTaskId: 'st_parked',
+    selectedTaskUnlinked: true, taskScope: 'all', follow: false, motion: false, help: false,
+    verbose: false, folded: new Set(), sidebar: true, fps: 10, toasts: [],
+    completedCollapsed: false, viewLayer: 'agent', language: 'zh',
+  }, {
+    width: 100, height: 40, now: Date.parse('2026-12-22T10:00:00.000Z'), palette, theme,
+  });
+  assert.match(frame.text, /1 个已挂起/);
+  assert.match(frame.text, /已挂起\s+00:00:01/);
+  assert.match(frame.text, /会话退出/);
+  assert.doesNotMatch(frame.text, /1 个运行中/);
+  assert.doesNotMatch(frame.text, /● 运行中/);
+  assert.doesNotMatch(frame.text, /27:49/);
+});

@@ -8,7 +8,9 @@ import { statusLabel, t } from './i18n.mjs';
 import { statusColor, statusIcon } from './theme.mjs';
 import { isUnsuccessfulState } from './model.mjs';
 import { finalizeSections } from './render-view.mjs';
-import { agentLabel, compactDuration, modelLabel, shortPath, truncateMiddle, wrap } from './text.mjs';
+import {
+  agentLabel, compactDuration, modelLabel, shortPath, suspensionReasonLabel, truncateMiddle, wrap,
+} from './text.mjs';
 
 const ACTIVITY_DETAIL_LINES = 4;
 const ACTIVITY_BODY_LINES = ACTIVITY_DETAIL_LINES + 1;
@@ -221,7 +223,10 @@ export function renderSubjectBody(canvas, rect, subject, {
     y = detailLine(canvas, x, y, w, subject.activity ? [
       [`${subject.activity.mark} `, { fg: subject.activity.stalled ? palette.warn : color, bold: true }],
       [subject.activity.label, { fg: subject.activity.stalled ? palette.warn : palette.text }],
-    ] : [[subject.state === 'running' ? t(language, 'waitingFirst') : t(language, 'noLiveActivity'), { fg: palette.faint, dim: true }]], palette);
+    ] : [[subject.state === 'running' ? t(language, 'waitingFirst')
+      : subject.state === 'suspended'
+        ? suspensionReasonLabel(language, entity.suspensionReason) ?? t(language, 'noLiveActivity')
+        : t(language, 'noLiveActivity'), { fg: palette.faint, dim: true }]], palette);
     y = fixedBodyLines(canvas, x + 2, y, w - 2, ACTIVITY_DETAIL_LINES,
       subject.activity?.text ? wrap(subject.activity.text, w - 2) : [], palette, { fg: palette.dim });
   }

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   agentLabel, charWidth, clean, compactAge, compactDuration, fit, fitTail, modelLabel, segments,
-  shortPath, truncateMiddle, width, wrap,
+  shortPath, suspensionReasonLabel, truncateMiddle, width, wrap,
 } from '../src/text.mjs';
 
 test('neutral text formatting owns home shortening, subject labels, and compact age', () => {
@@ -115,4 +115,12 @@ test('compactDuration normalizes language tags before choosing units', () => {
   assert.equal(compactDuration(65_000, 'zh_CN'), '1分 5秒');
   assert.equal(compactDuration(3_600_000, 'ZH-cn'), '1小时 0分 0秒');
   assert.equal(compactDuration(65_000), '1m 5s');
+});
+
+test('suspension reasons localize known codes and keep unknown codes verbatim', () => {
+  assert.equal(suspensionReasonLabel('zh', 'session_quit'), '会话退出');
+  assert.equal(suspensionReasonLabel('en', 'session_quit'), 'session quit');
+  assert.equal(suspensionReasonLabel('zh', 'daemon_unavailable'), '任务守护进程不可用');
+  assert.equal(suspensionReasonLabel('en', 'future_reason'), 'future_reason');
+  assert.equal(suspensionReasonLabel('en', undefined), undefined);
 });

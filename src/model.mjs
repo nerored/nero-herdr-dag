@@ -10,7 +10,7 @@ import {
 } from './evidence.mjs';
 
 export const STATUSES = new Set([
-  'pending', 'blocked', 'scheduled', 'running', 'paused',
+  'pending', 'blocked', 'scheduled', 'running', 'paused', 'suspended',
   'completed', 'failed', 'cancelled', 'skipped', 'error', 'interrupted', 'lost',
 ]);
 export const TERMINAL = new Set(['completed', 'failed', 'cancelled', 'skipped', 'error', 'interrupted', 'lost']);
@@ -21,7 +21,7 @@ export const FAILED_STATES = new Set(['failed', 'error', 'lost']);
 export const UNSUCCESSFUL_STATES = new Set([
   'failed', 'error', 'cancelled', 'lost', 'interrupted', 'blocked',
 ]);
-const BLOCKED_STATES = new Set(['blocked', 'paused']);
+const BLOCKED_STATES = new Set(['blocked', 'paused', 'suspended']);
 export const isFailedState = state => FAILED_STATES.has(state);
 export const isUnsuccessfulState = state => UNSUCCESSFUL_STATES.has(state);
 export const isBlockedState = state => BLOCKED_STATES.has(state);
@@ -405,7 +405,17 @@ export function normalizeTask(raw, { mode = 'live', legacy = false, host = false
   // An unrecognized host status is not evidence of a pending task. Keep it
   // explicit so counts, ordering, and the status pill cannot claim a
   // lifecycle state the producer never reported.
-  const status = STATUSES.has(raw.status) ? raw.status : 'unknown';
+  const recordedStatus = STATUSES.has(raw.status) ? raw.status : 'unknown';
+  const residencyState = text(raw.residencyState ?? raw.residency_state, 32);
+  const suspensionReason = text(raw.suspensionReason ?? raw.suspension_reason, 64);
+  // The host keeps `running` as the lifecycle status while a task is parked
+  // (residency is not `resident`) or suspended (`suspension_reason` is set).
+  // Derive the passive display state so dormant work is never painted live.
+  const suspended = recordedStatus === 'suspended' || (
+    !TERMINAL.has(recordedStatus) && recordedStatus !== 'paused' &&
+    (suspensionReason !== undefined || (residencyState !== undefined && residencyState !== 'resident'))
+  );
+  const status = suspended ? 'suspended' : recordedStatus;
   const percentSource = raw.percent ?? live?.percent;
   const descriptionLimit = host ? 2000 : 240;
   const owner = ownerFields(raw.owner);
@@ -419,6 +429,11 @@ export function normalizeTask(raw, { mode = 'live', legacy = false, host = false
   // Both paths must read the same percent evidence. A live-only percent is
   // recorded percent provenance on the host task and on a snapshot task.
   const provenanceRaw = { ...raw, status, percent: percentSource };
+  const provenanceValues = taskProvenanceValues(provenanceRaw);
+  if (suspended && recordedStatus !== 'suspended') {
+    provenanceValues.state = provenanceEntry('derived',
+      suspensionReason !== undefined ? 'suspension_reason' : 'residency_state');
+  }
   const task = {
     id,
     description: text(raw.description, descriptionLimit)
@@ -442,7 +457,8 @@ export function normalizeTask(raw, { mode = 'live', legacy = false, host = false
     executionMode: text(raw.executionMode ?? raw.execution_mode, 32),
     backgroundMode: text(raw.backgroundMode ?? raw.background_mode, 32),
     depth: number(raw.depth),
-    residencyState: text(raw.residencyState ?? raw.residency_state, 32),
+    residencyState,
+    ...(suspended && suspensionReason ? { suspensionReason } : {}),
     configGeneration: integer(raw.configGeneration ?? raw.config_generation),
     parentSessionId: text(raw.parentSessionId ?? raw.parent_session_id, 80),
     rootSessionId: text(raw.rootSessionId ?? raw.root_session_id, 80),
@@ -474,7 +490,7 @@ export function normalizeTask(raw, { mode = 'live', legacy = false, host = false
     children: Array.isArray(raw.children) ? raw.children.map(normalizeChild).filter(Boolean) : undefined,
     source: text(raw.source, 80),
     variants: normalizeVariants(raw.variants),
-    provenance: buildProvenance(provenanceRaw, taskProvenanceValues(provenanceRaw), { mode, legacy }),
+    provenance: buildProvenance(provenanceRaw, provenanceValues, { mode, legacy }),
   };
   if (TERMINAL.has(status)) {
     delete task.progress;
@@ -599,6 +615,8 @@ export function deriveRunStatus(nodes) {
   if (!nodes.length) return 'pending';
   if (nodes.some(node => isFailedState(entityState(node)))) return 'failed';
   if (nodes.some(node => entityState(node) === 'running')) return 'running';
+  if (nodes.some(node => entityState(node) === 'blocked')) return 'blocked';
+  if (nodes.some(node => entityState(node) === 'suspended')) return 'suspended';
   if (nodes.some(node => isBlockedState(entityState(node)))) return 'blocked';
   if (nodes.some(node => entityState(node) === 'interrupted')) return 'interrupted';
   if (nodes.every(node => TERMINAL.has(entityState(node)))) {
@@ -746,7 +764,7 @@ export function nodeStats(nodes = []) {
   const list = Array.isArray(nodes) ? nodes : [];
   const total = list.length;
   const counts = {
-    running: 0, completed: 0, failed: 0, blocked: 0, paused: 0, pending: 0,
+    running: 0, completed: 0, failed: 0, blocked: 0, paused: 0, suspended: 0, pending: 0,
     scheduled: 0, cancelled: 0, skipped: 0, error: 0, interrupted: 0, lost: 0,
   };
   let sum = 0;

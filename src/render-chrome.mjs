@@ -46,7 +46,9 @@ function renderBreadcrumb(canvas, width, snapshot, ui, { palette, language }, hi
   const countsText = stats
     ? t(language, 'graphSummary', {
       done: stats.done, total: stats.total, running: stats.counts.running ?? 0,
-    })
+    }) + (stats.counts.suspended
+      ? ` · ${t(language, 'suspendedCount', { count: stats.counts.suspended })}`
+      : '')
     : undefined;
   const retryText = Number(retries) > 0 ? `↻ ${retries}` : undefined;
   const available = Math.max(8, width - 4);

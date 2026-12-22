@@ -299,7 +299,10 @@ function taskDetails(canvas, rect, task, snapshot, ui, {
     kind: 'task', run: linked?.run, node: linked?.node, task,
   });
   return renderSubjectBody(canvas, rect, taskSubject(task, {
-    elapsed: elapsedLabel(task, { now: viewNow, connected: isActiveSnapshot(snapshot), updatedAt: snapshot.generatedAt }),
+    elapsed: elapsedLabel(task, {
+      now: viewNow, connected: isActiveSnapshot(snapshot),
+      updatedAt: task.updatedAt ?? snapshot.generatedAt,
+    }),
     progress: percentInfo(task, language, progressCounts(snapshot, task, linked?.run)),
     diagnosis,
     record,

@@ -657,7 +657,7 @@ test('status pills meet 4.5:1 in every palette and keep glyph plus word', () => 
     paletteFor('system', { appearance: 'dark' }), paletteFor('system', { appearance: 'light' }),
   ];
   const statuses = [
-    'pending', 'blocked', 'scheduled', 'running', 'paused', 'completed',
+    'pending', 'blocked', 'scheduled', 'running', 'paused', 'suspended', 'completed',
     'failed', 'cancelled', 'skipped', 'error', 'interrupted', 'lost',
   ];
   for (const candidate of palettes) {

@@ -308,6 +308,26 @@ export function modelLabel(entity, language) {
   return entity?.model ?? t(language, 'modelNotRecorded');
 }
 
+// Host suspension reasons are enum codes; localize the known ones and keep an
+// unknown code verbatim so a newer host reason is still shown.
+const SUSPENSION_REASON_KEYS = Object.freeze({
+  session_quit: 'suspension_session_quit',
+  daemon_unavailable: 'suspension_daemon_unavailable',
+  own_host_unreachable: 'suspension_own_host_unreachable',
+  host_incompatible: 'suspension_host_incompatible',
+  revival_deferred: 'suspension_revival_deferred',
+  idle_evicted: 'suspension_idle_evicted',
+  handoff_parked: 'suspension_handoff_parked',
+  host_draining: 'suspension_host_draining',
+  store_index_unavailable: 'suspension_store_index_unavailable',
+});
+
+export function suspensionReasonLabel(language, reason) {
+  if (typeof reason !== 'string' || !reason) return undefined;
+  const key = SUSPENSION_REASON_KEYS[reason];
+  return key ? t(language, key) : reason;
+}
+
 // The header age must survive 54 columns, so it uses the largest whole unit
 // (8h, 5m, 3s) instead of the full h/m/s clock form. The detail surfaces keep
 // the exact clock where precision is useful.
